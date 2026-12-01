@@ -171,6 +171,7 @@ defineExpose({ replay, close, phase, language })
       `card-${config.design.card_style}`,
       `frames-${config.design.ornate_style}`,
       `frames-${config.design.ornate_style}-${config.design.ornate_variant}`,
+      `frames-tone-${config.design.ornate_tone}`,
       { 'fonts-ready': fontsReady },
     ]"
     :style="{

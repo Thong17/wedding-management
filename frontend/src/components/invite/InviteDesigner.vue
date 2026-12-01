@@ -18,6 +18,7 @@ import {
   ORNATE_AREAS,
   ORNATE_STYLES,
   ORNATE_VARIANTS,
+  ORNATE_TONES,
   STYLES_WITH_VARIANTS,
   EMBLEMS,
   FONTS,
@@ -257,6 +258,7 @@ function removeGallery(index: number) {
 const fontOptions = computed(() => FONTS.map((f) => ({ value: f, label: t(`invite.fonts.${f}`) })))
 const cardOptions = computed(() => CARD_STYLES.map((s) => ({ value: s, label: t(`invite.cards.${s}`) })))
 const ornateStyleOptions = computed(() => ORNATE_STYLES.map((s) => ({ value: s, label: t(`invite.ornateStyles.${s}`) })))
+const ornateToneOptions = computed(() => ORNATE_TONES.map((v) => ({ value: v, label: t(`invite.ornateTones.${v}`) })))
 const ornateVariantOptions = computed(() =>
   ORNATE_VARIANTS.map((v) => ({ value: v, label: t(`invite.ornateVariants.${draft.value.design.ornate_style}.${v}`) })),
 )
@@ -416,9 +418,11 @@ function replaySide() {
               <fieldset class="checks">
                 <legend>{{ t('invite.ornateFrames') }}</legend>
                 <label class="full-row">{{ t('invite.ornateStyle') }} <AppSelect v-model="draft.design.ornate_style" :options="ornateStyleOptions" /></label>
-                <label v-if="STYLES_WITH_VARIANTS.includes(draft.design.ornate_style)" class="full-row">
-                  {{ t('invite.ornateVariant') }} <AppSelect v-model="draft.design.ornate_variant" :options="ornateVariantOptions" />
-                </label>
+                <!-- Design and tone side by side. -->
+                <div v-if="STYLES_WITH_VARIANTS.includes(draft.design.ornate_style)" class="full-row pair">
+                  <label>{{ t('invite.ornateVariant') }} <AppSelect v-model="draft.design.ornate_variant" :options="ornateVariantOptions" /></label>
+                  <label>{{ t('invite.ornateTone') }} <AppSelect v-model="draft.design.ornate_tone" :options="ornateToneOptions" /></label>
+                </div>
                 <label v-for="area in ORNATE_AREAS" :key="area" class="check">
                   <input v-model="draft.design.ornate_frames" type="checkbox" :value="area" />{{ t(`invite.ornateAreas.${area}`) }}
                 </label>
@@ -755,6 +759,7 @@ function replaySide() {
 .checks { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; }
 /* A field in a grid of checkboxes that takes a whole row (e.g. the ornate frames' style above its areas). */
 .checks .full-row { grid-column: 1 / -1; margin-bottom: 4px; }
+.checks .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .checks legend { font-weight: 600; font-size: 0.9rem; margin-bottom: 6px; padding: 0; }
 .check { display: flex; flex-direction: row; align-items: center; gap: 8px; font-weight: 400; }
 .check input { width: auto; min-height: 0; }

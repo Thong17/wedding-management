@@ -23,6 +23,8 @@ export const ORNATE_AREAS = ['hero', 'names', 'programme', 'moments', 'maps', 'g
 export const ORNATE_STYLES = ['royal', 'khmer', 'chinese', 'minimal', 'modern', 'floral'] as const
 /** A design within the frame style (Floral: A rosette, B peony, C blossom, D damask); styles without designs ignore it. */
 export const ORNATE_VARIANTS = ['a', 'b', 'c', 'd'] as const
+/** The frame style's colours (Floral): plain gold, or colorful flowers (pink petals, green leaves). */
+export const ORNATE_TONES = ['plain', 'colorful'] as const
 /** The frame styles that come in designs (ORNATE_VARIANTS). */
 export const STYLES_WITH_VARIANTS: readonly OrnateStyle[] = ['floral']
 export const OPENING_STYLES = ['gatefold', 'envelope', 'fade'] as const
@@ -40,6 +42,7 @@ export type RouteStyle = (typeof ROUTE_STYLES)[number]
 export type OrnateArea = (typeof ORNATE_AREAS)[number]
 export type OrnateStyle = (typeof ORNATE_STYLES)[number]
 export type OrnateVariant = (typeof ORNATE_VARIANTS)[number]
+export type OrnateTone = (typeof ORNATE_TONES)[number]
 export type OpeningStyle = (typeof OPENING_STYLES)[number]
 export type Emblem = (typeof EMBLEMS)[number]
 export type InviteLanguage = (typeof LANGUAGES)[number]
@@ -110,6 +113,7 @@ export interface InviteConfig {
     ornate_frames: OrnateArea[]
     ornate_style: OrnateStyle
     ornate_variant: OrnateVariant
+    ornate_tone: OrnateTone
     /** The couple's names, as a percentage of their usual size (cover and card), 60–160. */
     names_size: number
     /** How far the cover's and the ornate card's corner ornaments sit from their border, as a percentage of their size, -30–20 (0 = the style's own). */
@@ -193,6 +197,7 @@ export function defaultConfig(): InviteConfig {
       ornate_frames: [...ORNATE_AREAS],
       ornate_style: 'royal',
       ornate_variant: 'a',
+      ornate_tone: 'plain',
       names_size: 100,
       ornate_spacing: 0,
       hero_x: 50,
