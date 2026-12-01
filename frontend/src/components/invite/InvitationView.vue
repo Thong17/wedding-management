@@ -54,7 +54,7 @@ watch(
 function switchLanguage() {
   language.value = language.value === 'km' ? 'en' : 'km'
 }
-const labels = computed(() => inviteLabels(language.value))
+const labels = computed(() => inviteLabels(language.value, props.config.template))
 const content = computed(() => viewIn(props.config, language.value, props.event))
 
 // Sound: the chime as it opens and closes, and the background music. Created on the first tap (browsers

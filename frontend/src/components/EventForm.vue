@@ -18,7 +18,7 @@ const SAMPLE_TOKEN = '00000000-0000-4000-8000-000000000000'
 const props = defineProps<{ eventId?: number }>()
 const emit = defineEmits<{ saved: [event: ApiEvent]; cancel: [] }>()
 const { t } = useI18n()
-const form = reactive<EventInput>({ name: '', date: new Date().toISOString().slice(0, 10), venue: '', currency: 'USD', invite_qr: '' })
+const form = reactive<EventInput>({ name: '', event_type: 'wedding', date: new Date().toISOString().slice(0, 10), venue: '', currency: 'USD', invite_qr: '' })
 const fieldErrors = ref<Record<string, string[]>>({})
 const error = ref<string | null>(null)
 const busy = ref(false)
@@ -27,6 +27,11 @@ const busy = ref(false)
 const auth = useAuthStore()
 const clientChoice = ref('none')
 const clientOptions = ref<{ value: string; label: string }[]>([])
+
+const typeOptions = computed(() => [
+  { value: 'wedding' as const, label: t('eventForm.typeWedding') },
+  { value: 'birthday' as const, label: t('eventForm.typeBirthday') },
+])
 
 const invite = computed(() => classifyInviteBase(form.invite_qr))
 const samplePayload = computed(() => (invite.value.kind === 'url' || invite.value.kind === 'khqr' ? guestQrPayload(SAMPLE_TOKEN, form.invite_qr) : null))
@@ -45,7 +50,7 @@ onMounted(async () => {
     }
     if (props.eventId == null) return
     const e = await eventsApi.get(props.eventId)
-    Object.assign(form, { name: e.name, date: e.date, venue: e.venue, currency: e.currency, invite_qr: e.invite_qr })
+    Object.assign(form, { name: e.name, event_type: e.event_type ?? 'wedding', date: e.date, venue: e.venue, currency: e.currency, invite_qr: e.invite_qr })
     clientChoice.value = e.client ? String(e.client) : 'none'
   } catch (err) {
     error.value = errorMessage(err)
@@ -74,6 +79,8 @@ async function save() {
 <template>
   <div>
     <form class="stack" @submit.prevent="save">
+      <label>{{ t('eventForm.type') }} <AppSelect v-model="form.event_type" :options="typeOptions" />
+        <span class="field-error" v-if="fieldErrors.event_type">{{ fieldErrors.event_type.join(' ') }}</span></label>
       <label>{{ t('eventForm.name') }} <input v-model="form.name" required maxlength="200" />
         <span class="field-error" v-if="fieldErrors.name">{{ fieldErrors.name.join(' ') }}</span></label>
       <label>{{ t('eventForm.date') }} <AppDatePicker v-model="form.date" required />

@@ -156,9 +156,13 @@ export interface ProfileUpdate {
   avatar?: Blob | null
 }
 
+/** What is being celebrated; it picks the e-invite's wording and the guest fields. */
+export type EventType = 'wedding' | 'birthday'
+
 export interface ApiEvent {
   id: number
   name: string
+  event_type: EventType
   date: string
   venue: string
   currency: string
@@ -177,7 +181,7 @@ export interface ApiEvent {
   updated_at: string
 }
 
-export type EventInput = Pick<ApiEvent, 'name' | 'date' | 'venue' | 'currency' | 'invite_qr'> & { client?: number | null }
+export type EventInput = Pick<ApiEvent, 'name' | 'event_type' | 'date' | 'venue' | 'currency' | 'invite_qr'> & { client?: number | null }
 
 export interface ApiGuest {
   id: number
@@ -270,6 +274,8 @@ export interface SyncItemResult {
 
 export interface EventReport {
   event_id: number
+  /** Missing from servers older than event types: read it as a wedding. */
+  event_type?: EventType
   currency: string
   /** All gifts, money and items. */
   count: number

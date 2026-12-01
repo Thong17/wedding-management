@@ -8,6 +8,8 @@
  * language, the words directly in content) are converted by withDefaults.
  */
 
+/** "classic" is a wedding; "birthday" has one honoree (partner1) and an optional milestone line (partner2). */
+export const TEMPLATES = ['classic', 'birthday'] as const
 export const FONTS = ['classic', 'romantic', 'modern', 'khmer-royal', 'khmer-elegant'] as const
 export const CARD_STYLES = ['framed', 'ornate', 'minimal'] as const
 /** How the programme's moments are drawn: a winding road, or a straight line down the middle. */
@@ -20,13 +22,16 @@ export const ROUTE_STYLES = ['road', 'line'] as const
  */
 export const ORNATE_AREAS = ['hero', 'names', 'programme', 'moments', 'maps', 'gifts', 'gallery'] as const
 /** The ornate frame's look (src/invite/ornate.css). */
-export const ORNATE_STYLES = ['royal', 'khmer', 'chinese', 'minimal', 'modern', 'floral'] as const
-/** A design within the frame style (Floral: A rosette, B peony, C blossom, D damask); styles without designs ignore it. */
+export const ORNATE_STYLES = ['royal', 'khmer', 'chinese', 'minimal', 'modern', 'floral', 'party'] as const
+/**
+ * A design within the frame style (Floral: A rosette, B peony, C blossom, D damask; Party: A balloons, B sparkle,
+ * C cake, D cute); styles without designs ignore it.
+ */
 export const ORNATE_VARIANTS = ['a', 'b', 'c', 'd'] as const
 /** The frame styles that come in designs (ORNATE_VARIANTS). */
-export const STYLES_WITH_VARIANTS: readonly OrnateStyle[] = ['floral']
+export const STYLES_WITH_VARIANTS: readonly OrnateStyle[] = ['floral', 'party']
 export const OPENING_STYLES = ['gatefold', 'envelope', 'fade'] as const
-export const EMBLEMS = ['monogram', 'seal', 'image'] as const
+export const EMBLEMS = ['monogram', 'seal', 'image', 'cake'] as const
 export const LANGUAGES = ['km', 'en'] as const
 /** Background music: tunes the browser plays itself (no files), the organizer's own song, or none. */
 export const MUSIC = ['musicbox', 'harp', 'upload', 'none'] as const
@@ -34,6 +39,7 @@ export const MAX_GALLERY = 12
 export const MAX_BANK_QRS = 2
 export const TEXT_KEYS = ['greeting', 'title', 'partner1', 'partner2', 'message', 'thanks', 'apology'] as const
 
+export type InviteTemplate = (typeof TEMPLATES)[number]
 export type InviteFont = (typeof FONTS)[number]
 export type CardStyle = (typeof CARD_STYLES)[number]
 export type RouteStyle = (typeof ROUTE_STYLES)[number]
@@ -99,7 +105,8 @@ function completePart(part: Partial<ProgrammePart>): ProgrammePart {
 
 export interface InviteConfig {
   version: number
-  template: 'classic'
+  /** Follows the event's type (the server sets it on every save). */
+  template: InviteTemplate
   design: {
     background: string
     text_color: string
@@ -302,10 +309,13 @@ export function viewIn(config: InviteConfig, language: InviteLanguage, event?: {
   }
 }
 
-/** The couple's initials for the monogram seal, e.g. "S & D". Khmer names keep their first character. */
-export function initials(names: Pick<InviteText, 'partner1' | 'partner2'>): [string, string] {
+/**
+ * The initials for the monogram seal: the couple's, e.g. "S & D", or a birthday's one honoree (its second
+ * line is a milestone such as "1st birthday", not a name). Khmer names keep their first character.
+ */
+export function initials(names: Pick<InviteText, 'partner1' | 'partner2'>, template: InviteTemplate = 'classic'): [string, string] {
   const first = (name: string) => Array.from(name.trim())[0]?.toUpperCase() ?? ''
-  return [first(names.partner1), first(names.partner2)]
+  return [first(names.partner1), template === 'birthday' ? '' : first(names.partner2)]
 }
 
 /** Readable text color on a background: dark ink on light colors, ivory on dark ones. */

@@ -156,6 +156,9 @@ export default {
     manage: 'Manage',
   },
   eventForm: {
+    type: 'Type of event',
+    typeWedding: 'Wedding',
+    typeBirthday: 'Birthday',
     newTitle: 'New event',
     editTitle: 'Edit event',
     name: 'Name',
@@ -709,9 +712,12 @@ export default {
     countdown: "Countdown",
     ornateFrames: "Ornate frames",
     ornateStyle: "Style",
-    ornateStyles: { royal: "Royal", khmer: "Khmer traditional", chinese: "Chinese", minimal: "Minimal", modern: "Modern", floral: "Floral" },
+    ornateStyles: { royal: "Royal", khmer: "Khmer traditional", chinese: "Chinese", minimal: "Minimal", modern: "Modern", floral: "Floral", party: "Party" },
     ornateVariant: "Design",
-    ornateVariants: { floral: { a: "A · Rosette", b: "B · Peony", c: "C · Blossom", d: "D · Damask" } },
+    ornateVariants: {
+      floral: { a: "A · Rosette", b: "B · Peony", c: "C · Blossom", d: "D · Damask" },
+      party: { a: "A · Balloons", b: "B · Sparkle", c: "C · Cake", d: "D · Cute" },
+    },
     ornateAreas: { hero: "Main photo", names: "Couple's names", programme: "Programme frame", moments: "Programme moments", maps: "Maps", gifts: "Gift QR codes", gallery: "Gallery photos" },
     content: "Content",
     language: "Opens in",
@@ -810,6 +816,16 @@ export default {
       monogram: "Monogram (initials)",
       seal: "Gold seal",
       image: "My own logo",
+      cake: "Birthday cake",
+    },
+    // A birthday invite's own labels in the designer (it has one honoree, not a couple).
+    birthday: {
+      name: "Name",
+      milestone: "Age or milestone (optional)",
+      milestonePlaceholder: "e.g. 1st birthday",
+      namesArea: "Name",
+      heroPhoto: "Photo",
+      programmeEmpty: "Add the party's parts, e.g. Birthday party at the restaurant. Each part has its own place and map, and its moments in order: 5:30 guests arrive, 6:00 cake cutting…",
     },
     languages: {
       km: "Khmer",

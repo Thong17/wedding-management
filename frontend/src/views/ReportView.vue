@@ -13,6 +13,8 @@ const props = defineProps<{ id: string }>()
 const eventId = Number(props.id)
 const { t } = useI18n()
 const report = ref<EventReport | null>(null)
+// Bride's and groom's sides only mean something at a wedding.
+const sides = computed(() => report.value?.event_type !== 'birthday')
 const error = ref<string | null>(null)
 const local = ref<StatusCounts | null>(null)
 const showOnly = ref<'all' | 'with' | 'without'>('all')
@@ -50,10 +52,11 @@ onMounted(async () => {
 function exportCsv() {
   if (!report.value) return
   const q = (s: string) => `"${s.replace(/"/g, '""')}"`
-  const lines = [[t('report.guest'), t('report.side'), t('report.group'), t('report.gifts'), t('report.totalCol'), t('report.itemsCol')].map(q).join(',')]
+  const head = [t('report.guest'), t('report.side'), t('report.group'), t('report.gifts'), t('report.totalCol'), t('report.itemsCol')]
+  const lines = [(sides.value ? head : head.filter((_, i) => i !== 1)).map(q).join(',')]
   for (const g of report.value.by_guest) {
     const items = (itemsByGuest.value.get(g.id) ?? []).join('; ')
-    lines.push([q(g.full_name), q(sideLabel(g.side)), q(g.group), g.gift_count, g.gift_total ?? 0, q(items)].join(','))
+    lines.push([q(g.full_name), ...(sides.value ? [q(sideLabel(g.side))] : []), q(g.group), g.gift_count, g.gift_total ?? 0, q(items)].join(','))
   }
   // BOM so Excel opens UTF-8 (Khmer) text correctly.
   downloadFile(`report-event-${eventId}.csv`, '﻿' + lines.join('\n'), 'text/csv')
@@ -93,7 +96,7 @@ function exportCsv() {
             <tr v-for="m in report.by_method" :key="m.method"><td>{{ methodLabel(m.method) }}</td><td class="right">{{ m.count }}</td><td class="right">{{ m.method === 'item' ? '--' : formatMoney(m.total, report.currency) }}</td></tr>
           </tbody></table>
         </div>
-        <div class="card">
+        <div v-if="sides" class="card">
           <h2>{{ t('report.bySide') }}</h2>
           <table><tbody>
             <tr v-for="s in report.by_side" :key="s.side"><td>{{ sideLabel(s.side) }}</td><td class="right">{{ s.count }}</td><td class="right">{{ formatMoney(s.total, report.currency) }}</td></tr>
@@ -109,10 +112,10 @@ function exportCsv() {
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>{{ t('report.guest') }}</th><th>{{ t('report.side') }}</th><th>{{ t('report.group') }}</th><th class="right">{{ t('report.gifts') }}</th><th class="right">{{ t('report.totalCol') }}</th><th>{{ t('report.itemsCol') }}</th></tr></thead>
+            <thead><tr><th>{{ t('report.guest') }}</th><th v-if="sides">{{ t('report.side') }}</th><th>{{ t('report.group') }}</th><th class="right">{{ t('report.gifts') }}</th><th class="right">{{ t('report.totalCol') }}</th><th>{{ t('report.itemsCol') }}</th></tr></thead>
             <tbody>
               <tr v-for="g in guests" :key="g.id">
-                <td>{{ g.full_name }}</td><td>{{ sideLabel(g.side) }}</td><td>{{ g.group }}</td>
+                <td>{{ g.full_name }}</td><td v-if="sides">{{ sideLabel(g.side) }}</td><td>{{ g.group }}</td>
                 <td class="right">{{ g.gift_count }}</td><td class="right">{{ g.gift_total ? formatMoney(g.gift_total, report.currency) : '--' }}</td>
                 <td class="small">{{ (itemsByGuest.get(g.id) ?? []).join(', ') }}</td>
               </tr>

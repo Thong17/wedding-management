@@ -21,7 +21,9 @@ from datetime import date, time
 from rest_framework.exceptions import ValidationError
 
 VERSION = 3
-TEMPLATES = ("classic",)
+# "classic" is a wedding; "birthday" has one honoree (partner1) and an optional milestone line (partner2).
+# The template follows the event's type (Event.event_type).
+TEMPLATES = ("classic", "birthday")
 # Font pairings (names / text). Each also covers Khmer script.
 FONTS = ("classic", "romantic", "modern", "khmer-royal", "khmer-elegant")
 CARD_STYLES = ("framed", "ornate", "minimal")
@@ -31,11 +33,12 @@ ROUTE_STYLES = ("road", "line")
 # (programme, maps, gifts) or none (hero photo, names, gallery).
 ORNATE_AREAS = ("hero", "names", "programme", "moments", "maps", "gifts", "gallery")
 # The ornate frame's look.
-ORNATE_STYLES = ("royal", "khmer", "chinese", "minimal", "modern", "floral")
-# A design within the frame style (Floral: A rosette, B peony, C blossom, D damask); styles without designs ignore it.
+ORNATE_STYLES = ("royal", "khmer", "chinese", "minimal", "modern", "floral", "party")
+# A design within the frame style (Floral: A rosette, B peony, C blossom, D damask; Party: A balloons,
+# B sparkle, C cake, D cute); styles without designs ignore it.
 ORNATE_VARIANTS = ("a", "b", "c", "d")
 OPENING_STYLES = ("gatefold", "envelope", "fade")
-EMBLEMS = ("seal", "monogram", "image")
+EMBLEMS = ("seal", "monogram", "image", "cake")
 LANGUAGES = ("km", "en")
 # Background music: tunes the browser plays itself (no files), the organizer's own song, or none.
 MUSIC = ("musicbox", "harp", "upload", "none")
@@ -242,9 +245,47 @@ FILE_FIELDS = {
 }
 
 
+def template_for(event):
+    """The invite template an event's type uses."""
+    return "birthday" if getattr(event, "event_type", None) == "birthday" else "classic"
+
+
+# A birthday invite's starting look and programme (a wedding's are SCHEMA's defaults).
+BIRTHDAY_DEFAULTS = {
+    "design": {
+        "background": "#fff8f0",
+        "text_color": "#3d2a5c",
+        "accent": "#e0a63a",
+        "font": "modern",
+        "card_style": "ornate",
+        "ornate_style": "party",
+        "ornate_variant": "a",
+    },
+    "animation": {"cover_color": "#5b3f8c", "emblem": "cake"},
+}
+BIRTHDAY_PROGRAMME = [
+    ("17:30", "ភ្ញៀវអញ្ជើញមកដល់", "Guests arrive"),
+    ("18:00", "កាត់នំខួបកំណើត", "Cake cutting"),
+    ("18:30", "អាហារពេលល្ងាច និងតន្ត្រី", "Dinner and music"),
+]
+
+
+def _birthday_timeline():
+    return [{
+        "date": "",
+        "maps_url": "",
+        "text": {
+            "km": {"title": "ពិធីជប់លៀងខួបកំណើត", "place": "", "address": ""},
+            "en": {"title": "Birthday party", "place": "", "address": ""},
+        },
+        "items": [{"time": t, "text": {"km": {"title": km}, "en": {"title": en}}} for t, km, en in BIRTHDAY_PROGRAMME],
+    }]
+
+
 def default_config(event=None):
-    """A complete design with every default; couple names suggested from the event name."""
-    config = {"version": VERSION, "template": TEMPLATES[0]}
+    """A complete design with every default; names suggested from the event name (a wedding's couple,
+    or a birthday's honoree), and a birthday's own look and programme."""
+    config = {"version": VERSION, "template": template_for(event)}
     for section, fields in SCHEMA.items():
         config[section] = {key: deepcopy(default) for key, (default, _) in fields.items()}
     config["content"]["text"] = {lang: {key: "" for key in TEXT_FIELDS} for lang in LANGUAGES}
@@ -252,7 +293,13 @@ def default_config(event=None):
         for key, (many, _) in fields.items():
             config[section][key] = [] if many else None
     config["content"]["bank_qrs"] = []
-    if event is not None:
+    if config["template"] == "birthday":
+        for section, values in BIRTHDAY_DEFAULTS.items():
+            config[section].update(deepcopy(values))
+        config["content"]["timeline"] = _birthday_timeline()
+        for lang in LANGUAGES:
+            config["content"]["text"][lang].update(partner1=(event.name or "").strip()[:80])
+    elif event is not None:
         first, second = _split_names(event.name)
         for lang in LANGUAGES:
             config["content"]["text"][lang].update(partner1=first, partner2=second)
@@ -299,8 +346,9 @@ def clean_config(data, files, event=None):
         raise ValidationError({"draft": "Send the design as an object."})
     data = upgrade(data)
     config = default_config(event)
-    template = data.get("template", TEMPLATES[0])
-    config["template"] = _choice(TEMPLATES)(template, "template")
+    # With an event, the template follows its type; without one, whatever was sent (if valid).
+    if event is None:
+        config["template"] = _choice(TEMPLATES)(data.get("template", TEMPLATES[0]), "template")
     for section, fields in SCHEMA.items():
         given = data.get(section) or {}
         if not isinstance(given, dict):

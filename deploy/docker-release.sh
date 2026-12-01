@@ -33,6 +33,14 @@ build() {
 push() {
   docker push "$API"
   docker push "$WEB"
+  # Also keep this release under its git commit (e.g. :a1b2c3d), so an earlier one can be brought back
+  # (API_IMAGE / WEB_IMAGE in the server's .env; see docs/rollout-birthday.md).
+  if REV=$(git rev-parse --short HEAD 2>/dev/null); then
+    for IMAGE in "$API" "$WEB"; do
+      docker tag "$IMAGE" "${IMAGE%:*}:$REV"
+      docker push "${IMAGE%:*}:$REV"
+    done
+  fi
 }
 
 case "${1:-}" in

@@ -9,7 +9,13 @@ import { sideLabel, sideOptions } from '@/utils/format'
 
 const PAGE_SIZE = 10
 
-const props = defineProps<{ searcher: GuestSearcher; giftedGuestIds: Set<number | null>; selectedId?: number | null }>()
+const props = defineProps<{
+  searcher: GuestSearcher
+  giftedGuestIds: Set<number | null>
+  selectedId?: number | null
+  /** Leave out the bride's/groom's side (events that aren't weddings). */
+  noSides?: boolean
+}>()
 const emit = defineEmits<{ select: [guest: CachedGuest] }>()
 const query = defineModel<string>({ default: '' })
 const { t } = useI18n()
@@ -21,6 +27,9 @@ const input = ref<HTMLInputElement | null>(null)
 const filter = ref<GuestFilter>({ ...NO_FILTER })
 const filtered = computed(() => filter.value.side !== 'all' || filter.value.group !== 'all')
 const sideFilterOptions = computed(() => [{ value: 'all', label: t('search.allSides') }, ...sideOptions()])
+/** The line under a guest's name: side (weddings only), group, table, phone. */
+const details = (g: CachedGuest) =>
+  [props.noSides ? '' : sideLabel(g.side), g.group, g.table_no ? t('common.table', { n: g.table_no }) : '', g.phone].filter(Boolean).join(' · ')
 const groupOptions = computed(() => [
   { value: 'all', label: t('search.allGroups') },
   ...guestGroups(props.searcher.all()).map((g) => ({ value: g, label: g })),
@@ -85,7 +94,7 @@ defineExpose({ focus: () => input.value?.focus() })
       <slot name="actions" />
     </div>
     <div class="row filters">
-      <AppSelect v-model="filter.side" :options="sideFilterOptions" :aria-label="t('search.side')" />
+      <AppSelect v-if="!noSides" v-model="filter.side" :options="sideFilterOptions" :aria-label="t('search.side')" />
       <AppSelect v-if="groupOptions.length > 1" v-model="filter.group" :options="groupOptions" :aria-label="t('search.group')" />
       <button v-if="filtered" type="button" class="btn-small clear-filters" @click="filter = { ...NO_FILTER }">{{ t('search.clearFilters') }}</button>
     </div>
@@ -104,7 +113,7 @@ defineExpose({ focus: () => input.value?.focus() })
           <GiftedBadge v-if="giftedGuestIds.has(g.id)" />
         </div>
         <div class="muted small">
-          {{ sideLabel(g.side) }}<span v-if="g.group"> · {{ g.group }}</span><span v-if="g.table_no"> · {{ t('common.table', { n: g.table_no }) }}</span><span v-if="g.phone"> · {{ g.phone }}</span>
+          {{ details(g) }}
         </div>
       </li>
       <li v-if="!results.length" class="muted small empty">

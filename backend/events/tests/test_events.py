@@ -30,6 +30,15 @@ class EventTests(APITestCase):
         self.assertEqual(data["currency"], "USD")
         self.assertEqual(len(data["permissions"]), 14)
 
+    def test_events_are_weddings_unless_created_as_birthdays(self):
+        self.assertEqual(self.create_event()["event_type"], "wedding")
+        res = self.client.post(
+            "/api/events/", {"name": "Bopha", "event_type": "birthday", "date": "2026-11-01"}, format="json",
+        )
+        self.assertEqual((res.status_code, res.data["event_type"]), (201, "birthday"))
+        res = self.client.post("/api/events/", {"name": "X", "event_type": "funeral", "date": "2026-11-01"}, format="json")
+        self.assertEqual(res.status_code, 400)
+
     def test_outsider_cannot_see_event(self):
         data = self.create_event()
         self.client.force_authenticate(self.outsider)

@@ -50,6 +50,13 @@ withDefaults(defineProps<{ variant?: OrnateStyle }>(), { variant: 'royal' })
       <circle cx="120" cy="12" r="2.2" />
       <circle cx="74" cy="12" r="1.4" /><circle cx="166" cy="12" r="1.4" />
     </g>
+    <!-- Party: a five-point star between dotted lines, with confetti dashes either side. -->
+    <g v-else-if="variant === 'party'" fill="currentColor">
+      <path d="M24 12h56M160 12h56" stroke="currentColor" stroke-width="1.1" stroke-dasharray="1 5" stroke-linecap="round" fill="none" />
+      <path d="M90 8l6 3M96 16l-5 2M150 8l-6 3M144 16l5 2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none" />
+      <path d="M120 2.5l2.6 6 6.4.5-4.9 4.2 1.5 6.3-5.6-3.4-5.6 3.4 1.5-6.3-4.9-4.2 6.4-.5z" />
+      <circle cx="104" cy="12" r="1.6" /><circle cx="136" cy="12" r="1.6" />
+    </g>
     <!-- Modern: bold short bars either side of a small square. -->
     <g v-else>
       <path d="M40 12h66M134 12h66" stroke="currentColor" stroke-width="1" fill="none" />

@@ -71,6 +71,32 @@ class InviteTests(APITestCase):
         self.assertEqual(data["draft"]["animation"]["style"], "gatefold")
         self.assertFalse(EInvite.objects.exists())  # nothing stored until it is saved
 
+    def test_a_wedding_invite_stays_classic_even_if_a_birthday_template_is_sent(self):
+        self.assertEqual(self.event.event_type, "wedding")
+        self.assertEqual(self.client.get(self.url).data["draft"]["template"], "classic")
+        res = self.save({"template": "birthday"})
+        self.assertEqual(res.data["draft"]["template"], "classic")
+
+    def test_a_birthday_invite_has_one_honoree_a_party_look_and_a_party_programme(self):
+        event = Event.objects.create(
+            name="Bopha & friends", event_type="birthday", date="2026-12-20", created_by=self.owner, client=self.org,
+        )
+        url = reverse("invite", args=[event.pk])
+        draft = self.client.get(url).data["draft"]
+        self.assertEqual(draft["template"], "birthday")
+        for lang in ("km", "en"):
+            words = draft["content"]["text"][lang]
+            self.assertEqual((words["partner1"], words["partner2"]), ("Bopha & friends", ""))  # not split into a couple
+        self.assertEqual((draft["design"]["ornate_style"], draft["animation"]["emblem"]), ("party", "cake"))
+        self.assertEqual(draft["content"]["timeline"][0]["text"]["en"]["title"], "Birthday party")
+        self.assertEqual(len(draft["content"]["timeline"][0]["items"]), 3)
+        draft["design"]["ornate_variant"] = "d"
+        draft["content"]["text"]["en"]["partner2"] = "1st birthday"
+        res = self.client.put(url, {"draft": draft, "revision": 0}, format="json")
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data["draft"]["design"]["ornate_variant"], "d")
+        self.assertEqual(res.data["draft"]["content"]["text"]["en"]["partner2"], "1st birthday")
+
     def test_saving_keeps_valid_values_drops_unknown_keys_and_fills_defaults(self):
         res = self.save({"design": {"background": "#112233", "nonsense": 1}, "content": {"text": {"en": {"greeting": "  Welcome  "}}}})
         self.assertEqual(res.status_code, 200)
