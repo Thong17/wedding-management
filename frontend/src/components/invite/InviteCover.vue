@@ -14,7 +14,7 @@ import InviteParticles from './InviteParticles.vue'
  */
 const props = defineProps<{
   config: InviteConfig
-  /** The couple's names in the language shown. */
+  /** The couple's names (a birthday: the honoree, then a milestone line) in the language shown. */
   names: Pick<InviteText, 'partner1' | 'partner2'>
   images: InviteImages
   labels: InviteLabels
@@ -35,7 +35,9 @@ const style = computed(() => (reduced ? 'reduced' : anim.value.style))
 const coverImage = computed(() => (anim.value.cover_image != null ? props.images[String(anim.value.cover_image)] : null))
 const emblemImage = computed(() => (anim.value.emblem_image != null ? props.images[String(anim.value.emblem_image)] : null))
 const ink = computed(() => contrastOn(anim.value.cover_color))
-const pair = computed(() => initials(props.names))
+const pair = computed(() => initials(props.names, props.config.template))
+// A birthday's second line is a milestone ("1st birthday"): smaller, without the "&".
+const birthday = computed(() => props.config.template === 'birthday')
 const names = computed(() => [props.names.partner1, props.names.partner2].filter(Boolean))
 const moving = computed(() => props.mode !== 'idle')
 // Gatefold: always two doors (the seal sits whole above where they meet, .seal-layer).
@@ -130,8 +132,8 @@ function onKey(e: KeyboardEvent) {
           <!-- Stacked like the card's: groom, &, bride. -->
           <p v-if="names.length" class="names" :class="{ ready: fontsReady }" :style="{ fontFamily: namesFont }">
             <template v-for="(name, i) in names" :key="i">
-              <span v-if="i" class="amp">{{ labels.and }}</span>
-              <span class="name">{{ name }}</span>
+              <span v-if="i && !birthday" class="amp">{{ labels.and }}</span>
+              <span class="name" :class="{ milestone: i && birthday }">{{ name }}</span>
             </template>
           </p>
           <!-- Below the names: "cordially invite" (small), "our honoured guest" (large). -->
@@ -166,8 +168,8 @@ function onKey(e: KeyboardEvent) {
       </div>
       <p v-if="names.length" class="names" :style="{ fontFamily: namesFont }">
         <template v-for="(name, i) in names" :key="i">
-          <span v-if="i" class="amp">{{ labels.and }}</span>
-          <span class="name">{{ name }}</span>
+          <span v-if="i && !birthday" class="amp">{{ labels.and }}</span>
+          <span class="name" :class="{ milestone: i && birthday }">{{ name }}</span>
         </template>
       </p>
       <div class="guest">
@@ -332,6 +334,7 @@ function onKey(e: KeyboardEvent) {
   text-shadow: 0 2px 14px rgb(0 0 0 / 0.35);
 }
 .names .name { font-size: calc(clamp(1.8rem, 7.5cqi, 3rem) * var(--names-scale, 1)); font-weight: 500; }
+.names .name.milestone { font-size: calc(clamp(1rem, 4cqi, 1.5rem) * var(--names-scale, 1)); color: var(--gold); letter-spacing: 0.06em; }
 .names .amp { font-size: calc(clamp(1.1rem, 4.2cqi, 1.7rem) * var(--names-scale, 1)); color: var(--gold); font-style: italic; }
 /* Khmer stacks vowels and subscripts above and below the line: more room, so the lines don't overlap. */
 .names:lang(km) { line-height: 1.75; gap: 0.2em; }

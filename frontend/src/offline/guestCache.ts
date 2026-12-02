@@ -75,6 +75,7 @@ export async function getGuestCacheTime(eventId: number): Promise<string | null>
 const toCachedEvent = (e: ApiEvent): CachedEvent => ({
   id: e.id,
   name: e.name,
+  event_type: e.event_type,
   date: e.date,
   venue: e.venue,
   currency: e.currency,

@@ -53,6 +53,8 @@ export interface GiftTransaction {
 export interface CachedEvent {
   id: number
   name: string
+  /** Missing on events cached before event types existed: read it as a wedding. */
+  event_type?: 'wedding' | 'birthday'
   date: string
   venue: string
   currency: string

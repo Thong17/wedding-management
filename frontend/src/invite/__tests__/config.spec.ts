@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { contrastOn, defaultConfig, initials, viewIn, withDefaults } from '@/invite/config'
-import { formatInviteDate, formatInviteTime } from '@/invite/labels'
+import { formatInviteDate, formatInviteTime, inviteLabels } from '@/invite/labels'
 
 describe('invite config', () => {
   it('fills sections and keys a stored design is missing', () => {
@@ -73,6 +73,8 @@ describe('invite config', () => {
   it('takes initials for the monogram, Khmer names included', () => {
     expect(initials({ partner1: 'sokha', partner2: 'Dara' })).toEqual(['S', 'D'])
     expect(initials({ partner1: 'សុខា', partner2: '' })).toEqual(['ស', ''])
+    // A birthday's second line is a milestone, not a name.
+    expect(initials({ partner1: 'Bopha', partner2: '1st birthday' }, 'birthday')).toEqual(['B', ''])
   })
 
   it('picks readable text on light and dark covers', () => {
@@ -96,5 +98,18 @@ describe('invite dates and times', () => {
   it('shows nothing for blank values', () => {
     expect(formatInviteDate('', 'en')).toBe('')
     expect(formatInviteTime('', 'km')).toBe('')
+  })
+})
+
+describe('invite labels', () => {
+  it('words a birthday as a birthday and shares the rest with the wedding', () => {
+    const wedding = inviteLabels('en')
+    const birthday = inviteLabels('en', 'birthday')
+    expect(wedding.invitation).toBe('Wedding invitation')
+    expect(birthday.invitation).toBe('Birthday invitation')
+    expect(birthday.gift).toBe('Birthday gift')
+    expect(birthday.date).toBe(wedding.date)
+    expect(inviteLabels('km', 'birthday').defaultTitle).toBe('ពិធីជប់លៀងខួបកំណើត')
+    expect(inviteLabels('km', 'classic')).toBe(inviteLabels('km'))
   })
 })

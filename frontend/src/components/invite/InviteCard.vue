@@ -161,8 +161,12 @@ onBeforeUnmount(() => observer?.disconnect())
 
         <div v-reveal="3" class="couple" :class="{ 'invite-frame invite-ornate': ornate('names') }" :style="{ fontFamily: namesFont }">
           <span class="name">{{ content.partner1 }}</span>
-          <span v-if="content.partner1 && content.partner2" class="amp">{{ labels.and }}</span>
-          <span class="name">{{ content.partner2 }}</span>
+          <!-- A birthday's second line is a milestone ("1st birthday"), not a second name. -->
+          <span v-if="config.template === 'birthday'" class="milestone">{{ content.partner2 }}</span>
+          <template v-else>
+            <span v-if="content.partner1 && content.partner2" class="amp">{{ labels.and }}</span>
+            <span class="name">{{ content.partner2 }}</span>
+          </template>
         </div>
 
         <InviteDivider v-if="design.gold_dividers" :variant="design.ornate_style" v-reveal="4" />
@@ -377,6 +381,8 @@ onBeforeUnmount(() => observer?.disconnect())
 /* Khmer stacks vowels and subscripts above and below the line (very tall in Moul): more room, so the
    names and "និង" don't overlap. */
 .couple:lang(km) { line-height: 1.75; gap: 0.2em; }
+.couple .milestone { font-size: calc(clamp(1.1rem, 4.4cqi, 1.8rem) * var(--names-scale, 1)); color: var(--gold); letter-spacing: 0.06em; }
+.couple .milestone:empty { display: none; }
 /* Ornate: the names on a framed plaque. */
 .couple.invite-ornate {
   --ornate-corner: 20px;

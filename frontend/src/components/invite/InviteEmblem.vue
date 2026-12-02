@@ -3,10 +3,11 @@ import { computed, useId } from 'vue'
 
 /**
  * The cover's gold seal: a scalloped wax-seal disc with a gold rim, holding the couple's initials
- * (monogram), a floral mark (seal) or an uploaded logo (image). Sized by the parent (width/height).
+ * (monogram), a floral mark (seal), a birthday cake with candles (cake) or an uploaded logo (image).
+ * Sized by the parent (width/height).
  */
 const props = defineProps<{
-  kind: 'monogram' | 'seal' | 'image'
+  kind: 'monogram' | 'seal' | 'image' | 'cake'
   initials: [string, string]
   imageUrl?: string | null
   accent: string
@@ -67,6 +68,16 @@ const pair = computed(() => props.initials.filter(Boolean))
         {{ pair[0] }}<tspan font-size="30" dx="4" dy="-4">&amp;</tspan><tspan dx="4" dy="4">{{ pair[1] }}</tspan>
       </text>
       <text v-else x="100" y="103" text-anchor="middle" dominant-baseline="middle" font-size="72">{{ pair[0] }}</text>
+    </g>
+    <!-- Cake: two tiers with icing drips, three lit candles. -->
+    <g v-else-if="kind === 'cake'" :fill="`url(#${id}-gold)`" :stroke="`url(#${id}-gold)`" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M58 140h84v-26H58z" fill="none" stroke-width="3" />
+      <path d="M68 114V94h64v20" fill="none" stroke-width="3" />
+      <path d="M58 122c6 6 10 6 14 0s10 6 14 0 10 6 14 0 10 6 14 0 10 6 14 0 10 6 14 0" fill="none" stroke-width="2.4" />
+      <path d="M68 100c5 5 9 5 13 0s8 5 13 0 8 5 13 0 8 5 13 0 8 5 12 0" fill="none" stroke-width="2.2" />
+      <path d="M50 146h100" fill="none" stroke-width="3.2" />
+      <path d="M84 94V78M100 94V74M116 94V78" fill="none" stroke-width="3.4" />
+      <path d="M84 72c-4-4-3-8 0-12 3 4 4 8 0 12zM100 68c-4-4-3-8 0-12 3 4 4 8 0 12zM116 72c-4-4-3-8 0-12 3 4 4 8 0 12z" stroke="none" />
     </g>
     <!-- Seal: a gold flourish with a small heart. -->
     <g v-else fill="none" :stroke="`url(#${id}-gold)`" stroke-width="2.4" stroke-linecap="round">

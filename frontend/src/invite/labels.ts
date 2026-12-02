@@ -1,4 +1,4 @@
-import type { InviteLanguage } from './config'
+import type { InviteLanguage, InviteTemplate } from './config'
 
 /**
  * Fixed words on the invitation itself. They follow the invite's language (chosen by the organizer),
@@ -118,8 +118,36 @@ const LABELS = {
 
 export type InviteLabels = Record<keyof (typeof LABELS)['en'], string>
 
-export function inviteLabels(language: InviteLanguage): InviteLabels {
-  return LABELS[language] ?? LABELS.en
+/** A birthday invitation's own words; everything else is shared with the wedding's (LABELS). */
+const BIRTHDAY: Record<InviteLanguage, Partial<InviteLabels>> = {
+  km: {
+    invitation: 'លិខិតអញ្ជើញចូលរួមខួបកំណើត',
+    defaultTitle: 'ពិធីជប់លៀងខួបកំណើត',
+    defaultGreeting: 'ឯកឧត្តម លោកជំទាវ លោក លោកស្រី អ្នកនាងកញ្ញា អញ្ជើញចូលរួមអបអរសាទរខួបកំណើតរបស់',
+    gift: 'កាដូខួបកំណើត',
+    countdownTitle: 'រាប់ថយក្រោយដល់ថ្ងៃខួបកំណើត',
+    countdownToday: 'ថ្ងៃនេះជាថ្ងៃខួបកំណើត',
+    defaultMessage: 'វត្តមានរបស់លោកអ្នក គឺជាកាដូដ៏មានតម្លៃបំផុត។ សូមអញ្ជើញមកអបអរសាទរ និងរីករាយជាមួយគ្នា។',
+    defaultThanks:
+      'យើងខ្ញុំសូមថ្លែងអំណរគុណយ៉ាងជ្រាលជ្រៅចំពោះការអញ្ជើញចូលរួមអបអរសាទរខួបកំណើតនេះ។ សូមជូនពរលោកអ្នកទាំងអស់ប្រកបតែសុខភាពល្អ និងមានសុភមង្គលជានិច្ច។',
+  },
+  en: {
+    invitation: 'Birthday invitation',
+    defaultTitle: 'Birthday Celebration',
+    defaultGreeting: 'You are warmly invited to celebrate the birthday of',
+    gift: 'Birthday gift',
+    countdownTitle: 'Counting down to the big day',
+    countdownToday: "Today's the party!",
+    defaultMessage: 'Your presence is the best present. Come celebrate, share some cake and make memories with us.',
+    defaultThanks:
+      'Thank you so much for celebrating with us. We wish you good health and much happiness, and look forward to seeing you at the party.',
+  },
+}
+
+/** The invitation's fixed words in `language`; a birthday's replace the wedding's where it has its own. */
+export function inviteLabels(language: InviteLanguage, template: InviteTemplate = 'classic'): InviteLabels {
+  const base: InviteLabels = LABELS[language] ?? LABELS.en
+  return template === 'birthday' ? { ...base, ...BIRTHDAY[language] } : base
 }
 
 // Khmer dates are written out here rather than with Intl: many browsers ship without Khmer date data

@@ -138,13 +138,18 @@ Backups on the same droplet don't survive losing the droplet, so copy them off n
 scp -r root@<droplet-ip>:/opt/wedding-management/backups .\server-backups
 ```
 
-**Restoring** (overwrites current data):
+**Restoring** (overwrites current data). Stop the backend and empty the database first: the dump doesn't drop
+tables, so restoring on top of them fails half-way.
 
 ```bash
 cd /opt/wedding-management
-gunzip -c backups/db-YYYYMMDD-HHMMSS.sql.gz | docker compose -f docker-compose.prod.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+gunzip -t backups/db-YYYYMMDD-HHMMSS.sql.gz && echo backup OK   # check the backup reads before emptying anything
+docker compose -f docker-compose.prod.yml stop backend
+docker compose -f docker-compose.prod.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"'
+gunzip -c backups/db-YYYYMMDD-HHMMSS.sql.gz | docker compose -f docker-compose.prod.yml exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 docker run --rm -v wedding-management_media:/media -v wedding-management_private_media:/private_media \
   -v "$PWD/backups:/backups" alpine tar xzf /backups/files-YYYYMMDD-HHMMSS.tar.gz -C /
+docker compose -f docker-compose.prod.yml up -d
 ```
 
 ## 9. Updating to a new version
@@ -164,6 +169,12 @@ cd /opt/wedding-management && sh deploy/update.sh
 
 It backs up first, pulls the latest config and images, and restarts; database migrations run automatically.
 Phones pick up the new version the next time the app is opened online.
+
+`npm run dockerRelease` also pushes each release under its version, from `"version"` in the root `package.json`
+(e.g. `thonggee/wedding-api:1.0.1`; raise it for each release), and under its git commit (e.g. `:a1b2c3d`). To
+go back to an earlier release, set `API_IMAGE` / `WEB_IMAGE` to those tags in the server's `.env` and run
+`docker compose up -d`. For a release with a database change, follow a checklist like
+[rollout-birthday.md](rollout-birthday.md): back up first, rehearse on a copy, and know how to roll back.
 
 ## Troubleshooting
 

@@ -265,7 +265,9 @@ const openingOptions = computed(() => OPENING_STYLES.map((s) => ({ value: s, lab
 const emblemOptions = computed(() => EMBLEMS.map((s) => ({ value: s, label: t(`invite.emblems.${s}`) })))
 const languageOptions = computed(() => LANGUAGES.map((l) => ({ value: l, label: t(`invite.languages.${l}`) })))
 // What a blank greeting or title shows, as the placeholder.
-const defaults = computed(() => inviteLabels(editLang.value))
+const defaults = computed(() => inviteLabels(editLang.value, draft.value.template))
+// A birthday has one honoree and an optional milestone line instead of a couple.
+const birthday = computed(() => draft.value.template === 'birthday')
 
 // The words are written per language. Fields left blank show the other language's words (which guests
 // then see too) as their placeholder.
@@ -420,7 +422,7 @@ function replaySide() {
                   {{ t('invite.ornateVariant') }} <AppSelect v-model="draft.design.ornate_variant" :options="ornateVariantOptions" />
                 </label>
                 <label v-for="area in ORNATE_AREAS" :key="area" class="check">
-                  <input v-model="draft.design.ornate_frames" type="checkbox" :value="area" />{{ t(`invite.ornateAreas.${area}`) }}
+                  <input v-model="draft.design.ornate_frames" type="checkbox" :value="area" />{{ birthday && area === 'names' ? t('invite.birthday.namesArea') : t(`invite.ornateAreas.${area}`) }}
                 </label>
               </fieldset>
             </div>
@@ -445,8 +447,9 @@ function replaySide() {
               </div>
               <label>{{ t('invite.language') }} <AppSelect v-model="draft.content.language" :options="languageOptions" /></label>
               <div class="row two">
-                <label class="grow">{{ t('invite.groom') }} <input v-model="words.partner1" maxlength="80" :placeholder="otherWords.partner1" /></label>
-                <label class="grow">{{ t('invite.bride') }} <input v-model="words.partner2" maxlength="80" :placeholder="otherWords.partner2" /></label>
+                <label class="grow">{{ birthday ? t('invite.birthday.name') : t('invite.groom') }} <input v-model="words.partner1" maxlength="80" :placeholder="otherWords.partner1" /></label>
+                <label class="grow">{{ birthday ? t('invite.birthday.milestone') : t('invite.bride') }}
+                  <input v-model="words.partner2" maxlength="80" :placeholder="otherWords.partner2 || (birthday ? t('invite.birthday.milestonePlaceholder') : '')" /></label>
               </div>
               <label>{{ t('invite.titleField') }} <input v-model="words.title" maxlength="120" :placeholder="defaults.defaultTitle" /></label>
               <label>
@@ -477,7 +480,7 @@ function replaySide() {
                 </div>
               </div>
               <InviteImagePicker
-                :label="t('invite.heroPhoto')"
+                :label="birthday ? t('invite.birthday.heroPhoto') : t('invite.heroPhoto')"
                 :url="imageUrl(draft.content.hero_photo)"
                 :busy="uploading === 'hero'"
                 @pick="upload($event, 'hero')"
@@ -537,7 +540,7 @@ function replaySide() {
                 </button>
               </div>
               <label>{{ t('invite.routeStyle') }} <AppSelect v-model="draft.design.route_style" :options="routeOptions" /></label>
-              <p v-if="!draft.content.timeline.length" class="muted small">{{ t('invite.programmeEmpty') }}</p>
+              <p v-if="!draft.content.timeline.length" class="muted small">{{ birthday ? t('invite.birthday.programmeEmpty') : t('invite.programmeEmpty') }}</p>
               <!-- A part of the day (e.g. Morning): its place and map, then its moments. -->
               <div v-for="(part, p) in draft.content.timeline" :key="p" class="part-edit">
                 <div class="row part-head">

@@ -4,8 +4,19 @@ from django.conf import settings
 from django.db import models
 
 
+class EventType(models.TextChoices):
+    """What is being celebrated; it picks the e-invite's wording, names and guest fields."""
+
+    WEDDING = "wedding", "Wedding"
+    BIRTHDAY = "birthday", "Birthday"
+
+
 class Event(models.Model):
     name = models.CharField(max_length=200)
+    # db_default too, so an older backend (mid-deploy or after a rollback) can still insert events.
+    event_type = models.CharField(
+        max_length=20, choices=EventType.choices, default=EventType.WEDDING, db_default=EventType.WEDDING
+    )
     date = models.DateField()
     venue = models.CharField(max_length=255, blank=True)
     currency = models.CharField(max_length=3, default="USD")

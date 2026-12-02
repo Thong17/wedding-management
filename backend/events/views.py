@@ -134,6 +134,7 @@ class EventViewSet(viewsets.ModelViewSet):
         return Response(
             {
                 "event_id": event.pk,
+                "event_type": event.event_type,
                 "currency": event.currency,
                 "count": totals["count"],
                 "total": totals["total"] or 0,

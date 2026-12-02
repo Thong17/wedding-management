@@ -33,6 +33,8 @@ const error = ref<string | null>(null)
 // What the signed-in user's role allows here. Screens hide what isn't allowed; the server checks again.
 const allowed = (perm: PermissionCode) => can(event.value, perm)
 const full = computed(() => !!event.value?.full_access)
+// Bride's and groom's sides only mean something at a wedding; a birthday's guests stay "both".
+const sides = computed(() => event.value?.event_type !== 'birthday')
 const canSeeGifts = computed(() => allowed('gift_edit') || allowed('gift_void') || allowed('report_view'))
 const teamCount = ref(0)
 // Forms open in dialogs.
@@ -238,11 +240,11 @@ async function deleteEvent() {
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>{{ t('guests.name') }}</th><th>{{ t('guests.side') }}</th><th>{{ t('guests.groupTable') }}</th><th>{{ t('guests.phone') }}</th><th></th></tr></thead>
+            <thead><tr><th>{{ t('guests.name') }}</th><th v-if="sides">{{ t('guests.side') }}</th><th>{{ t('guests.groupTable') }}</th><th>{{ t('guests.phone') }}</th><th></th></tr></thead>
             <tbody>
               <tr v-for="g in filteredGuests" :key="g.id" class="fade-in">
                 <td>{{ g.full_name }}<div v-if="g.nickname" class="muted small">“{{ g.nickname }}”</div></td>
-                <td>{{ sideLabel(g.side) }}</td>
+                <td v-if="sides">{{ sideLabel(g.side) }}</td>
                 <td>{{ g.group }}<span v-if="g.table_no"> · {{ t('guests.tableShort', { n: g.table_no }) }}</span></td>
                 <td class="nowrap">{{ g.phone }}</td>
                 <td>
@@ -267,7 +269,7 @@ async function deleteEvent() {
             <label class="grow">{{ t('guests.phone') }} <input v-model="guestForm.phone" type="tel" maxlength="32" /></label>
           </div>
           <div class="row">
-            <label class="grow">{{ t('guests.side') }} <AppSelect v-model="guestForm.side" :options="sideOptions()" /></label>
+            <label v-if="sides" class="grow">{{ t('guests.side') }} <AppSelect v-model="guestForm.side" :options="sideOptions()" /></label>
             <label class="grow">{{ t('guests.group') }} <input v-model="guestForm.group" maxlength="100" /></label>
             <label class="table-no">{{ t('guests.table') }} <input v-model="guestForm.table_no" maxlength="20" /></label>
           </div>
