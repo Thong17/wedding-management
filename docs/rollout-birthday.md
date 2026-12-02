@@ -34,7 +34,8 @@ docker tag  thonggee/wedding-web:latest thonggee/wedding-web:pre-birthday
 docker push thonggee/wedding-web:pre-birthday
 ```
 
-From now on, `npm run dockerRelease` also pushes each release under its git commit, e.g. `:a1b2c3d`. Any
+From now on, `npm run dockerRelease` also pushes each release under its version (`package.json`, e.g. `:1.0.1`)
+and its git commit, e.g. `:a1b2c3d`. Any
 earlier release can then be brought back the same way.
 
 ### 2. Rehearse on a copy of production

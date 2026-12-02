@@ -1,6 +1,7 @@
 {
   "name": "wedding-management",
   "private": true,
+  "version": "1.0.1",
   "description": "Root scripts: build and push the production Docker images through WSL (see docs/deploy.md).",
   "scripts": {
     "dockerBuild": "wsl sh deploy/docker-release.sh build",

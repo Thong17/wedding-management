@@ -170,7 +170,8 @@ cd /opt/wedding-management && sh deploy/update.sh
 It backs up first, pulls the latest config and images, and restarts; database migrations run automatically.
 Phones pick up the new version the next time the app is opened online.
 
-`npm run dockerRelease` also pushes each release under its git commit (e.g. `thonggee/wedding-api:a1b2c3d`). To
+`npm run dockerRelease` also pushes each release under its version, from `"version"` in the root `package.json`
+(e.g. `thonggee/wedding-api:1.0.1`; raise it for each release), and under its git commit (e.g. `:a1b2c3d`). To
 go back to an earlier release, set `API_IMAGE` / `WEB_IMAGE` to those tags in the server's `.env` and run
 `docker compose up -d`. For a release with a database change, follow a checklist like
 [rollout-birthday.md](rollout-birthday.md): back up first, rehearse on a copy, and know how to roll back.

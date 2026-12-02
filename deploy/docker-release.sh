@@ -33,14 +33,16 @@ build() {
 push() {
   docker push "$API"
   docker push "$WEB"
-  # Also keep this release under its git commit (e.g. :a1b2c3d), so an earlier one can be brought back
-  # (API_IMAGE / WEB_IMAGE in the server's .env; see docs/rollout-birthday.md).
-  if REV=$(git rev-parse --short HEAD 2>/dev/null); then
+  # Also keep this release under its version (package.json, e.g. :1.0.1) and its git commit (e.g. :a1b2c3d),
+  # so an earlier one can be brought back (API_IMAGE / WEB_IMAGE in the server's .env; see docs/deploy.md).
+  VERSION=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' package.json | head -n 1)
+  REV=$(git rev-parse --short HEAD 2>/dev/null || true)
+  for TAG in $VERSION $REV; do
     for IMAGE in "$API" "$WEB"; do
-      docker tag "$IMAGE" "${IMAGE%:*}:$REV"
-      docker push "${IMAGE%:*}:$REV"
+      docker tag "$IMAGE" "${IMAGE%:*}:$TAG"
+      docker push "${IMAGE%:*}:$TAG"
     done
-  fi
+  done
 }
 
 case "${1:-}" in
