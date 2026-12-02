@@ -714,6 +714,8 @@ export default {
     ornateStyle: "Style",
     ornateStyles: { royal: "Royal", khmer: "Khmer traditional", chinese: "Chinese", minimal: "Minimal", modern: "Modern", floral: "Floral", party: "Party" },
     ornateVariant: "Design",
+    ornateTone: "Tone",
+    ornateTones: { plain: "Plain", colorful: "Colorful" },
     ornateVariants: {
       floral: { a: "A · Rosette", b: "B · Peony", c: "C · Blossom", d: "D · Damask" },
       party: { a: "A · Balloons", b: "B · Sparkle", c: "C · Cake", d: "D · Cute" },

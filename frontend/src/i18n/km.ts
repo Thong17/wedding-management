@@ -712,6 +712,8 @@ const km: typeof en = {
     ornateStyle: "ម៉ូដ",
     ornateStyles: { royal: "រាជវាំង", khmer: "ក្បាច់ខ្មែរ", chinese: "ចិន", minimal: "សាមញ្ញ", modern: "ទំនើប", floral: "ក្បាច់ផ្កា", party: "ពិធីជប់លៀង" },
     ornateVariant: "ម៉ូដ",
+    ornateTone: "ពណ៌",
+    ornateTones: { plain: "សាមញ្ញ", colorful: "ចម្រុះពណ៌" },
     ornateVariants: {
       floral: { a: "A · ផ្កាមូល", b: "B · ផ្កាច្រើនជាន់", c: "C · មែកផ្កា", d: "D · ក្បាច់វល្លិ" },
       party: { a: "A · ប៉េងប៉ោង", b: "B · ផ្កាយភ្លឺ", c: "C · នំខួបកំណើត", d: "D · គួរឱ្យស្រលាញ់" },
