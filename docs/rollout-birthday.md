@@ -128,10 +128,11 @@ only if data is actually damaged, and tell the event owners first.
 
 ```bash
 cd /opt/wedding-management
+gunzip -t backups/db-<stamp>.sql.gz && echo backup OK   # check the backup reads before emptying anything
 docker compose stop wedding-api
 # Empty the database first: the dump does not drop tables, so restoring on top of them fails half-way.
 docker compose exec -T wedding-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"'
-gunzip -c backups/db-<stamp>.sql.gz | docker compose exec -T wedding-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+gunzip -c backups/db-<stamp>.sql.gz | docker compose exec -T wedding-db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 # Run the version the backup came from (Option 1's two .env lines), then:
 docker compose up -d
 ```

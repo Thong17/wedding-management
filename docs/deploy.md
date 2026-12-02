@@ -143,9 +143,10 @@ tables, so restoring on top of them fails half-way.
 
 ```bash
 cd /opt/wedding-management
+gunzip -t backups/db-YYYYMMDD-HHMMSS.sql.gz && echo backup OK   # check the backup reads before emptying anything
 docker compose -f docker-compose.prod.yml stop backend
 docker compose -f docker-compose.prod.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"'
-gunzip -c backups/db-YYYYMMDD-HHMMSS.sql.gz | docker compose -f docker-compose.prod.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+gunzip -c backups/db-YYYYMMDD-HHMMSS.sql.gz | docker compose -f docker-compose.prod.yml exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 docker run --rm -v wedding-management_media:/media -v wedding-management_private_media:/private_media \
   -v "$PWD/backups:/backups" alpine tar xzf /backups/files-YYYYMMDD-HHMMSS.tar.gz -C /
 docker compose -f docker-compose.prod.yml up -d
