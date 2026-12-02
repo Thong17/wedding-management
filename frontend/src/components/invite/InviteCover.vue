@@ -392,8 +392,8 @@ function onKey(e: KeyboardEvent) {
 .frames-floral .names { text-shadow: 0 2px 14px color-mix(in srgb, var(--cover) 45%, rgb(0 0 0 / 0.35)); }
 /* Floral: the cover's flowers (the frame's corners and those around "honoured guest") in the same
    contrast-mixed gold, so they show on a light cover too. */
-.frames-floral .frame .ornate-corners,
-.frames-floral .guest-title.invite-ornate::before { background: color-mix(in srgb, var(--gold) 62%, var(--ink)); }
+.frames-floral:not(.frames-tone-colorful) .frame .ornate-corners,
+.frames-floral:not(.frames-tone-colorful) .guest-title.invite-ornate::before { background: color-mix(in srgb, var(--gold) 62%, var(--ink)); }
 .hint {
   position: absolute;
   left: 0;
