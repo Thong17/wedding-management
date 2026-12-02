@@ -25,10 +25,14 @@ if [ "$STORAGE" = "s3" ]; then
   # mc reads the server address and keys from MC_HOST_<alias>; it runs on the network that reaches MinIO.
   NETWORK=$(env_value S3_NETWORK)
   NETWORK=${NETWORK:-wedding-proxy}  # the Docker network where MinIO is reachable
+  # The mc image has no tar: copy the bucket into backups/, then pack it with alpine.
+  TMP=".files-$STAMP"
   docker run --rm --network "$NETWORK" \
     -e "MC_HOST_store=${ENDPOINT%%://*}://$(env_value S3_ACCESS_KEY):$(env_value S3_SECRET_KEY)@${ENDPOINT#*://}" \
     -v "$(pwd)/backups:/backups" \
-    --entrypoint sh minio/mc -c "mc mirror --quiet store/$(env_value S3_BUCKET) /tmp/files && tar czf /backups/files-$STAMP.tar.gz -C /tmp files"
+    minio/mc mirror --quiet "store/$(env_value S3_BUCKET)" "/backups/$TMP/files" >/dev/null
+  docker run --rm -v "$(pwd)/backups:/backups" alpine \
+    sh -c "mkdir -p /backups/$TMP/files && tar czf /backups/files-$STAMP.tar.gz -C /backups/$TMP files && rm -rf /backups/$TMP"
 else
   PROJECT=$($COMPOSE config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["name"])')
   docker run --rm \
