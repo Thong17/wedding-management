@@ -184,7 +184,7 @@ defineExpose({ replay, close, phase, language })
   >
     <Transition name="particles">
       <div v-if="backgroundParticles" class="ambient" aria-hidden="true">
-        <InviteParticles :color="config.design.accent" :count="60" :scale="1.6" />
+        <InviteParticles :color="config.design.accent" :count="60" :scale="1.6" :kind="config.design.ornate_style === 'gala' ? 'confetti' : 'glow'" />
       </div>
     </Transition>
     <div ref="scroll" class="scroll" :inert="phase === 'cover' || undefined">

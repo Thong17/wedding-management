@@ -111,5 +111,9 @@ describe('invite labels', () => {
     expect(birthday.date).toBe(wedding.date)
     expect(inviteLabels('km', 'birthday').defaultTitle).toBe('ពិធីជប់លៀងខួបកំណើត')
     expect(inviteLabels('km', 'classic')).toBe(inviteLabels('km'))
+    expect(inviteLabels('en', 'party').invitation).toBe('Party invitation')
+    expect(inviteLabels('en', 'party').date).toBe(wedding.date)
+    // A party's subtitle ("10th Anniversary Gala") is not a second name.
+    expect(initials({ partner1: 'Single Party 2026', partner2: '10th Anniversary Gala' }, 'party')).toEqual(['S', ''])
   })
 })

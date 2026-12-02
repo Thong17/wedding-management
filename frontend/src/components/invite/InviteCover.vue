@@ -36,8 +36,8 @@ const coverImage = computed(() => (anim.value.cover_image != null ? props.images
 const emblemImage = computed(() => (anim.value.emblem_image != null ? props.images[String(anim.value.emblem_image)] : null))
 const ink = computed(() => contrastOn(anim.value.cover_color))
 const pair = computed(() => initials(props.names, props.config.template))
-// A birthday's second line is a milestone ("1st birthday"): smaller, without the "&".
-const birthday = computed(() => props.config.template === 'birthday')
+// A birthday's or party's second line is a milestone ("1st birthday") or subtitle: smaller, without the "&".
+const birthday = computed(() => props.config.template !== 'classic')
 const names = computed(() => [props.names.partner1, props.names.partner2].filter(Boolean))
 const moving = computed(() => props.mode !== 'idle')
 // Gatefold: always two doors (the seal sits whole above where they meet, .seal-layer).
@@ -177,7 +177,7 @@ function onKey(e: KeyboardEvent) {
         <p class="guest-title invite-frame invite-ornate">{{ labels.honouredGuest }}</p>
       </div>
     </div>
-    <InviteParticles v-if="anim.particles" :color="'#f0d488'" :burst="moving" />
+    <InviteParticles v-if="anim.particles" :color="'#f0d488'" :burst="moving" :kind="config.design.ornate_style === 'gala' ? 'confetti' : 'glow'" />
     <p class="hint" :class="{ ready: fontsReady }">{{ labels.tapToOpen }}</p>
   </div>
 </template>

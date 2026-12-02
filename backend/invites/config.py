@@ -21,9 +21,10 @@ from datetime import date, time
 from rest_framework.exceptions import ValidationError
 
 VERSION = 3
-# "classic" is a wedding; "birthday" has one honoree (partner1) and an optional milestone line (partner2).
-# The template follows the event's type (Event.event_type).
-TEMPLATES = ("classic", "birthday")
+# "classic" is a wedding; "birthday" has one honoree (partner1) and an optional milestone line (partner2);
+# "party" (a gala, an anniversary, a company party) has the event's title (partner1) and an optional subtitle
+# (partner2). The template follows the event's type (Event.event_type).
+TEMPLATES = ("classic", "birthday", "party")
 # Font pairings (names / text). Each also covers Khmer script.
 FONTS = ("classic", "romantic", "modern", "khmer-royal", "khmer-elegant")
 CARD_STYLES = ("framed", "ornate", "minimal")
@@ -33,13 +34,13 @@ ROUTE_STYLES = ("road", "line")
 # (programme, maps, gifts) or none (hero photo, names, gallery).
 ORNATE_AREAS = ("hero", "names", "programme", "moments", "maps", "gifts", "gallery")
 # The ornate frame's look.
-ORNATE_STYLES = ("royal", "khmer", "chinese", "minimal", "modern", "floral", "party")
+ORNATE_STYLES = ("royal", "khmer", "chinese", "minimal", "modern", "floral", "party", "gala")
 # A design within the frame style (Floral: A rosette, B peony, C blossom, D damask; Party: A balloons,
-# B sparkle, C cake, D cute); styles without designs ignore it.
+# B sparkle, C cake, D cute; Gala: A filigree, B Art Deco, C laurel, D jewel); styles without designs ignore it.
 ORNATE_VARIANTS = ("a", "b", "c", "d")
-# The frame style's colours (Floral, Party): plain gold, or colorful (Floral: pink petals, green leaves; Party:
-# rainbow pastels).
-ORNATE_TONES = ("plain", "colorful")
+# The frame style's tone. Floral and Party: plain gold, or colorful (Floral: pink petals, green leaves; Party:
+# rainbow pastels). Gala: classic (flat gold) or premium (gold foil, a second inner rule and a soft glow).
+ORNATE_TONES = ("plain", "colorful", "classic", "premium")
 OPENING_STYLES = ("gatefold", "envelope", "fade")
 EMBLEMS = ("seal", "monogram", "image", "cake")
 LANGUAGES = ("km", "en")
@@ -251,7 +252,8 @@ FILE_FIELDS = {
 
 def template_for(event):
     """The invite template an event's type uses."""
-    return "birthday" if getattr(event, "event_type", None) == "birthday" else "classic"
+    kind = getattr(event, "event_type", None)
+    return kind if kind in ("birthday", "party") else "classic"
 
 
 # A birthday invite's starting look and programme (a wedding's are SCHEMA's defaults).
@@ -274,21 +276,48 @@ BIRTHDAY_PROGRAMME = [
 ]
 
 
-def _birthday_timeline():
+# A party's (gala's): black and gold, the Gala frames (gold confetti), and an evening programme.
+PARTY_DEFAULTS = {
+    "design": {
+        "background": "#15120e",
+        "text_color": "#f3e6c4",
+        "accent": "#d4af37",
+        "font": "classic",
+        "card_style": "ornate",
+        "ornate_style": "gala",
+        "ornate_tone": "classic",
+    },
+    "animation": {"cover_color": "#0d0b09", "emblem": "monogram"},
+}
+PARTY_PROGRAMME = [
+    ("18:00", "ភ្ញៀវអញ្ជើញមកដល់", "Guests arrive"),
+    ("18:30", "ពិធីបើក និងសុន្ទរកថា", "Opening and speeches"),
+    ("19:00", "អាហារពេលល្ងាច", "Gala dinner"),
+    ("20:30", "តន្ត្រី និងរាំកម្សាន្ត", "Music and dancing"),
+]
+# Each template's own starting look, and its programme's title (km, en) and moments.
+TEMPLATE_DEFAULTS = {
+    "birthday": (BIRTHDAY_DEFAULTS, ("ពិធីជប់លៀងខួបកំណើត", "Birthday party"), BIRTHDAY_PROGRAMME),
+    "party": (PARTY_DEFAULTS, ("ពិធីជប់លៀង", "Gala night"), PARTY_PROGRAMME),
+}
+
+
+def _starting_timeline(title, programme):
+    km_title, en_title = title
     return [{
         "date": "",
         "maps_url": "",
         "text": {
-            "km": {"title": "ពិធីជប់លៀងខួបកំណើត", "place": "", "address": ""},
-            "en": {"title": "Birthday party", "place": "", "address": ""},
+            "km": {"title": km_title, "place": "", "address": ""},
+            "en": {"title": en_title, "place": "", "address": ""},
         },
-        "items": [{"time": t, "text": {"km": {"title": km}, "en": {"title": en}}} for t, km, en in BIRTHDAY_PROGRAMME],
+        "items": [{"time": t, "text": {"km": {"title": km}, "en": {"title": en}}} for t, km, en in programme],
     }]
 
 
 def default_config(event=None):
     """A complete design with every default; names suggested from the event name (a wedding's couple,
-    or a birthday's honoree), and a birthday's own look and programme."""
+    a birthday's honoree or a party's title), and a birthday's or party's own look and programme."""
     config = {"version": VERSION, "template": template_for(event)}
     for section, fields in SCHEMA.items():
         config[section] = {key: deepcopy(default) for key, (default, _) in fields.items()}
@@ -297,10 +326,11 @@ def default_config(event=None):
         for key, (many, _) in fields.items():
             config[section][key] = [] if many else None
     config["content"]["bank_qrs"] = []
-    if config["template"] == "birthday":
-        for section, values in BIRTHDAY_DEFAULTS.items():
+    if config["template"] in TEMPLATE_DEFAULTS:
+        looks, title, programme = TEMPLATE_DEFAULTS[config["template"]]
+        for section, values in looks.items():
             config[section].update(deepcopy(values))
-        config["content"]["timeline"] = _birthday_timeline()
+        config["content"]["timeline"] = _starting_timeline(title, programme)
         for lang in LANGUAGES:
             config["content"]["text"][lang].update(partner1=(event.name or "").strip()[:80])
     elif event is not None:

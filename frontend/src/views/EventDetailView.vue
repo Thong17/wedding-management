@@ -33,8 +33,8 @@ const error = ref<string | null>(null)
 // What the signed-in user's role allows here. Screens hide what isn't allowed; the server checks again.
 const allowed = (perm: PermissionCode) => can(event.value, perm)
 const full = computed(() => !!event.value?.full_access)
-// Bride's and groom's sides only mean something at a wedding; a birthday's guests stay "both".
-const sides = computed(() => event.value?.event_type !== 'birthday')
+// Bride's and groom's sides only mean something at a wedding; other events' guests stay "both".
+const sides = computed(() => (event.value?.event_type ?? 'wedding') === 'wedding')
 const canSeeGifts = computed(() => allowed('gift_edit') || allowed('gift_void') || allowed('report_view'))
 const teamCount = ref(0)
 // Forms open in dialogs.

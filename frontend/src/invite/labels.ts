@@ -144,10 +144,36 @@ const BIRTHDAY: Record<InviteLanguage, Partial<InviteLabels>> = {
   },
 }
 
-/** The invitation's fixed words in `language`; a birthday's replace the wedding's where it has its own. */
+/** A party's (a gala, an anniversary, a company party) own words; the rest are shared with the wedding's. */
+const PARTY: Record<InviteLanguage, Partial<InviteLabels>> = {
+  km: {
+    invitation: 'លិខិតអញ្ជើញចូលរួមពិធីជប់លៀង',
+    defaultTitle: 'ពិធីជប់លៀងដ៏ពិសេស',
+    defaultGreeting: 'ឯកឧត្តម លោកជំទាវ លោក លោកស្រី អ្នកនាងកញ្ញា អញ្ជើញចូលរួមជាភ្ញៀវកិត្តិយសក្នុងពិធី',
+    gift: 'កាដូ',
+    countdownTitle: 'រាប់ថយក្រោយដល់ពិធីជប់លៀង',
+    countdownToday: 'ថ្ងៃនេះជាថ្ងៃពិធីជប់លៀង',
+    defaultMessage: 'យើងខ្ញុំរីករាយនឹងទទួលស្វាគមន៍លោកអ្នកចូលរួមអបអរសាទរក្នុងរាត្រីដ៏ពិសេសនេះ។',
+    defaultThanks: 'យើងខ្ញុំសូមថ្លែងអំណរគុណយ៉ាងជ្រាលជ្រៅចំពោះការអញ្ជើញចូលរួម។ សូមជូនពរលោកអ្នកទាំងអស់ប្រកបតែសុខភាពល្អ និងជោគជ័យគ្រប់ភារកិច្ច។',
+  },
+  en: {
+    invitation: 'Party invitation',
+    defaultTitle: 'An Evening of Celebration',
+    defaultGreeting: 'Please join us for',
+    gift: 'Gift',
+    countdownTitle: 'Counting down to the celebration',
+    countdownToday: 'Tonight is the night!',
+    defaultMessage: 'We look forward to celebrating this special evening with you.',
+    defaultThanks: 'Thank you for celebrating with us. We wish you good health and every success.',
+  },
+}
+const OWN_WORDS: Partial<Record<InviteTemplate, Record<InviteLanguage, Partial<InviteLabels>>>> = { birthday: BIRTHDAY, party: PARTY }
+
+/** The invitation's fixed words in `language`; a birthday's or party's replace the wedding's where it has its own. */
 export function inviteLabels(language: InviteLanguage, template: InviteTemplate = 'classic'): InviteLabels {
   const base: InviteLabels = LABELS[language] ?? LABELS.en
-  return template === 'birthday' ? { ...base, ...BIRTHDAY[language] } : base
+  const own = OWN_WORDS[template]?.[language]
+  return own ? { ...base, ...own } : base
 }
 
 // Khmer dates are written out here rather than with Intl: many browsers ship without Khmer date data

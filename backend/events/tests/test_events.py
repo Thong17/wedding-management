@@ -36,6 +36,8 @@ class EventTests(APITestCase):
             "/api/events/", {"name": "Bopha", "event_type": "birthday", "date": "2026-11-01"}, format="json",
         )
         self.assertEqual((res.status_code, res.data["event_type"]), (201, "birthday"))
+        res = self.client.post("/api/events/", {"name": "Gala", "event_type": "party", "date": "2026-12-20"}, format="json")
+        self.assertEqual((res.status_code, res.data["event_type"]), (201, "party"))
         res = self.client.post("/api/events/", {"name": "X", "event_type": "funeral", "date": "2026-11-01"}, format="json")
         self.assertEqual(res.status_code, 400)
 

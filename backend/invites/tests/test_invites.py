@@ -97,6 +97,28 @@ class InviteTests(APITestCase):
         self.assertEqual(res.data["draft"]["design"]["ornate_variant"], "d")
         self.assertEqual(res.data["draft"]["content"]["text"]["en"]["partner2"], "1st birthday")
 
+    def test_a_party_invite_has_its_title_a_black_and_gold_gala_look_and_an_evening_programme(self):
+        event = Event.objects.create(
+            name="Single Party 2026", event_type="party", date="2026-12-20", created_by=self.owner, client=self.org,
+        )
+        url = reverse("invite", args=[event.pk])
+        draft = self.client.get(url).data["draft"]
+        self.assertEqual(draft["template"], "party")
+        for lang in ("km", "en"):
+            words = draft["content"]["text"][lang]
+            self.assertEqual((words["partner1"], words["partner2"]), ("Single Party 2026", ""))
+        self.assertEqual((draft["design"]["ornate_style"], draft["design"]["background"]), ("gala", "#15120e"))
+        self.assertEqual(draft["design"]["ornate_tone"], "classic")
+        self.assertEqual(draft["content"]["timeline"][0]["text"]["en"]["title"], "Gala night")
+        self.assertEqual(len(draft["content"]["timeline"][0]["items"]), 4)
+        draft["content"]["text"]["en"]["partner2"] = "10th Anniversary Gala"
+        draft["design"].update(ornate_variant="c", ornate_tone="premium")
+        res = self.client.put(url, {"draft": draft, "revision": 0}, format="json")
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual((res.data["draft"]["template"], res.data["draft"]["design"]["ornate_style"]), ("party", "gala"))
+        self.assertEqual(res.data["draft"]["content"]["text"]["en"]["partner2"], "10th Anniversary Gala")
+        self.assertEqual((res.data["draft"]["design"]["ornate_variant"], res.data["draft"]["design"]["ornate_tone"]), ("c", "premium"))
+
     def test_saving_keeps_valid_values_drops_unknown_keys_and_fills_defaults(self):
         res = self.save({"design": {"background": "#112233", "nonsense": 1}, "content": {"text": {"en": {"greeting": "  Welcome  "}}}})
         self.assertEqual(res.status_code, 200)

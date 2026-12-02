@@ -157,7 +157,7 @@ export interface ProfileUpdate {
 }
 
 /** What is being celebrated; it picks the e-invite's wording and the guest fields. */
-export type EventType = 'wedding' | 'birthday'
+export type EventType = 'wedding' | 'birthday' | 'party'
 
 export interface ApiEvent {
   id: number

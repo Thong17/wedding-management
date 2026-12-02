@@ -9,6 +9,7 @@ class EventType(models.TextChoices):
 
     WEDDING = "wedding", "Wedding"
     BIRTHDAY = "birthday", "Birthday"
+    PARTY = "party", "Party"
 
 
 class Event(models.Model):

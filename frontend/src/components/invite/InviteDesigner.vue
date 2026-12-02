@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import axios from 'axios'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onBeforeRouteLeave } from 'vue-router'
 import { invitesApi } from '@/api/endpoints'
@@ -18,7 +18,7 @@ import {
   ORNATE_AREAS,
   ORNATE_STYLES,
   ORNATE_VARIANTS,
-  ORNATE_TONES,
+  STYLE_TONES,
   STYLES_WITH_VARIANTS,
   EMBLEMS,
   FONTS,
@@ -258,7 +258,19 @@ function removeGallery(index: number) {
 const fontOptions = computed(() => FONTS.map((f) => ({ value: f, label: t(`invite.fonts.${f}`) })))
 const cardOptions = computed(() => CARD_STYLES.map((s) => ({ value: s, label: t(`invite.cards.${s}`) })))
 const ornateStyleOptions = computed(() => ORNATE_STYLES.map((s) => ({ value: s, label: t(`invite.ornateStyles.${s}`) })))
-const ornateToneOptions = computed(() => ORNATE_TONES.map((v) => ({ value: v, label: t(`invite.ornateTones.${v}`) })))
+// The frame style's own tones (Floral and Party: Plain / Colorful; Gala: Classic / Premium). A tone saved for
+// another style shows (and draws) as the style's first, its default.
+const styleTones = computed(() => STYLE_TONES[draft.value.design.ornate_style] ?? [])
+const ornateToneOptions = computed(() => styleTones.value.map((v) => ({ value: v, label: t(`invite.ornateTones.${v}`) })))
+const ornateTone = computed({
+  get: () => (styleTones.value.includes(draft.value.design.ornate_tone) ? draft.value.design.ornate_tone : styleTones.value[0]),
+  set: (tone) => { if (tone) draft.value.design.ornate_tone = tone },
+})
+// Picking another style starts it on its default tone when the current one isn't among its tones.
+watch(() => draft.value.design.ornate_style, () => {
+  const tones = styleTones.value
+  if (tones.length && !tones.includes(draft.value.design.ornate_tone)) draft.value.design.ornate_tone = tones[0]
+})
 const ornateVariantOptions = computed(() =>
   ORNATE_VARIANTS.map((v) => ({ value: v, label: t(`invite.ornateVariants.${draft.value.design.ornate_style}.${v}`) })),
 )
@@ -268,8 +280,10 @@ const emblemOptions = computed(() => EMBLEMS.map((s) => ({ value: s, label: t(`i
 const languageOptions = computed(() => LANGUAGES.map((l) => ({ value: l, label: t(`invite.languages.${l}`) })))
 // What a blank greeting or title shows, as the placeholder.
 const defaults = computed(() => inviteLabels(editLang.value, draft.value.template))
-// A birthday has one honoree and an optional milestone line instead of a couple.
-const birthday = computed(() => draft.value.template === 'birthday')
+// A birthday (one honoree and a milestone line) or a party (its title and a subtitle) instead of a couple:
+// their own field labels, under invite.birthday / invite.party.
+const birthday = computed(() => draft.value.template !== 'classic')
+const own = (key: string) => t(`invite.${draft.value.template}.${key}`)
 
 // The words are written per language. Fields left blank show the other language's words (which guests
 // then see too) as their placeholder.
@@ -423,10 +437,10 @@ function replaySide() {
                 <!-- Design and tone side by side. -->
                 <div v-if="STYLES_WITH_VARIANTS.includes(draft.design.ornate_style)" class="full-row pair">
                   <label>{{ t('invite.ornateVariant') }} <AppSelect v-model="draft.design.ornate_variant" :options="ornateVariantOptions" /></label>
-                  <label>{{ t('invite.ornateTone') }} <AppSelect v-model="draft.design.ornate_tone" :options="ornateToneOptions" /></label>
+                  <label>{{ t('invite.ornateTone') }} <AppSelect v-model="ornateTone" :options="ornateToneOptions" /></label>
                 </div>
                 <label v-for="area in ORNATE_AREAS" :key="area" class="check">
-                  <input v-model="draft.design.ornate_frames" type="checkbox" :value="area" />{{ birthday && area === 'names' ? t('invite.birthday.namesArea') : t(`invite.ornateAreas.${area}`) }}
+                  <input v-model="draft.design.ornate_frames" type="checkbox" :value="area" />{{ birthday && area === 'names' ? own('namesArea') : t(`invite.ornateAreas.${area}`) }}
                 </label>
               </fieldset>
             </div>
@@ -451,9 +465,9 @@ function replaySide() {
               </div>
               <label>{{ t('invite.language') }} <AppSelect v-model="draft.content.language" :options="languageOptions" /></label>
               <div class="row two">
-                <label class="grow">{{ birthday ? t('invite.birthday.name') : t('invite.groom') }} <input v-model="words.partner1" maxlength="80" :placeholder="otherWords.partner1" /></label>
-                <label class="grow">{{ birthday ? t('invite.birthday.milestone') : t('invite.bride') }}
-                  <input v-model="words.partner2" maxlength="80" :placeholder="otherWords.partner2 || (birthday ? t('invite.birthday.milestonePlaceholder') : '')" /></label>
+                <label class="grow">{{ birthday ? own('name') : t('invite.groom') }} <input v-model="words.partner1" maxlength="80" :placeholder="otherWords.partner1" /></label>
+                <label class="grow">{{ birthday ? own('milestone') : t('invite.bride') }}
+                  <input v-model="words.partner2" maxlength="80" :placeholder="otherWords.partner2 || (birthday ? own('milestonePlaceholder') : '')" /></label>
               </div>
               <label>{{ t('invite.titleField') }} <input v-model="words.title" maxlength="120" :placeholder="defaults.defaultTitle" /></label>
               <label>
@@ -484,7 +498,7 @@ function replaySide() {
                 </div>
               </div>
               <InviteImagePicker
-                :label="birthday ? t('invite.birthday.heroPhoto') : t('invite.heroPhoto')"
+                :label="birthday ? own('heroPhoto') : t('invite.heroPhoto')"
                 :url="imageUrl(draft.content.hero_photo)"
                 :busy="uploading === 'hero'"
                 @pick="upload($event, 'hero')"
@@ -544,7 +558,7 @@ function replaySide() {
                 </button>
               </div>
               <label>{{ t('invite.routeStyle') }} <AppSelect v-model="draft.design.route_style" :options="routeOptions" /></label>
-              <p v-if="!draft.content.timeline.length" class="muted small">{{ birthday ? t('invite.birthday.programmeEmpty') : t('invite.programmeEmpty') }}</p>
+              <p v-if="!draft.content.timeline.length" class="muted small">{{ birthday ? own('programmeEmpty') : t('invite.programmeEmpty') }}</p>
               <!-- A part of the day (e.g. Morning): its place and map, then its moments. -->
               <div v-for="(part, p) in draft.content.timeline" :key="p" class="part-edit">
                 <div class="row part-head">

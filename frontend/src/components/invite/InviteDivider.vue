@@ -61,6 +61,21 @@ withDefaults(defineProps<{ variant?: OrnateStyle }>(), { variant: 'royal' })
       <path class="star" d="M120 2.5l2.6 6 6.4.5-4.9 4.2 1.5 6.3-5.6-3.4-5.6 3.4 1.5-6.3-4.9-4.2 6.4-.5z" />
       <circle class="d1" cx="104" cy="12" r="1.6" /><circle class="d2" cx="136" cy="12" r="1.6" />
     </g>
+    <!-- Gala: a fleur-de-lis on gold scrolls (as on the frames' top), between fine lines with beads. -->
+    <g v-else-if="variant === 'gala'" fill="currentColor">
+      <path d="M10 16h66M164 16h66" stroke="currentColor" stroke-width="0.8" fill="none" />
+      <circle cx="80" cy="16" r="1.3" /><circle cx="160" cy="16" r="1.3" />
+      <g transform="translate(84 -2.75) scale(1.5)">
+        <path d="M24 1C26.6 4 26.6 8.2 24 11C21.4 8.2 21.4 4 24 1Z" />
+        <path d="M23 10.6C19 10.6 16 7.6 16.8 4.2C18.8 6.8 20.8 8.4 23 9.2Z" />
+        <path d="M25 10.6C29 10.6 32 7.6 31.2 4.2C29.2 6.8 27.2 8.4 25 9.2Z" />
+        <path d="M24 13.4L22.4 15.6H25.6Z" />
+        <g fill="none" stroke="currentColor" stroke-linecap="round">
+          <path d="M19.5 12.5H28.5" stroke-width="1.2" />
+          <path d="M19.5 12.5C14.5 13.2 10.6 11.4 9.6 8.8C8.8 6.6 11.4 5.6 12.2 7.4M28.5 12.5C33.5 13.2 37.4 11.4 38.4 8.8C39.2 6.6 36.6 5.6 35.8 7.4" stroke-width="0.9" />
+        </g>
+      </g>
+    </g>
     <!-- Modern: bold short bars either side of a small square. -->
     <g v-else>
       <path d="M40 12h66M134 12h66" stroke="currentColor" stroke-width="1" fill="none" />

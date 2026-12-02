@@ -161,8 +161,8 @@ onBeforeUnmount(() => observer?.disconnect())
 
         <div v-reveal="3" class="couple" :class="{ 'invite-frame invite-ornate': ornate('names') }" :style="{ fontFamily: namesFont }">
           <span class="name">{{ content.partner1 }}</span>
-          <!-- A birthday's second line is a milestone ("1st birthday"), not a second name. -->
-          <span v-if="config.template === 'birthday'" class="milestone">{{ content.partner2 }}</span>
+          <!-- A birthday's or party's second line is a milestone ("1st birthday") or subtitle, not a second name. -->
+          <span v-if="config.template !== 'classic'" class="milestone">{{ content.partner2 }}</span>
           <template v-else>
             <span v-if="content.partner1 && content.partner2" class="amp">{{ labels.and }}</span>
             <span class="name">{{ content.partner2 }}</span>
@@ -315,6 +315,11 @@ onBeforeUnmount(() => observer?.disconnect())
    close together like the boxes' frames. */
 .frames-floral .style-ornate.with-border { outline: none; }
 .frames-floral .style-ornate.with-border::before { content: none; }
+/* Gala Premium: the inner line in gold foil (--gala-foil, ornate.css) with a soft glow. */
+.frames-gala.frames-tone-premium .style-ornate.with-border::before {
+  border-image: var(--gala-foil) 1;
+  box-shadow: 0 0 16px color-mix(in srgb, var(--gold) 14%, transparent);
+}
 .style-minimal { background: transparent; }
 /* The ornate card's ornaments (frame style): on the double border, 16px in from the edge. */
 .card-ornaments {

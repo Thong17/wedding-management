@@ -55,8 +55,8 @@ function show(data: ApiPublicInvite) {
   const language = config.content.language
   const labels = inviteLabels(language, config.template)
   const view = viewIn(config, language)
-  // A birthday's second line is a milestone ("1st birthday"), not a second name.
-  const names = config.template === 'birthday' ? view.partner1 : [view.partner1, view.partner2].filter(Boolean).join(' & ')
+  // A birthday's or party's second line is a milestone or subtitle, not a second name.
+  const names = config.template !== 'classic' ? view.partner1 : [view.partner1, view.partner2].filter(Boolean).join(' & ')
   document.title = names ? `${names} · ${labels.invitation}` : labels.invitation
   document.documentElement.lang = language
 }
