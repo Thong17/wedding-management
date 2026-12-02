@@ -157,6 +157,9 @@ export interface InviteConfig {
     gallery: number[]
     /** Bank QR codes for gifts (at most two), at the very bottom, below the apology note. */
     bank_qrs: BankQr[]
+    /** A big faint number behind the names on the cover and card (e.g. "10"), and its raised suffix ("th"); '' = none. */
+    backdrop_number: string
+    backdrop_suffix: string
   }
   animation: {
     enabled: boolean
@@ -233,6 +236,8 @@ export function defaultConfig(): InviteConfig {
       hero_photo: null,
       gallery: [],
       bank_qrs: [],
+      backdrop_number: '',
+      backdrop_suffix: '',
     },
     animation: {
       enabled: true,
@@ -275,6 +280,8 @@ export function withDefaults(config: (Partial<Omit<InviteConfig, 'content'>> & {
       hero_photo: stored.hero_photo ?? null,
       gallery: stored.gallery ?? [],
       bank_qrs: (stored.bank_qrs ?? []).map((qr) => ({ image: qr.image, label: qr.label ?? '' })),
+      backdrop_number: stored.backdrop_number ?? '',
+      backdrop_suffix: stored.backdrop_suffix ?? '',
     },
     animation: { ...base.animation, ...config.animation },
     audio: { ...base.audio, ...config.audio },

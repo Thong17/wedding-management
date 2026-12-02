@@ -1,7 +1,7 @@
 import axios from 'axios'
 import { invitesApi } from '@/api/endpoints'
 import type { ApiPublicInvite } from '@/api/types'
-import { loadFonts } from './fonts'
+import { loadBackdropFont, loadFonts } from './fonts'
 import { withDefaults } from './config'
 
 /**
@@ -82,5 +82,8 @@ export function firstAssets(invite: ApiPublicInvite): { fonts: () => Promise<voi
     config.animation.enabled && config.animation.emblem === 'image' ? url(config.animation.emblem_image) : undefined,
     url(config.content.hero_photo),
   ].filter((u): u is string => !!u)
-  return { fonts: () => loadFonts(config.design.font, 6000), images }
+  const fonts = async () => {
+    await Promise.all([loadFonts(config.design.font, 6000), config.content.backdrop_number ? loadBackdropFont(6000) : undefined])
+  }
+  return { fonts, images }
 }

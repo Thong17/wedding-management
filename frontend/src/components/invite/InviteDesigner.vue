@@ -469,6 +469,12 @@ function replaySide() {
                 <label class="grow">{{ birthday ? own('milestone') : t('invite.bride') }}
                   <input v-model="words.partner2" maxlength="80" :placeholder="otherWords.partner2 || (birthday ? own('milestonePlaceholder') : '')" /></label>
               </div>
+              <!-- A big faint number behind the names on the cover and card (the same in both languages). -->
+              <div class="row two">
+                <label class="grow">{{ t('invite.backdropNumber') }} <input v-model="draft.content.backdrop_number" maxlength="4" placeholder="10" /></label>
+                <label class="grow">{{ t('invite.backdropSuffix') }} <input v-model="draft.content.backdrop_suffix" maxlength="4" placeholder="th" /></label>
+              </div>
+              <p class="muted small">{{ t('invite.backdropHint') }}</p>
               <label>{{ t('invite.titleField') }} <input v-model="words.title" maxlength="120" :placeholder="defaults.defaultTitle" /></label>
               <label>
                 {{ t('invite.greeting') }}

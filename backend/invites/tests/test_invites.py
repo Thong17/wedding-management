@@ -128,6 +128,10 @@ class InviteTests(APITestCase):
         self.assertEqual(draft["content"]["text"]["en"]["greeting"], "Welcome")
         self.assertEqual(draft["design"]["font"], "classic")  # default filled in
         self.assertEqual(draft["design"]["ornate_variant"], "a")
+        self.assertEqual((draft["content"]["backdrop_number"], draft["content"]["backdrop_suffix"]), ("", ""))
+        again = self.client.put(self.url, {"draft": {"content": {"backdrop_number": " 10 ", "backdrop_suffix": "th"}}, "revision": 1}, format="json")
+        self.assertEqual(again.status_code, 200, again.data)
+        self.assertEqual((again.data["draft"]["content"]["backdrop_number"], again.data["draft"]["content"]["backdrop_suffix"]), ("10", "th"))
         self.assertEqual(draft["design"]["ornate_tone"], "plain")
         self.assertEqual(draft["design"]["ornate_frames"], ["hero", "names", "programme", "moments", "maps", "gifts", "gallery"])
         self.assertEqual(res.data["revision"], 1)
@@ -161,6 +165,7 @@ class InviteTests(APITestCase):
             ({"design": {"ornate_style": "baroque"}}, "design.ornate_style"),
             ({"design": {"names_size": 400}}, "design.names_size"),
             ({"design": {"ornate_variant": "z"}}, "design.ornate_variant"),
+            ({"content": {"backdrop_number": "12345"}}, "content.backdrop_number"),
             ({"design": {"ornate_tone": "neon"}}, "design.ornate_tone"),
             ({"design": {"hero_y": -5}}, "design.hero_y"),
             ({"content": {"timeline": [{"maps_url": "javascript:alert(1)"}]}}, "content.timeline.0.maps_url"),

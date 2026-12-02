@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { contrastOn, initials, type InviteConfig, type InviteImages, type InviteText } from '@/invite/config'
 import type { InviteLabels } from '@/invite/labels'
+import InviteBackdropNumber from './InviteBackdropNumber.vue'
 import InviteEmblem from './InviteEmblem.vue'
 import InviteParticles from './InviteParticles.vue'
 
@@ -130,7 +131,9 @@ function onKey(e: KeyboardEvent) {
             />
           </div>
           <!-- Stacked like the card's: groom, &, bride. -->
-          <p v-if="names.length" class="names" :class="{ ready: fontsReady }" :style="{ fontFamily: namesFont }">
+          <p v-if="names.length" class="names" :class="{ ready: fontsReady, 'with-backdrop': !!config.content.backdrop_number }" :style="{ fontFamily: namesFont }">
+            <!-- A big gold number rising behind the names (e.g. "10th"), when the organizer sets one. -->
+            <InviteBackdropNumber :number="config.content.backdrop_number" :suffix="config.content.backdrop_suffix" />
             <template v-for="(name, i) in names" :key="i">
               <span v-if="i && !birthday" class="amp">{{ labels.and }}</span>
               <span class="name" :class="{ milestone: i && birthday }">{{ name }}</span>
@@ -166,7 +169,8 @@ function onKey(e: KeyboardEvent) {
           :names-font="namesFont"
         />
       </div>
-      <p v-if="names.length" class="names" :style="{ fontFamily: namesFont }">
+      <!-- With a backdrop number the names take more room (as on the faces), so the seal stays over the seam. -->
+      <p v-if="names.length" class="names" :class="{ 'with-backdrop': !!config.content.backdrop_number }" :style="{ fontFamily: namesFont }">
         <template v-for="(name, i) in names" :key="i">
           <span v-if="i && !birthday" class="amp">{{ labels.and }}</span>
           <span class="name" :class="{ milestone: i && birthday }">{{ name }}</span>
@@ -333,6 +337,14 @@ function onKey(e: KeyboardEvent) {
   color: var(--ink);
   text-shadow: 0 2px 14px rgb(0 0 0 / 0.35);
 }
+/* The big backdrop number (InviteBackdropNumber): about three times the names. */
+.names {
+  position: relative;
+  --backdrop-size: calc(clamp(1.8rem, 7.5cqi, 3rem) * var(--names-scale, 1) * 3.4);
+}
+/* With a backdrop number: room above the names for its top half. */
+.names.with-backdrop { padding-top: calc(var(--backdrop-size) * 0.4); }
+.names .name, .names .amp { position: relative; z-index: 1; }
 .names .name { font-size: calc(clamp(1.8rem, 7.5cqi, 3rem) * var(--names-scale, 1)); font-weight: 500; }
 .names .name.milestone { font-size: calc(clamp(1rem, 4cqi, 1.5rem) * var(--names-scale, 1)); color: var(--gold); letter-spacing: 0.06em; }
 .names .amp { font-size: calc(clamp(1.1rem, 4.2cqi, 1.7rem) * var(--names-scale, 1)); color: var(--gold); font-style: italic; }

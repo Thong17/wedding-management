@@ -103,6 +103,21 @@ export const FONT_PAIRINGS: Record<InviteFont, FontPairing> = {
  * Load a pairing and wait until its faces can be drawn (Khmer and Latin sample text, so both subsets
  * are fetched). Gives up after `timeoutMs`: the page then shows with whatever is ready, never stuck.
  */
+/**
+ * The anniversary number behind the names (InviteBackdropNumber): Playfair Display italic, a tall slanted
+ * high-contrast serif, whatever the invite's own fonts. Loaded only when an invite has such a number.
+ */
+export const BACKDROP_FONT = `'Playfair Display', Didot, 'Bodoni 72', ${SERIF}`
+
+export async function loadBackdropFont(timeoutMs = 3000): Promise<void> {
+  const ready = (async () => {
+    await import('@fontsource/playfair-display/500-italic.css')
+    if (typeof document === 'undefined' || !document.fonts) return
+    await document.fonts.load("italic 500 1em 'Playfair Display'", '0123456789thstndr')
+  })()
+  await Promise.race([ready.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, timeoutMs))])
+}
+
 export async function loadFonts(font: InviteFont, timeoutMs = 3000): Promise<void> {
   const pairing = FONT_PAIRINGS[font] ?? FONT_PAIRINGS.classic
   const ready = (async () => {

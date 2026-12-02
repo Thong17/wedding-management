@@ -3,6 +3,14 @@ import { contrastOn, defaultConfig, initials, viewIn, withDefaults } from '@/inv
 import { formatInviteDate, formatInviteTime, inviteLabels } from '@/invite/labels'
 
 describe('invite config', () => {
+  it('has no backdrop number unless one is set (older designs included)', () => {
+    expect(withDefaults({ content: {} } as never).content).toMatchObject({ backdrop_number: '', backdrop_suffix: '' })
+    expect(withDefaults({ content: { backdrop_number: '10', backdrop_suffix: 'th' } } as never).content).toMatchObject({
+      backdrop_number: '10',
+      backdrop_suffix: 'th',
+    })
+  })
+
   it('fills sections and keys a stored design is missing', () => {
     const config = withDefaults({ design: { background: '#000000' } } as never)
     expect(config.design.background).toBe('#000000')
@@ -66,7 +74,7 @@ describe('invite config', () => {
     expect(config.content.text.en).toEqual({ title: 'Old title', partner1: 'Sokha', partner2: '', greeting: '', message: '', thanks: '', apology: '' })
     expect(config.content.text.km.title).toBe('')
     // Fields the editor no longer has (date, venue: now in the programme) are left out.
-    expect(Object.keys(config.content).sort()).toEqual(['bank_qrs', 'gallery', 'hero_photo', 'language', 'text', 'timeline'])
+    expect(Object.keys(config.content).sort()).toEqual(['backdrop_number', 'backdrop_suffix', 'bank_qrs', 'gallery', 'hero_photo', 'language', 'text', 'timeline'])
     expect(config.audio).toEqual({ music: 'musicbox', music_file: null, volume: 60, open_sound: true })
   })
 

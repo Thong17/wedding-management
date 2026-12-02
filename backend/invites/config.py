@@ -228,6 +228,10 @@ SCHEMA = {
     "content": {
         "language": ("km", _choice(LANGUAGES)),
         "timeline": ([], _timeline),
+        # A big faint number behind the names (e.g. "10" for a 10th anniversary) and its small raised suffix
+        # ("th"), on the cover and the card; empty shows nothing. The same in both languages.
+        "backdrop_number": ("", _text(4)),
+        "backdrop_suffix": ("", _text(4)),
     },
     "animation": {
         "enabled": (True, _bool),

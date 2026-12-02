@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, watch, type Directive } from 'vue'
 import type { InviteConfig, InviteImages, InviteView, OrnateArea } from '@/invite/config'
 import { formatInviteDate, formatInviteTime, type InviteLabels } from '@/invite/labels'
+import InviteBackdropNumber from './InviteBackdropNumber.vue'
 import InviteCountdown from './InviteCountdown.vue'
 import InviteDivider from './InviteDivider.vue'
 import InviteMap from './InviteMap.vue'
@@ -159,7 +160,14 @@ onBeforeUnmount(() => observer?.disconnect())
         <h1 v-reveal="2" class="title">{{ content.title || labels.defaultTitle }}</h1>
         <InviteDivider v-if="design.gold_dividers" :variant="design.ornate_style" v-reveal="2" />
 
-        <div v-reveal="3" class="couple" :class="{ 'invite-frame invite-ornate': ornate('names') }" :style="{ fontFamily: namesFont }">
+        <div
+          v-reveal="3"
+          class="couple"
+          :class="{ 'invite-frame invite-ornate': ornate('names'), 'with-backdrop': !!config.content.backdrop_number }"
+          :style="{ fontFamily: namesFont }"
+        >
+          <!-- A big gold number rising behind the names (e.g. "10th"), when the organizer sets one. -->
+          <InviteBackdropNumber :number="config.content.backdrop_number" :suffix="config.content.backdrop_suffix" />
           <span class="name">{{ content.partner1 }}</span>
           <!-- A birthday's or party's second line is a milestone ("1st birthday") or subtitle, not a second name. -->
           <span v-if="config.template !== 'classic'" class="milestone">{{ content.partner2 }}</span>
@@ -388,6 +396,11 @@ onBeforeUnmount(() => observer?.disconnect())
 .couple:lang(km) { line-height: 1.75; gap: 0.2em; }
 .couple .milestone { font-size: calc(clamp(1.1rem, 4.4cqi, 1.8rem) * var(--names-scale, 1)); color: var(--gold); letter-spacing: 0.06em; }
 .couple .milestone:empty { display: none; }
+/* The names above the big backdrop number (InviteBackdropNumber); the ornate corners (z-index 2) above both. */
+.couple { position: relative; --backdrop-size: calc(clamp(2.2rem, 9cqi, 4rem) * var(--names-scale, 1) * 2.8); }
+/* With a backdrop number: a taller box, with room above the names for its top half. */
+.couple.with-backdrop { padding-top: calc(var(--backdrop-size) * 0.4); }
+.couple .name, .couple .amp, .couple .milestone { position: relative; z-index: 1; }
 /* Ornate: the names on a framed plaque. */
 .couple.invite-ornate {
   --ornate-corner: 20px;
@@ -398,6 +411,12 @@ onBeforeUnmount(() => observer?.disconnect())
   padding: clamp(16px, 4cqi, 26px) clamp(26px, 8cqi, 52px);
   border-radius: var(--r-md);
   background-color: color-mix(in srgb, var(--paper) 94%, transparent);
+}
+/* In its plaque, the number starts a little below the frame's top edge; the room above the names adds to the
+   plaque's own padding. */
+.couple.invite-ornate.with-backdrop {
+  --backdrop-top: clamp(10px, 3cqi, 18px);
+  padding-top: calc(clamp(16px, 4cqi, 26px) + var(--backdrop-size) * 0.4);
 }
 /* Floral designs on the names plaque: Rosette and Peony draw their corners large (ornate.css), so
    smaller here; Damask's vines may reach further along it. */
