@@ -212,6 +212,9 @@ SCHEMA = {
         "ornate_tone": ("plain", _choice(ORNATE_TONES)),
         # The couple's names, as a percentage of their usual size (cover and card).
         "names_size": (100, _number(60, 160)),
+        # The names on the closed cover, the same way; designs from before it had one setting for both, so a
+        # design without it takes names_size (see clean_config).
+        "cover_names_size": (100, _number(60, 160)),
         # How far the cover's and the ornate card's corner ornaments sit from their border, as a percentage of their size
         # (negative = closer, toward the edge).
         "ornate_spacing": (0, _number(-30, 20)),
@@ -394,6 +397,9 @@ def clean_config(data, files, event=None):
         for key, (default, check) in fields.items():
             if key in given:
                 config[section][key] = check(given[key], f"{section}.{key}")
+    # One names size used to cover both the card and the cover: an older design keeps its cover names as they were.
+    if "cover_names_size" not in (data.get("design") or {}):
+        config["design"]["cover_names_size"] = config["design"]["names_size"]
 
     text = (data.get("content") or {}).get("text") or {}
     if not isinstance(text, dict):

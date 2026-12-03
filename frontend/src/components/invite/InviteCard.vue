@@ -35,6 +35,10 @@ const design = computed(() => props.config.design)
 /** Whether an area uses the ornate gold frame (design.ornate_frames). */
 const ornate = (area: OrnateArea) => design.value.ornate_frames.includes(area)
 const lang = computed(() => props.content.language)
+// With a backdrop number, names written in Latin letters keep the English line spacing in Khmer too, so the
+// number sits the same in both languages (the taller Khmer spacing is for Khmer script, whose vowels and
+// subscripts stack above and below the line). Without one, nothing changes.
+const latinNames = computed(() => !!props.config.content.backdrop_number && !/[\u1780-\u17FF\u19E0-\u19FF]/.test(props.content.partner1 + props.content.partner2))
 const img = (id: number | null) => (id != null ? props.images[String(id)] ?? null : null)
 const hero = computed(() => img(props.content.hero_photo))
 const gallery = computed(() => props.content.gallery.map((id) => img(id)).filter((u): u is string => !!u))
@@ -163,7 +167,7 @@ onBeforeUnmount(() => observer?.disconnect())
         <div
           v-reveal="3"
           class="couple"
-          :class="{ 'invite-frame invite-ornate': ornate('names'), 'with-backdrop': !!config.content.backdrop_number }"
+          :class="{ 'invite-frame invite-ornate': ornate('names'), 'with-backdrop': !!config.content.backdrop_number, latin: latinNames }"
           :style="{ fontFamily: namesFont }"
         >
           <!-- A big gold number rising behind the names (e.g. "10th"), when the organizer sets one. -->
@@ -393,7 +397,7 @@ onBeforeUnmount(() => observer?.disconnect())
 .couple { display: flex; flex-direction: column; align-items: center; gap: 0.1em; line-height: 1.2; }
 /* Khmer stacks vowels and subscripts above and below the line (very tall in Moul): more room, so the
    names and "និង" don't overlap. */
-.couple:lang(km) { line-height: 1.75; gap: 0.2em; }
+.couple:lang(km):not(.latin) { line-height: 1.75; gap: 0.2em; }
 .couple .milestone { font-size: calc(clamp(1.1rem, 4.4cqi, 1.8rem) * var(--names-scale, 1)); color: var(--gold); letter-spacing: 0.06em; }
 .couple .milestone:empty { display: none; }
 /* The names above the big backdrop number (InviteBackdropNumber); the ornate corners (z-index 2) above both. */

@@ -1,8 +1,7 @@
 <!--
   A luxury anniversary number rising behind the names (content.backdrop_number, e.g. "10", with
   content.backdrop_suffix, e.g. "th"): an oversized italic Playfair figure in shiny gold, gently embossed,
-  with a raised italic suffix in a deeper gold, flowing gold ribbons, fine lines ending in flourishes, and
-  sparkles and specks of gold. Its top shows solid above the title; its lower part lies behind the title,
+  with a raised italic suffix in a deeper gold, flowing gold ribbons, and sparkles and specks of gold. Its top shows solid above the title; its lower part lies behind the title,
   its gold fading out.
 
   Decorative only. Sits at the top of its parent (which must be position: relative and leave room above the
@@ -44,11 +43,6 @@ const SPARKLES: [number, number, number][] = [
           <stop offset="0.72" style="stop-color: var(--anniv-gold-champagne)" />
           <stop offset="1" style="stop-color: var(--anniv-gold-deep); stop-opacity: 0" />
         </linearGradient>
-        <linearGradient :id="`${id}-line`" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" style="stop-color: var(--anniv-gold); stop-opacity: 0" />
-          <stop offset="0.5" style="stop-color: var(--anniv-gold-champagne)" />
-          <stop offset="1" style="stop-color: var(--anniv-gold); stop-opacity: 0" />
-        </linearGradient>
         <radialGradient :id="`${id}-spark`">
           <stop offset="0" style="stop-color: #fffdf4" />
           <stop offset="0.45" style="stop-color: var(--anniv-gold-bright)" />
@@ -66,17 +60,6 @@ const SPARKLES: [number, number, number][] = [
         <path d="M10 129C86 109 134 47 214 59S346 114 392 52" :stroke="`url(#${id}-ribbon)`" stroke-width="0.45" opacity="0.9" />
         <path d="M394 140C320 126 268 66 196 76S66 122 8 78" :stroke="`url(#${id}-ribbon)`" stroke-width="1" opacity="0.6" />
       </g>
-
-      <!-- Fine lines either side, each ending in a small curl, a bead between. -->
-      <g fill="none" :stroke="`url(#${id}-line)`" stroke-linecap="round">
-        <path d="M22 146H164M236 146H378" stroke-width="0.8" />
-        <path d="M30 150H150M250 150H370" stroke-width="0.4" opacity="0.7" />
-      </g>
-      <g fill="none" class="flourish" stroke-width="0.9" stroke-linecap="round">
-        <path d="M164 146c6 0 9-3.4 9-6.2c0-2.6-3.4-3.6-4.8-1.4c-1 1.6 0.4 3.2 1.8 2.6" />
-        <path d="M236 146c-6 0-9-3.4-9-6.2c0-2.6 3.4-3.6 4.8-1.4c1 1.6-0.4 3.2-1.8 2.6" />
-      </g>
-      <path class="bead" d="M200 141.6L203.4 146L200 150.4L196.6 146Z" />
 
       <!-- Sparkles and specks of gold. -->
       <g v-for="([x, y, s], i) in SPARKLES" :key="`s${i}`" :transform="`translate(${x} ${y}) scale(${s})`">
@@ -100,9 +83,9 @@ const SPARKLES: [number, number, number][] = [
 .anniv {
   /* Gold shades, from the invitation's gold. */
   --anniv-gold: var(--gold);
-  --anniv-gold-deep: color-mix(in srgb, var(--gold) 62%, #2a1a02);
-  --anniv-gold-champagne: color-mix(in srgb, var(--gold) 55%, #f7e7c6);
-  --anniv-gold-bright: color-mix(in srgb, var(--gold) 30%, #fffbea);
+  --anniv-gold-deep: color-mix(in srgb, var(--gold) 62%, #5e3b06);
+  --anniv-gold-champagne: color-mix(in srgb, var(--gold) 55%, #e0b152);
+  --anniv-gold-bright: color-mix(in srgb, var(--gold) 30%, #edc823);
   /* How strong the figure is (its top 30% solid, then fading), and how bright the ornament around it. */
   --anniv-number-opacity: var(--backdrop-opacity, 1);
   --anniv-ornament-opacity: 0.9;
@@ -128,8 +111,6 @@ const SPARKLES: [number, number, number][] = [
   overflow: visible;
   opacity: var(--anniv-ornament-opacity);
 }
-.ornament .flourish { stroke: var(--anniv-gold-champagne); }
-.ornament .bead,
 .ornament .speck { fill: var(--anniv-gold-bright); }
 
 /* The figure: Playfair Display italic, full-height numerals, centred near the top. */
@@ -188,11 +169,11 @@ const SPARKLES: [number, number, number][] = [
   background-image: linear-gradient(
     176deg,
     var(--anniv-gold-bright) 0%,
-    var(--anniv-gold-champagne) 12%,
-    var(--anniv-gold) 22%,
-    var(--anniv-gold-champagne) 30%,
-    color-mix(in srgb, var(--anniv-gold-champagne) 55%, transparent) 46%,
-    transparent 72%
+    var(--anniv-gold-champagne) 62%,
+    var(--anniv-gold) 52%,
+    var(--anniv-gold-champagne) 50%,
+    color-mix(in srgb, var(--anniv-gold-champagne) 100%, transparent) 56%,
+    transparent 80%
   );
 }
 /* The suffix in a deeper, antique gold than the figure. */

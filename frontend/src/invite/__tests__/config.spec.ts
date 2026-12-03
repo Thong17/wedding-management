@@ -3,6 +3,12 @@ import { contrastOn, defaultConfig, initials, viewIn, withDefaults } from '@/inv
 import { formatInviteDate, formatInviteTime, inviteLabels } from '@/invite/labels'
 
 describe('invite config', () => {
+  it('sizes the cover names like the card names in designs from before they were separate', () => {
+    expect(withDefaults({ design: { names_size: 130 } } as never).design).toMatchObject({ names_size: 130, cover_names_size: 130 })
+    expect(withDefaults({ design: { names_size: 130, cover_names_size: 90 } } as never).design).toMatchObject({ cover_names_size: 90 })
+    expect(withDefaults({}).design.cover_names_size).toBe(100)
+  })
+
   it('has no backdrop number unless one is set (older designs included)', () => {
     expect(withDefaults({ content: {} } as never).content).toMatchObject({ backdrop_number: '', backdrop_suffix: '' })
     expect(withDefaults({ content: { backdrop_number: '10', backdrop_suffix: 'th' } } as never).content).toMatchObject({

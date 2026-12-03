@@ -179,6 +179,7 @@ defineExpose({ replay, close, phase, language })
       '--ink': config.design.text_color,
       '--gold': config.design.accent,
       '--names-scale': config.design.names_size / 100,
+      '--cover-names-scale': config.design.cover_names_size / 100,
     }"
     :lang="language"
   >

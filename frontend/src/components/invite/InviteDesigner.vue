@@ -414,6 +414,10 @@ function replaySide() {
               </div>
               <label>{{ t('invite.font') }} <AppSelect v-model="draft.design.font" :options="fontOptions" /></label>
               <label>
+                {{ t('invite.coverNamesSize', { n: draft.design.cover_names_size }) }}
+                <input v-model.number="draft.design.cover_names_size" type="range" min="60" max="160" step="5" class="volume" />
+              </label>
+              <label>
                 {{ t('invite.namesSize', { n: draft.design.names_size }) }}
                 <input v-model.number="draft.design.names_size" type="range" min="60" max="160" step="5" class="volume" />
               </label>

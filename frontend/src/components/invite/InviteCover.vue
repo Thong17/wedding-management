@@ -40,6 +40,10 @@ const pair = computed(() => initials(props.names, props.config.template))
 // A birthday's or party's second line is a milestone ("1st birthday") or subtitle: smaller, without the "&".
 const birthday = computed(() => props.config.template !== 'classic')
 const names = computed(() => [props.names.partner1, props.names.partner2].filter(Boolean))
+// With a backdrop number, names written in Latin letters keep the English line spacing in Khmer too, so the
+// number sits the same in both languages (the taller Khmer spacing is for Khmer script, whose vowels and
+// subscripts stack above and below the line). Without one, nothing changes.
+const latinNames = computed(() => !!props.config.content.backdrop_number && !/[\u1780-\u17FF\u19E0-\u19FF]/.test(names.value.join('')))
 const moving = computed(() => props.mode !== 'idle')
 // Gatefold: always two doors (the seal sits whole above where they meet, .seal-layer).
 const leaves = computed(() =>
@@ -131,7 +135,7 @@ function onKey(e: KeyboardEvent) {
             />
           </div>
           <!-- Stacked like the card's: groom, &, bride. -->
-          <p v-if="names.length" class="names" :class="{ ready: fontsReady, 'with-backdrop': !!config.content.backdrop_number }" :style="{ fontFamily: namesFont }">
+          <p v-if="names.length" class="names" :class="{ ready: fontsReady, 'with-backdrop': !!config.content.backdrop_number, latin: latinNames }" :style="{ fontFamily: namesFont }">
             <!-- A big gold number rising behind the names (e.g. "10th"), when the organizer sets one. -->
             <InviteBackdropNumber :number="config.content.backdrop_number" :suffix="config.content.backdrop_suffix" />
             <template v-for="(name, i) in names" :key="i">
@@ -170,7 +174,7 @@ function onKey(e: KeyboardEvent) {
         />
       </div>
       <!-- With a backdrop number the names take more room (as on the faces), so the seal stays over the seam. -->
-      <p v-if="names.length" class="names" :class="{ 'with-backdrop': !!config.content.backdrop_number }" :style="{ fontFamily: namesFont }">
+      <p v-if="names.length" class="names" :class="{ 'with-backdrop': !!config.content.backdrop_number, latin: latinNames }" :style="{ fontFamily: namesFont }">
         <template v-for="(name, i) in names" :key="i">
           <span v-if="i && !birthday" class="amp">{{ labels.and }}</span>
           <span class="name" :class="{ milestone: i && birthday }">{{ name }}</span>
@@ -340,16 +344,16 @@ function onKey(e: KeyboardEvent) {
 /* The big backdrop number (InviteBackdropNumber): about three times the names. */
 .names {
   position: relative;
-  --backdrop-size: calc(clamp(1.8rem, 7.5cqi, 3rem) * var(--names-scale, 1) * 3.4);
+  --backdrop-size: calc(clamp(1.8rem, 7.5cqi, 3rem) * var(--cover-names-scale, var(--names-scale, 1)) * 3.4);
 }
 /* With a backdrop number: room above the names for its top half. */
 .names.with-backdrop { padding-top: calc(var(--backdrop-size) * 0.4); }
 .names .name, .names .amp { position: relative; z-index: 1; }
-.names .name { font-size: calc(clamp(1.8rem, 7.5cqi, 3rem) * var(--names-scale, 1)); font-weight: 500; }
-.names .name.milestone { font-size: calc(clamp(1rem, 4cqi, 1.5rem) * var(--names-scale, 1)); color: var(--gold); letter-spacing: 0.06em; }
-.names .amp { font-size: calc(clamp(1.1rem, 4.2cqi, 1.7rem) * var(--names-scale, 1)); color: var(--gold); font-style: italic; }
+.names .name { font-size: calc(clamp(1.8rem, 7.5cqi, 3rem) * var(--cover-names-scale, var(--names-scale, 1))); font-weight: 500; }
+.names .name.milestone { font-size: calc(clamp(1rem, 4cqi, 1.5rem) * var(--cover-names-scale, var(--names-scale, 1))); color: var(--gold); letter-spacing: 0.06em; }
+.names .amp { font-size: calc(clamp(1.1rem, 4.2cqi, 1.7rem) * var(--cover-names-scale, var(--names-scale, 1))); color: var(--gold); font-style: italic; }
 /* Khmer stacks vowels and subscripts above and below the line: more room, so the lines don't overlap. */
-.names:lang(km) { line-height: 1.75; gap: 0.2em; }
+.names:lang(km):not(.latin) { line-height: 1.75; gap: 0.2em; }
 /* Below the names: a small "cordially invite", then "our honoured guest" large, in gold. */
 .guest { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 /* "Our honoured guest" in an ornate frame of the invitation's style, on the cover colour. */

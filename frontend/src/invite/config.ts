@@ -134,6 +134,8 @@ export interface InviteConfig {
     ornate_tone: OrnateTone
     /** The couple's names, as a percentage of their usual size (cover and card), 60–160. */
     names_size: number
+    /** The names on the closed cover, the same way; older designs (one setting for both) take names_size. */
+    cover_names_size: number
     /** How far the cover's and the ornate card's corner ornaments sit from their border, as a percentage of their size, -30–20 (0 = the style's own). */
     ornate_spacing: number
     /** Which part of the main photo shows: 0–100 % across and down (50 = centre). */
@@ -220,6 +222,7 @@ export function defaultConfig(): InviteConfig {
       ornate_variant: 'a',
       ornate_tone: 'plain',
       names_size: 100,
+      cover_names_size: 100,
       ornate_spacing: 0,
       hero_x: 50,
       hero_y: 50,
@@ -272,7 +275,13 @@ export function withDefaults(config: (Partial<Omit<InviteConfig, 'content'>> & {
     ...base,
     ...config,
     version: 3,
-    design: { ...base.design, ...config.design, ornate_frames: ornateFrames(config) },
+    design: {
+      ...base.design,
+      ...config.design,
+      // One names size used to cover both the card and the cover: an older design keeps its cover names as they were.
+      cover_names_size: config.design?.cover_names_size ?? config.design?.names_size ?? base.design.cover_names_size,
+      ornate_frames: ornateFrames(config),
+    },
     content: {
       language,
       text: { km: words(text.km), en: words(text.en) },

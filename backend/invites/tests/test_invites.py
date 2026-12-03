@@ -119,6 +119,15 @@ class InviteTests(APITestCase):
         self.assertEqual(res.data["draft"]["content"]["text"]["en"]["partner2"], "10th Anniversary Gala")
         self.assertEqual((res.data["draft"]["design"]["ornate_variant"], res.data["draft"]["design"]["ornate_tone"]), ("c", "premium"))
 
+    def test_the_cover_names_follow_the_old_single_names_size_until_set_on_their_own(self):
+        res = self.save({"design": {"names_size": 130}})  # a design from before the cover had its own size
+        self.assertEqual((res.data["draft"]["design"]["names_size"], res.data["draft"]["design"]["cover_names_size"]), (130, 130))
+        draft = res.data["draft"]
+        draft["design"]["cover_names_size"] = 90
+        res = self.client.put(self.url, {"draft": draft, "revision": res.data["revision"]}, format="json")
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual((res.data["draft"]["design"]["names_size"], res.data["draft"]["design"]["cover_names_size"]), (130, 90))
+
     def test_saving_keeps_valid_values_drops_unknown_keys_and_fills_defaults(self):
         res = self.save({"design": {"background": "#112233", "nonsense": 1}, "content": {"text": {"en": {"greeting": "  Welcome  "}}}})
         self.assertEqual(res.status_code, 200)
