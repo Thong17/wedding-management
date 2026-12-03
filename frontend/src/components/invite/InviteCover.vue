@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { contrastOn, initials, type InviteConfig, type InviteImages, type InviteText } from '@/invite/config'
+import { contrastOn, initials, type InviteConfig, type InviteImages, type InviteLanguage, type InviteText } from '@/invite/config'
+import { FONT_PAIRINGS, loadFonts } from '@/invite/fonts'
 import type { InviteLabels } from '@/invite/labels'
 import InviteBackdropNumber from './InviteBackdropNumber.vue'
 import InviteEmblem from './InviteEmblem.vue'
@@ -15,8 +16,11 @@ import InviteParticles from './InviteParticles.vue'
  */
 const props = defineProps<{
   config: InviteConfig
-  /** The couple's names (a birthday: the honoree, then a milestone line) in the language shown. */
-  names: Pick<InviteText, 'partner1' | 'partner2'>
+  /**
+   * The couple's names (a birthday: the honoree, then a milestone line) and the cover heading, in the language
+   * shown (`language`).
+   */
+  names: Pick<InviteText, 'partner1' | 'partner2'> & Partial<Pick<InviteText, 'cover_title'>> & { language?: InviteLanguage }
   images: InviteImages
   labels: InviteLabels
   namesFont: string
@@ -32,6 +36,30 @@ const OPEN_DURATION = { gatefold: 1850, envelope: 2300, fade: 1500 } as const
 const CLOSE_DURATION = { gatefold: 2300, envelope: 2300, fade: 1500 } as const
 
 const anim = computed(() => props.config.animation)
+// The heading at the top: the organizer's words, or the default; its size per language; its font (a font
+// pairing's names font, or as before).
+const lang = computed(() => props.names.language ?? props.config.content.language)
+const heading = computed(() => props.names.cover_title || props.labels.invitation)
+// The heading's font in the language shown (each language has its own).
+const headingFontChoice = computed(() => (lang.value === 'km' ? props.config.design.cover_title_font_km : props.config.design.cover_title_font_en))
+const headingFont = computed(() => {
+  const font = headingFontChoice.value
+  if (!font || font === 'default') return undefined
+  const pairing = FONT_PAIRINGS[font]
+  return lang.value === 'en' && pairing.latin ? pairing.latin.names : pairing.names
+})
+const headingStyle = computed(() => ({
+  '--heading-scale': (lang.value === 'km' ? props.config.design.cover_title_size_km : props.config.design.cover_title_size_en) / 100,
+  fontFamily: headingFont.value,
+}))
+// A font of its own: load it (the public invite also loads it before showing; see load.ts).
+watch(
+  headingFontChoice,
+  (font) => {
+    if (font && font !== 'default') void loadFonts(font)
+  },
+  { immediate: true },
+)
 const style = computed(() => (reduced ? 'reduced' : anim.value.style))
 const coverImage = computed(() => (anim.value.cover_image != null ? props.images[String(anim.value.cover_image)] : null))
 const emblemImage = computed(() => (anim.value.emblem_image != null ? props.images[String(anim.value.emblem_image)] : null))
@@ -122,7 +150,7 @@ function onKey(e: KeyboardEvent) {
         <!-- Envelope: the flap, under the seal that closes it. -->
         <div v-if="style === 'envelope'" class="flap" />
         <div class="center">
-          <p class="eyebrow" :class="{ ready: fontsReady }">{{ labels.invitation }}</p>
+          <p class="eyebrow" :class="{ ready: fontsReady, 'own-font': !!headingFont }" :style="headingStyle">{{ heading }}</p>
           <!-- Gatefold: the seal is drawn whole above the doors (.seal-layer); here it only holds its place. -->
           <div class="seal" :class="{ placeholder: style === 'gatefold' }">
             <InviteEmblem
@@ -162,7 +190,7 @@ function onKey(e: KeyboardEvent) {
     <!-- Gatefold: the seal sits whole over the seam between the doors, and sinks away before they open.
          Laid out exactly like the doors' faces (the other lines kept, invisible) so it sits in place. -->
     <div v-if="style === 'gatefold'" class="center seal-layer" aria-hidden="true">
-      <p class="eyebrow">{{ labels.invitation }}</p>
+      <p class="eyebrow" :class="{ 'own-font': !!headingFont }" :style="headingStyle">{{ heading }}</p>
       <div class="seal">
         <InviteEmblem
           :kind="anim.emblem"
@@ -323,12 +351,14 @@ function onKey(e: KeyboardEvent) {
   font-weight: 600;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  font-size: clamp(1.45rem, 6.5cqi, 2.5rem);
+  font-size: calc(clamp(1.45rem, 6.5cqi, 2.5rem) * var(--heading-scale, 1));
   line-height: 1.5;
   color: var(--gold);
   text-shadow: 0 2px 12px rgb(0 0 0 / 0.35);
 }
-.eyebrow:lang(km) { font-size: clamp(1.9rem, 8cqi, 2.9rem); line-height: 1.7; }
+.eyebrow:lang(km) { font-size: calc(clamp(1.9rem, 8cqi, 2.9rem) * var(--heading-scale, 1)); line-height: 1.7; }
+/* In a font of its own (cover_title_font_km / _en): as written, not in spaced capitals. */
+.eyebrow.own-font { text-transform: none; letter-spacing: 0.02em; font-weight: 500; }
 .seal { width: clamp(80px, 21vmin, 128px); aspect-ratio: 1; animation: seal-breathe 3.2s ease-in-out infinite; }
 /* The names stacked as on the card (groom, &, bride); their size follows the names size setting. */
 .names {

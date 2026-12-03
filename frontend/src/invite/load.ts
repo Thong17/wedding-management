@@ -83,7 +83,15 @@ export function firstAssets(invite: ApiPublicInvite): { fonts: () => Promise<voi
     url(config.content.hero_photo),
   ].filter((u): u is string => !!u)
   const fonts = async () => {
-    await Promise.all([loadFonts(config.design.font, 6000), config.content.backdrop_number ? loadBackdropFont(6000) : undefined])
+    // The cover heading's own font in the language it opens in, when it has one (the other language's loads
+    // when switched to).
+    const language = config.content.language
+    const heading = language === 'km' ? config.design.cover_title_font_km : config.design.cover_title_font_en
+    await Promise.all([
+      loadFonts(config.design.font, 6000),
+      heading !== 'default' && heading !== config.design.font ? loadFonts(heading, 6000) : undefined,
+      config.content.backdrop_number ? loadBackdropFont(6000) : undefined,
+    ])
   }
   return { fonts, images }
 }

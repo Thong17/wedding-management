@@ -22,6 +22,7 @@ import {
   STYLES_WITH_VARIANTS,
   EMBLEMS,
   FONTS,
+  COVER_TITLE_FONTS,
   LANGUAGES,
   MAX_BANK_QRS,
   MAX_GALLERY,
@@ -32,6 +33,7 @@ import {
   newMoment,
   newPart,
   withDefaults as fillDefaults,
+  type CoverTitleFont,
   type InviteConfig,
   type InviteImages,
   type InviteLanguage,
@@ -256,6 +258,9 @@ function removeGallery(index: number) {
 
 // Options for the selects.
 const fontOptions = computed(() => FONTS.map((f) => ({ value: f, label: t(`invite.fonts.${f}`) })))
+const coverTitleFontOptions = computed(() =>
+  COVER_TITLE_FONTS.map((f) => ({ value: f, label: f === 'default' ? t('invite.coverTitleDefaultFont') : t(`invite.fonts.${f}`) })),
+)
 const cardOptions = computed(() => CARD_STYLES.map((s) => ({ value: s, label: t(`invite.cards.${s}`) })))
 const ornateStyleOptions = computed(() => ORNATE_STYLES.map((s) => ({ value: s, label: t(`invite.ornateStyles.${s}`) })))
 // The frame style's own tones (Floral and Party: Plain / Colorful; Gala: Classic / Premium). A tone saved for
@@ -290,6 +295,22 @@ const own = (key: string) => t(`invite.${draft.value.template}.${key}`)
 const editLang = ref<InviteLanguage>('km')
 const otherLang = computed<InviteLanguage>(() => (editLang.value === 'km' ? 'en' : 'km'))
 const words = computed(() => draft.value.content.text[editLang.value])
+// The cover heading's font in the language being edited (design.cover_title_font_km / _en).
+const coverTitleFont = computed({
+  get: () => (editLang.value === 'km' ? draft.value.design.cover_title_font_km : draft.value.design.cover_title_font_en),
+  set: (f: CoverTitleFont) => {
+    if (editLang.value === 'km') draft.value.design.cover_title_font_km = f
+    else draft.value.design.cover_title_font_en = f
+  },
+})
+// The cover heading's size in the language being edited (design.cover_title_size_km / _en).
+const coverTitleSize = computed({
+  get: () => (editLang.value === 'km' ? draft.value.design.cover_title_size_km : draft.value.design.cover_title_size_en),
+  set: (n: number) => {
+    if (editLang.value === 'km') draft.value.design.cover_title_size_km = n
+    else draft.value.design.cover_title_size_en = n
+  },
+})
 const otherWords = computed(() => draft.value.content.text[otherLang.value])
 
 // The programme: parts of the day (each with its place and map) and their moments. Add, reorder, remove.
@@ -480,6 +501,14 @@ function replaySide() {
               </div>
               <p class="muted small">{{ t('invite.backdropHint') }}</p>
               <label>{{ t('invite.titleField') }} <input v-model="words.title" maxlength="120" :placeholder="defaults.defaultTitle" /></label>
+              <!-- The heading at the top of the closed cover: its words (per language), size (per language) and font. -->
+              <label>{{ t('invite.coverTitle') }} <input v-model="words.cover_title" maxlength="80" :placeholder="defaults.invitation" /></label>
+              <!-- Its size in the language being edited (each language has its own). -->
+              <label>
+                {{ t('invite.coverTitleSize', { n: coverTitleSize }) }}
+                <input v-model.number="coverTitleSize" type="range" min="60" max="160" step="5" class="volume" />
+              </label>
+              <label>{{ t('invite.coverTitleFont') }} <AppSelect v-model="coverTitleFont" :options="coverTitleFontOptions" /></label>
               <label>
                 {{ t('invite.greeting') }}
                 <textarea v-model="words.greeting" rows="3" maxlength="200" :placeholder="defaults.defaultGreeting" />

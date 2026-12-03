@@ -70,6 +70,67 @@ export const FONT_PAIRINGS: Record<InviteFont, FontPairing> = {
       ]),
     faces: ["600 1em 'Cormorant Garamond'"],
   },
+  // Romantic in both scripts: Great Vibes for Latin letters, and Freehand (slanted, fine, handwritten) for
+  // Khmer instead of Moul's heavy capitals, so Khmer names match the English script.
+  'romantic-khmer': {
+    names: `'Great Vibes', 'Freehand', cursive`,
+    text: `'Cormorant Garamond', ${KHMER_TEXT}, ${SERIF}`,
+    load: () =>
+      Promise.all([
+        import('@fontsource/great-vibes/400.css'),
+        import('@fontsource/freehand/400.css'),
+        import('@fontsource/cormorant-garamond/400.css'),
+        import('@fontsource/cormorant-garamond/600.css'),
+        import('@fontsource/suwannaphum/400.css'),
+        import('@fontsource/suwannaphum/700.css'),
+      ]),
+    faces: ["400 1em 'Great Vibes'", "400 1em 'Freehand'", "400 1em 'Cormorant Garamond'"],
+  },
+  // Koulen: bold, condensed Khmer display capitals.
+  'khmer-koulen': {
+    names: `'Koulen', 'Playfair Display', ${SERIF}`,
+    text: `${KHMER_TEXT}, 'Cormorant Garamond', ${SERIF}`,
+    latin: { names: `'Playfair Display', 'Koulen', ${SERIF}`, text: `'Cormorant Garamond', ${KHMER_TEXT}, ${SERIF}` },
+    load: () =>
+      Promise.all([
+        import('@fontsource/koulen/400.css'),
+        import('@fontsource/suwannaphum/400.css'),
+        import('@fontsource/suwannaphum/700.css'),
+        import('@fontsource/playfair-display/500.css'),
+        import('@fontsource/cormorant-garamond/400.css'),
+      ]),
+    faces: ["400 1em 'Koulen'", "400 1em 'Suwannaphum'"],
+  },
+  // Taprom: slanted, decorative Khmer.
+  'khmer-taprom': {
+    names: `'Taprom', 'Playfair Display', ${SERIF}`,
+    text: `${KHMER_TEXT}, 'Cormorant Garamond', ${SERIF}`,
+    latin: { names: `'Playfair Display', 'Taprom', ${SERIF}`, text: `'Cormorant Garamond', ${KHMER_TEXT}, ${SERIF}` },
+    load: () =>
+      Promise.all([
+        import('@fontsource/taprom/400.css'),
+        import('@fontsource/suwannaphum/400.css'),
+        import('@fontsource/suwannaphum/700.css'),
+        import('@fontsource/playfair-display/500.css'),
+        import('@fontsource/cormorant-garamond/400.css'),
+      ]),
+    faces: ["400 1em 'Taprom'", "400 1em 'Suwannaphum'"],
+  },
+  // Bayon: clean, modern Khmer display.
+  'khmer-bayon': {
+    names: `'Bayon', 'Playfair Display', ${SERIF}`,
+    text: `${KHMER_TEXT}, 'Cormorant Garamond', ${SERIF}`,
+    latin: { names: `'Playfair Display', 'Bayon', ${SERIF}`, text: `'Cormorant Garamond', ${KHMER_TEXT}, ${SERIF}` },
+    load: () =>
+      Promise.all([
+        import('@fontsource/bayon/400.css'),
+        import('@fontsource/suwannaphum/400.css'),
+        import('@fontsource/suwannaphum/700.css'),
+        import('@fontsource/playfair-display/500.css'),
+        import('@fontsource/cormorant-garamond/400.css'),
+      ]),
+    faces: ["400 1em 'Bayon'", "400 1em 'Suwannaphum'"],
+  },
   'khmer-royal': {
     names: `'Moul', 'Playfair Display', ${SERIF}`,
     text: `${KHMER_TEXT}, 'Cormorant Garamond', ${SERIF}`,

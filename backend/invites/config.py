@@ -26,7 +26,9 @@ VERSION = 3
 # (partner2). The template follows the event's type (Event.event_type).
 TEMPLATES = ("classic", "birthday", "party")
 # Font pairings (names / text). Each also covers Khmer script.
-FONTS = ("classic", "romantic", "modern", "khmer-royal", "khmer-elegant")
+# "romantic-khmer": the romantic script with Khmer in a handwritten script too (Freehand) instead of Moul.
+# khmer-koulen / khmer-taprom / khmer-bayon: Khmer display fonts for the names (Latin names in Playfair).
+FONTS = ("classic", "romantic", "modern", "khmer-royal", "khmer-elegant", "romantic-khmer", "khmer-koulen", "khmer-taprom", "khmer-bayon")
 CARD_STYLES = ("framed", "ornate", "minimal")
 # How the programme's moments are drawn: a winding road, or a straight line down the middle.
 ROUTE_STYLES = ("road", "line")
@@ -143,6 +145,8 @@ TEXT_FIELDS = {
     # A thank-you note, then a note of apology, at the very bottom (for not inviting in person), above the gift QR codes.
     "thanks": _text(2000),
     "apology": _text(2000),
+    # The heading at the top of the closed cover; blank shows the default ("Wedding invitation", ...).
+    "cover_title": _text(80),
 }
 
 # The programme (content.timeline): parts of the day, e.g. the morning ceremony at the bride's home and
@@ -215,6 +219,12 @@ SCHEMA = {
         # The names on the closed cover, the same way; designs from before it had one setting for both, so a
         # design without it takes names_size (see clean_config).
         "cover_names_size": (100, _number(60, 160)),
+        # The cover's heading, per language like its words: its size (a percentage of its usual size; Khmer is
+        # drawn larger) and its font ("default": as before; or a font pairing's names font).
+        "cover_title_size_km": (100, _number(60, 160)),
+        "cover_title_size_en": (100, _number(60, 160)),
+        "cover_title_font_km": ("default", _choice(("default",) + FONTS)),
+        "cover_title_font_en": ("default", _choice(("default",) + FONTS)),
         # How far the cover's and the ornate card's corner ornaments sit from their border, as a percentage of their size
         # (negative = closer, toward the edge).
         "ornate_spacing": (0, _number(-30, 20)),

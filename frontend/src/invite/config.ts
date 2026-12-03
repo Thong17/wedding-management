@@ -13,7 +13,11 @@
  * "party" (a gala, an anniversary, a company party) has the event's title (partner1) and an optional subtitle (partner2).
  */
 export const TEMPLATES = ['classic', 'birthday', 'party'] as const
-export const FONTS = ['classic', 'romantic', 'modern', 'khmer-royal', 'khmer-elegant'] as const
+/** romantic-khmer: the romantic script with Khmer in a handwritten script too (Freehand) instead of Moul. */
+/** khmer-koulen / khmer-taprom / khmer-bayon: Khmer display fonts for the names (Latin names in Playfair). */
+export const FONTS = ['classic', 'romantic', 'modern', 'khmer-royal', 'khmer-elegant', 'romantic-khmer', 'khmer-koulen', 'khmer-taprom', 'khmer-bayon'] as const
+/** The cover heading's font: as before ("default"), or a font pairing's names font. */
+export const COVER_TITLE_FONTS = ['default', ...FONTS] as const
 export const CARD_STYLES = ['framed', 'ornate', 'minimal'] as const
 /** How the programme's moments are drawn: a winding road, or a straight line down the middle. */
 export const ROUTE_STYLES = ['road', 'line'] as const
@@ -50,10 +54,12 @@ export const LANGUAGES = ['km', 'en'] as const
 export const MUSIC = ['musicbox', 'harp', 'upload', 'none'] as const
 export const MAX_GALLERY = 12
 export const MAX_BANK_QRS = 2
-export const TEXT_KEYS = ['greeting', 'title', 'partner1', 'partner2', 'message', 'thanks', 'apology'] as const
+/** cover_title: the heading at the top of the closed cover (blank: the default, e.g. "Wedding invitation"). */
+export const TEXT_KEYS = ['greeting', 'title', 'partner1', 'partner2', 'message', 'thanks', 'apology', 'cover_title'] as const
 
 export type InviteTemplate = (typeof TEMPLATES)[number]
 export type InviteFont = (typeof FONTS)[number]
+export type CoverTitleFont = (typeof COVER_TITLE_FONTS)[number]
 export type CardStyle = (typeof CARD_STYLES)[number]
 export type RouteStyle = (typeof ROUTE_STYLES)[number]
 export type OrnateArea = (typeof ORNATE_AREAS)[number]
@@ -136,6 +142,11 @@ export interface InviteConfig {
     names_size: number
     /** The names on the closed cover, the same way; older designs (one setting for both) take names_size. */
     cover_names_size: number
+    /** The cover's heading, per language like its words: its size (60–160, % of its usual size) and its font. */
+    cover_title_size_km: number
+    cover_title_size_en: number
+    cover_title_font_km: CoverTitleFont
+    cover_title_font_en: CoverTitleFont
     /** How far the cover's and the ornate card's corner ornaments sit from their border, as a percentage of their size, -30–20 (0 = the style's own). */
     ornate_spacing: number
     /** Which part of the main photo shows: 0–100 % across and down (50 = centre). */
@@ -204,7 +215,7 @@ export type PreviewDevice = 'phone' | 'tablet' | 'desktop'
 /** Upload id (as a string key) → URL: pictures and the song. */
 export type InviteImages = Record<string, string>
 
-export const emptyText = (): InviteText => ({ greeting: '', title: '', partner1: '', partner2: '', message: '', thanks: '', apology: '' })
+export const emptyText = (): InviteText => ({ greeting: '', title: '', partner1: '', partner2: '', message: '', thanks: '', apology: '', cover_title: '' })
 
 export function defaultConfig(): InviteConfig {
   return {
@@ -223,6 +234,10 @@ export function defaultConfig(): InviteConfig {
       ornate_tone: 'plain',
       names_size: 100,
       cover_names_size: 100,
+      cover_title_size_km: 100,
+      cover_title_size_en: 100,
+      cover_title_font_km: 'default',
+      cover_title_font_en: 'default',
       ornate_spacing: 0,
       hero_x: 50,
       hero_y: 50,

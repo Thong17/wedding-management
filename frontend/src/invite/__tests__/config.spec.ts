@@ -9,6 +9,14 @@ describe('invite config', () => {
     expect(withDefaults({}).design.cover_names_size).toBe(100)
   })
 
+  it('keeps the cover heading as before unless changed, and does not borrow its words from the other language', () => {
+    expect(withDefaults({}).design).toMatchObject({ cover_title_size_km: 100, cover_title_size_en: 100, cover_title_font_km: 'default', cover_title_font_en: 'default' })
+    const config = defaultConfig()
+    config.content.text.km.cover_title = 'លិខិតអញ្ជើញ'
+    expect(viewIn(config, 'km').cover_title).toBe('លិខិតអញ្ជើញ')
+    expect(viewIn(config, 'en').cover_title).toBe('') // English shows its own default label instead
+  })
+
   it('has no backdrop number unless one is set (older designs included)', () => {
     expect(withDefaults({ content: {} } as never).content).toMatchObject({ backdrop_number: '', backdrop_suffix: '' })
     expect(withDefaults({ content: { backdrop_number: '10', backdrop_suffix: 'th' } } as never).content).toMatchObject({
@@ -77,7 +85,7 @@ describe('invite config', () => {
   it('reads a design from before bilingual words in the new shape', () => {
     const old = { content: { language: 'en', title: 'Old title', partner1: 'Sokha', venue: 'Old hall', date: '2026-12-12' } }
     const config = withDefaults(old as never)
-    expect(config.content.text.en).toEqual({ title: 'Old title', partner1: 'Sokha', partner2: '', greeting: '', message: '', thanks: '', apology: '' })
+    expect(config.content.text.en).toEqual({ title: 'Old title', partner1: 'Sokha', partner2: '', greeting: '', message: '', thanks: '', apology: '', cover_title: '' })
     expect(config.content.text.km.title).toBe('')
     // Fields the editor no longer has (date, venue: now in the programme) are left out.
     expect(Object.keys(config.content).sort()).toEqual(['backdrop_number', 'backdrop_suffix', 'bank_qrs', 'gallery', 'hero_photo', 'language', 'text', 'timeline'])
