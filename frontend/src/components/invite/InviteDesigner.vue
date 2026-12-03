@@ -663,6 +663,8 @@ function replaySide() {
                   <span class="row"><input v-model="draft.animation.cover_color" type="color" /><input v-model.lazy="draft.animation.cover_color" class="hex" maxlength="7" /></span>
                 </label>
                 <label class="check"><input v-model="draft.animation.particles" type="checkbox" />{{ t('invite.particles') }}</label>
+                <label class="check"><input v-model="draft.animation.cover_guest" type="checkbox" />{{ t('invite.coverGuest') }}</label>
+                <p v-if="draft.animation.cover_guest" class="muted small">{{ t('invite.coverGuestHint') }}</p>
                 <InviteImagePicker
                   :label="t('invite.coverImage')"
                   :url="imageUrl(draft.animation.cover_image)"

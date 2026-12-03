@@ -180,6 +180,8 @@ export interface InviteConfig {
     cover_color: string
     emblem: Emblem
     particles: boolean
+    /** The "You are cordially invited / Our honoured guest" lines on the cover (a guest's name can come from the link). */
+    cover_guest: boolean
     cover_image: number | null
     emblem_image: number | null
   }
@@ -263,6 +265,7 @@ export function defaultConfig(): InviteConfig {
       cover_color: '#6e1423',
       emblem: 'monogram',
       particles: true,
+      cover_guest: true,
       cover_image: null,
       emblem_image: null,
     },

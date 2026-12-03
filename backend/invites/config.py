@@ -252,6 +252,9 @@ SCHEMA = {
         "cover_color": ("#6e1423", _color),
         "emblem": ("monogram", _choice(EMBLEMS)),
         "particles": (True, _bool),
+        # The "You are cordially invited / Our honoured guest" lines on the cover (the guest's name can come
+        # from the link: ?guest_name_en=...&guest_name_kh=...).
+        "cover_guest": (True, _bool),
     },
     "audio": {
         "music": ("musicbox", _choice(MUSIC)),

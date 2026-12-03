@@ -143,6 +143,7 @@ class InviteTests(APITestCase):
             (100, 100, "default", "default"),
         )
         self.assertEqual(draft["content"]["text"]["km"]["cover_title"], "")
+        self.assertIs(draft["animation"]["cover_guest"], True)
         again = self.client.put(self.url, {"draft": {"content": {"backdrop_number": " 10 ", "backdrop_suffix": "th"}}, "revision": 1}, format="json")
         self.assertEqual(again.status_code, 200, again.data)
         self.assertEqual((again.data["draft"]["content"]["backdrop_number"], again.data["draft"]["content"]["backdrop_suffix"]), ("10", "th"))
@@ -181,6 +182,7 @@ class InviteTests(APITestCase):
             ({"design": {"ornate_variant": "z"}}, "design.ornate_variant"),
             ({"content": {"backdrop_number": "12345"}}, "content.backdrop_number"),
             ({"design": {"cover_title_font_en": "comic"}}, "design.cover_title_font_en"),
+            ({"animation": {"cover_guest": "no"}}, "animation.cover_guest"),
             ({"design": {"cover_title_size_km": 500}}, "design.cover_title_size_km"),
             ({"design": {"ornate_tone": "neon"}}, "design.ornate_tone"),
             ({"design": {"hero_y": -5}}, "design.hero_y"),

@@ -4,7 +4,7 @@ import { eventsApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/http'
 import type { ApiEvent } from '@/api/types'
 import type { CachedEvent } from '@/offline/db'
-import { cacheEvent, cacheEvents, getCachedEvent, getCachedEvents } from '@/offline/guestCache'
+import { cacheEvent, cacheEvents, forgetCachedEvent, getCachedEvent, getCachedEvents } from '@/offline/guestCache'
 
 export const useEventsStore = defineStore('events', () => {
   const events = ref<(ApiEvent | CachedEvent)[]>([])
@@ -42,5 +42,12 @@ export const useEventsStore = defineStore('events', () => {
     }
   }
 
-  return { events, loading, error, fromCache, load, getEvent }
+  /** Deletes an event (soft, on the server) once its name has been typed to confirm; it leaves the list and this device. */
+  async function remove(id: number, confirmName: string) {
+    await eventsApi.remove(id, confirmName)
+    events.value = events.value.filter((e) => e.id !== id)
+    await forgetCachedEvent(id)
+  }
+
+  return { events, loading, error, fromCache, load, getEvent, remove }
 })

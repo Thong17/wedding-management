@@ -245,7 +245,10 @@ class PublicInviteView(APIView):
     throttle_classes = [PublicInviteThrottle]
 
     def get(self, request, slug):
-        invite = EInvite.objects.select_related("event").filter(slug=slug, published__isnull=False).first()
+        # A deleted event's invitation is gone too (its link shows "not found").
+        invite = EInvite.objects.select_related("event").filter(
+            slug=slug, published__isnull=False, event__is_deleted=False
+        ).first()
         if invite is None:
             return Response({"detail": "Invitation not found."}, status=status.HTTP_404_NOT_FOUND)
         try:

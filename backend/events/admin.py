@@ -11,10 +11,20 @@ class AssignmentInline(admin.TabularInline):
 
 @admin.register(Event)
 class EventAdmin(admin.ModelAdmin):
-    list_display = ["name", "date", "client", "venue", "currency"]
-    list_filter = ["client"]
+    list_display = ["name", "date", "client", "venue", "currency", "is_deleted", "deleted_at", "deleted_by"]
+    list_filter = ["is_deleted", "client"]
     search_fields = ["name", "venue"]
     inlines = [AssignmentInline]
+    actions = ["restore"]
+
+    def get_queryset(self, request):
+        # Every event, deleted ones included (Event.objects leaves them out), so they can be restored.
+        return Event.all_objects.select_related("client", "deleted_by")
+
+    @admin.action(description="Restore selected events")
+    def restore(self, request, queryset):
+        count = queryset.filter(is_deleted=True).update(is_deleted=False, deleted_at=None, deleted_by=None)
+        self.message_user(request, f"Restored {count} event(s).")
 
 
 @admin.register(Role)

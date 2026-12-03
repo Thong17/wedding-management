@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DeleteEventDialog from '@/components/DeleteEventDialog.vue'
 import axios from 'axios'
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -191,14 +192,10 @@ function handleGiftConflict(err: unknown) {
   }
 }
 
-async function deleteEvent() {
-  if (!(await confirmDialog({ message: t('members.deleteConfirm'), confirmText: t('members.deleteEvent'), danger: true }))) return
-  try {
-    await eventsApi.remove(eventId.value)
-    router.push('/')
-  } catch (err) {
-    toast(errorMessage(err), 'error')
-  }
+// Deleting the event: its name typed to confirm (DeleteEventDialog), then back to the list.
+const deleteOpen = ref(false)
+function deleteEvent() {
+  deleteOpen.value = true
 }
 </script>
 
@@ -350,6 +347,7 @@ async function deleteEvent() {
       <div v-if="full" v-show="tab === 'team'" class="card stack">
         <EventTeam :event="event" @count="teamCount = $event" />
         <div class="danger-zone"><button class="btn-danger btn-small" @click="deleteEvent">{{ t('members.deleteEvent') }}</button></div>
+        <DeleteEventDialog v-model:open="deleteOpen" :event="{ id: event.id, name: event.name }" @deleted="router.push('/')" />
       </div>
 
       <!-- E-Invite designer. Loaded the first time the tab opens, then kept so unsaved edits survive tab switches. -->

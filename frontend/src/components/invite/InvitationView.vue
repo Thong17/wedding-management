@@ -30,8 +30,10 @@ const props = withDefaults(
     startOpen?: boolean
     /** Show it in this language (the editor shows the language being written); else the design's own. */
     language?: InviteLanguage | null
+    /** The guest's name for the cover, from the link (?guest_name_en=...&guest_name_kh=...). */
+    guestName?: { en?: string; km?: string } | null
   }>(),
-  { event: null, startOpen: false, language: null },
+  { event: null, startOpen: false, language: null, guestName: null },
 )
 const emit = defineEmits<{ opened: []; closed: [] }>()
 
@@ -212,6 +214,7 @@ defineExpose({ replay, close, phase, language })
       v-if="phase !== 'open'"
       :config="config"
       :names="content"
+      :guest-name="guestName"
       :images="images"
       :labels="labels"
       :names-font="pairing.names"

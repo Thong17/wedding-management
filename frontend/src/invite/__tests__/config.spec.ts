@@ -9,6 +9,11 @@ describe('invite config', () => {
     expect(withDefaults({}).design.cover_names_size).toBe(100)
   })
 
+  it('shows the cover guest lines unless turned off (older designs included)', () => {
+    expect(withDefaults({}).animation.cover_guest).toBe(true)
+    expect(withDefaults({ animation: { cover_guest: false } } as never).animation.cover_guest).toBe(false)
+  })
+
   it('keeps the cover heading as before unless changed, and does not borrow its words from the other language', () => {
     expect(withDefaults({}).design).toMatchObject({ cover_title_size_km: 100, cover_title_size_en: 100, cover_title_font_km: 'default', cover_title_font_en: 'default' })
     const config = defaultConfig()

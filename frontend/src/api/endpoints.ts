@@ -57,7 +57,8 @@ export const eventsApi = {
   get: (id: number) => http.get<ApiEvent>(`/events/${id}/`).then((r) => r.data),
   create: (data: EventInput) => http.post<ApiEvent>('/events/', data).then((r) => r.data),
   update: (id: number, data: Partial<EventInput>) => http.patch<ApiEvent>(`/events/${id}/`, data).then((r) => r.data),
-  remove: (id: number) => http.delete(`/events/${id}/`),
+  /** A soft delete; the server checks the event's name, typed by the organizer to confirm. */
+  remove: (id: number, confirmName: string) => http.delete(`/events/${id}/`, { data: { confirm_name: confirmName } }),
   report: (id: number) => http.get<EventReport>(`/events/${id}/report/`).then((r) => r.data),
 }
 

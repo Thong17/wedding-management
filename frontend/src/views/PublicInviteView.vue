@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import type { ApiPublicInvite } from '@/api/types'
 import InvitationView from '@/components/invite/InvitationView.vue'
 import InviteLoader from '@/components/invite/InviteLoader.vue'
@@ -12,6 +13,15 @@ const props = defineProps<{ slug: string }>()
 
 const invite = ref<ApiPublicInvite | null>(null)
 const state = ref<'loading' | 'ready' | 'missing' | 'error'>('loading')
+// The guest's name for the cover, from the link: ?guest_name_en=...&guest_name_kh=... (first value, trimmed,
+// at most 80 characters; shown as text, never as markup).
+const route = useRoute()
+const fromQuery = (key: string) => {
+  const raw = route?.query[key] // no router (tests): no name
+  const value = Array.isArray(raw) ? raw[0] : raw
+  return typeof value === 'string' ? value.trim().slice(0, 80) : ''
+}
+const guestName = computed(() => ({ en: fromQuery('guest_name_en'), km: fromQuery('guest_name_kh') }))
 const config = computed(() => (invite.value ? fillDefaults(invite.value) : null))
 // Before the invitation arrives (and on the not-found page) there is no invite language: use the browser's.
 const fallbackLabels = inviteLabels(navigator.language?.startsWith('km') ? 'km' : 'en')
@@ -107,7 +117,7 @@ onMounted(() => {
 <template>
   <div class="public-invite">
     <Transition name="reveal">
-      <InvitationView v-if="state === 'ready' && config" :config="config" :images="invite!.images" :event="invite!.event" />
+      <InvitationView v-if="state === 'ready' && config" :config="config" :images="invite!.images" :event="invite!.event" :guest-name="guestName" />
     </Transition>
     <!-- While loading: a gold ring filling as the invitation, its fonts and first pictures arrive. -->
     <Transition name="loader">

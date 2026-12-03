@@ -43,10 +43,17 @@ class EventViewSet(viewsets.ModelViewSet):
         serializer.save()
 
     def perform_destroy(self, instance):
+        """A soft delete: the event (with its guests, gifts and invite) is kept but hidden from everyone, its
+        invite link stops working, and the platform admin can restore it (Django admin). The request must
+        repeat the event's exact name ({"confirm_name": ...}), as typed in the confirmation."""
         access.require(self.request.user, instance, full=True)
-        if instance.gifts.exists():
-            raise ValidationError({"detail": "Cannot delete an event that has recorded gifts."})
-        instance.delete()
+        confirm = self.request.data.get("confirm_name") if isinstance(self.request.data, dict) else None
+        if not isinstance(confirm, str) or confirm.strip() != instance.name.strip():
+            raise ValidationError({"confirm_name": "Type the event's name exactly to delete it."})
+        instance.is_deleted = True
+        instance.deleted_at = timezone.now()
+        instance.deleted_by = self.request.user
+        instance.save(update_fields=["is_deleted", "deleted_at", "deleted_by", "updated_at"])
 
     # --- People on the event. `assignments` is the API; `members` keeps the current Managers tab working.
 

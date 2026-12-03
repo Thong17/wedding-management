@@ -96,6 +96,11 @@ export async function cacheEvent(e: ApiEvent): Promise<void> {
   await (await getDB()).put('events', toCachedEvent(e))
 }
 
+/** Drops a deleted event from this device's list (its cached guests stay until the next refresh clears them). */
+export async function forgetCachedEvent(id: number): Promise<void> {
+  await (await getDB()).delete('events', id)
+}
+
 export async function getCachedEvents(): Promise<CachedEvent[]> {
   return (await getDB()).getAll('events')
 }

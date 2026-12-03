@@ -21,6 +21,8 @@ const props = defineProps<{
    * shown (`language`).
    */
   names: Pick<InviteText, 'partner1' | 'partner2'> & Partial<Pick<InviteText, 'cover_title'>> & { language?: InviteLanguage }
+  /** The guest's name from the link, per language; shown in place of "Our honoured guest". */
+  guestName?: { en?: string; km?: string } | null
   images: InviteImages
   labels: InviteLabels
   namesFont: string
@@ -40,6 +42,13 @@ const anim = computed(() => props.config.animation)
 // pairing's names font, or as before).
 const lang = computed(() => props.names.language ?? props.config.content.language)
 const heading = computed(() => props.names.cover_title || props.labels.invitation)
+// "Our honoured guest", or the guest's name from the link: in the language shown, else the other language's.
+const guestLine = computed(() => {
+  const names = props.guestName ?? {}
+  const own = lang.value === 'km' ? names.km : names.en
+  const other = lang.value === 'km' ? names.en : names.km
+  return own || other || props.labels.honouredGuest
+})
 // The heading's font in the language shown (each language has its own).
 const headingFontChoice = computed(() => (lang.value === 'km' ? props.config.design.cover_title_font_km : props.config.design.cover_title_font_en))
 const headingFont = computed(() => {
@@ -172,9 +181,10 @@ function onKey(e: KeyboardEvent) {
             </template>
           </p>
           <!-- Below the names: "cordially invite" (small), "our honoured guest" (large). -->
-          <div class="guest" :class="{ ready: fontsReady }">
+          <!-- Turned off: hidden but still taking its room, so the seal and names stay where they were. -->
+          <div class="guest" :class="{ ready: fontsReady, off: !config.animation.cover_guest }" :aria-hidden="!config.animation.cover_guest || undefined">
             <p class="guest-invite">{{ labels.greetingTitle }}</p>
-            <p class="guest-title invite-frame invite-ornate">{{ labels.honouredGuest }}</p>
+            <p class="guest-title invite-frame invite-ornate">{{ guestLine }}</p>
           </div>
         </div>
       </div>
@@ -210,7 +220,7 @@ function onKey(e: KeyboardEvent) {
       </p>
       <div class="guest">
         <p class="guest-invite">{{ labels.greetingTitle }}</p>
-        <p class="guest-title invite-frame invite-ornate">{{ labels.honouredGuest }}</p>
+        <p class="guest-title invite-frame invite-ornate">{{ guestLine }}</p>
       </div>
     </div>
     <InviteParticles v-if="anim.particles" :color="'#f0d488'" :burst="moving" :kind="config.design.ornate_style === 'gala' ? 'confetti' : 'glow'" />
@@ -386,6 +396,8 @@ function onKey(e: KeyboardEvent) {
 .names:lang(km):not(.latin) { line-height: 1.75; gap: 0.2em; }
 /* Below the names: a small "cordially invite", then "our honoured guest" large, in gold. */
 .guest { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+/* "Show guest name" off: invisible, but its room kept so the cover's layout doesn't move. */
+.guest.off { visibility: hidden; }
 /* "Our honoured guest" in an ornate frame of the invitation's style, on the cover colour. */
 .guest-title.invite-frame {
   --paper: var(--cover);
@@ -424,6 +436,10 @@ function onKey(e: KeyboardEvent) {
   letter-spacing: 0.04em;
   color: var(--gold);
   text-shadow: 0 2px 12px rgb(0 0 0 / 0.35);
+  /* A guest's name from the link can be long: it wraps, centred, inside the frame. */
+  max-width: 86cqi;
+  overflow-wrap: anywhere;
+  text-align: center;
 }
 .guest:lang(km) p { letter-spacing: 0; line-height: 1.8; }
 /* Floral: the gold words (heading, "&", "honoured guest") mixed toward the cover's contrast colour, so

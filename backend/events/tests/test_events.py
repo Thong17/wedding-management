@@ -57,6 +57,48 @@ class EventTests(APITestCase):
         self.assertEqual(self.client.get(f"/api/events/{data['id']}/").data["role"], "manager")
         self.assertEqual(self.client.patch(f"/api/events/{data['id']}/", {"name": "X"}, format="json").status_code, 403)
 
+    def test_deleting_an_event_hides_it_keeps_its_data_and_needs_its_exact_name(self):
+        from django.contrib.admin.sites import site
+        from django.test import RequestFactory
+        from django.urls import reverse
+
+        from events import access
+        from events.admin import EventAdmin
+        from invites.models import EInvite
+
+        data = self.create_event()
+        event = Event.objects.get(pk=data["id"])
+        guest = Guest.objects.create(event=event, full_name="A", side="bride")
+        Gift.objects.create(
+            client_txn_id="00000000-0000-4000-8000-0000000000aa", guest=guest, amount=10, event=event, currency="USD",
+            client_created_at="2026-11-01T10:00:00Z", recorded_by=self.owner,
+        )
+        EInvite.objects.create(event=event, slug="to-delete", draft={}, published={"version": 3}, revision=1)
+        url = f"/api/events/{event.pk}/"
+        # The exact name is required (recorded gifts no longer block it: nothing is lost).
+        self.assertEqual(self.client.delete(url, format="json").status_code, 400)
+        self.assertEqual(self.client.delete(url, {"confirm_name": "wedding"}, format="json").status_code, 400)
+        self.assertEqual(self.client.delete(url, {"confirm_name": " Wedding "}, format="json").status_code, 204)
+        # Gone for everyone: lists, the event, its guests, gifts, invite editor, the public link, gift sync.
+        self.assertEqual(self.client.get("/api/events/").data, [])
+        for path in (url, f"{url}guests/", f"{url}gifts/", f"{url}invite/", f"{url}report/"):
+            self.assertEqual(self.client.get(path).status_code, 404, path)
+        self.assertEqual(self.client.get(reverse("public-invite", args=["to-delete"])).status_code, 404)
+        self.assertNotIn(event.pk, access.event_ids_with(self.owner, "gift_desk"))
+        # Kept: the row, its guests and gifts, and who deleted it when.
+        kept = Event.all_objects.get(pk=event.pk)
+        self.assertEqual((kept.is_deleted, kept.deleted_by), (True, self.owner))
+        self.assertIsNotNone(kept.deleted_at)
+        self.assertEqual((kept.guests.count(), Gift.objects.filter(event_id=event.pk).count()), (1, 1))
+        # The platform admin can restore it in the Django admin.
+        request = RequestFactory().post("/")
+        request.user = self.owner
+        admin = EventAdmin(Event, site)
+        admin.message_user = lambda *args, **kwargs: None
+        admin.restore(request, admin.get_queryset(request).filter(pk=event.pk))
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertEqual(self.client.get(reverse("public-invite", args=["to-delete"])).status_code, 200)
+
     def test_report_totals(self):
         data = self.create_event()
         event = Event.objects.get(pk=data["id"])
