@@ -32,12 +32,14 @@ export const ORNATE_AREAS = ['hero', 'names', 'programme', 'moments', 'maps', 'g
 export const ORNATE_STYLES = ['royal', 'khmer', 'chinese', 'minimal', 'modern', 'floral', 'party', 'gala'] as const
 /**
  * A design within the frame style (Floral: A rosette, B peony, C blossom, D damask; Party: A balloons, B sparkle,
- * C cake, D cute; Gala: A filigree, B Art Deco, C laurel, D jewel); styles without designs ignore it.
+ * C cake, D cute; Gala: A filigree, B Art Deco, C laurel, D jewel; Khmer traditional: A kbach bloom, B kbach flame,
+ * C lotus, D Angkor); styles without designs ignore it.
  */
 export const ORNATE_VARIANTS = ['a', 'b', 'c', 'd'] as const
 /**
  * The frame style's tone. Floral and Party: plain gold, or colorful (Floral: pink petals, green leaves; Party:
- * rainbow pastels). Gala: classic (flat gold) or premium (gold foil, a second inner rule and a soft glow).
+ * rainbow pastels). Gala and Khmer traditional: classic (flat gold) or premium (gold foil, a second inner rule
+ * and a soft glow).
  */
 export const ORNATE_TONES = ['plain', 'colorful', 'classic', 'premium'] as const
 /** The frame styles that come in designs (ORNATE_VARIANTS) and tones; each style's tones, its default first. */
@@ -45,6 +47,7 @@ export const STYLE_TONES: Partial<Record<OrnateStyle, readonly OrnateTone[]>> = 
   floral: ['plain', 'colorful'],
   party: ['plain', 'colorful'],
   gala: ['classic', 'premium'],
+  khmer: ['classic', 'premium'],
 }
 export const STYLES_WITH_VARIANTS = Object.keys(STYLE_TONES) as readonly OrnateStyle[]
 export const OPENING_STYLES = ['gatefold', 'envelope', 'fade'] as const

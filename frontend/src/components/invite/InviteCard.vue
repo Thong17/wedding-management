@@ -327,8 +327,9 @@ onBeforeUnmount(() => observer?.disconnect())
    close together like the boxes' frames. */
 .frames-floral .style-ornate.with-border { outline: none; }
 .frames-floral .style-ornate.with-border::before { content: none; }
-/* Gala Premium: the inner line in gold foil (--gala-foil, ornate.css) with a soft glow. */
-.frames-gala.frames-tone-premium .style-ornate.with-border::before {
+/* Gala and Khmer traditional Premium: the inner line in gold foil (--gala-foil, ornate.css) with a soft glow. */
+.frames-gala.frames-tone-premium .style-ornate.with-border::before,
+.frames-khmer.frames-tone-premium .style-ornate.with-border::before {
   border-image: var(--gala-foil) 1;
   box-shadow: 0 0 16px color-mix(in srgb, var(--gold) 14%, transparent);
 }

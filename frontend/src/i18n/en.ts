@@ -735,6 +735,7 @@ export default {
       floral: { a: "A · Rosette", b: "B · Peony", c: "C · Blossom", d: "D · Damask" },
       party: { a: "A · Balloons", b: "B · Sparkle", c: "C · Cake", d: "D · Cute" },
       gala: { a: "A · Filigree", b: "B · Art Deco", c: "C · Laurel", d: "D · Jewel" },
+      khmer: { a: "A · Kbach bloom", b: "B · Kbach flame", c: "C · Lotus", d: "D · Angkor" },
     },
     ornateAreas: { hero: "Main photo", names: "Couple's names", programme: "Programme frame", moments: "Programme moments", maps: "Maps", gifts: "Gift QR codes", gallery: "Gallery photos" },
     content: "Content",

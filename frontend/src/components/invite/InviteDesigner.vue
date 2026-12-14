@@ -263,7 +263,7 @@ const coverTitleFontOptions = computed(() =>
 )
 const cardOptions = computed(() => CARD_STYLES.map((s) => ({ value: s, label: t(`invite.cards.${s}`) })))
 const ornateStyleOptions = computed(() => ORNATE_STYLES.map((s) => ({ value: s, label: t(`invite.ornateStyles.${s}`) })))
-// The frame style's own tones (Floral and Party: Plain / Colorful; Gala: Classic / Premium). A tone saved for
+// The frame style's own tones (Floral and Party: Plain / Colorful; Gala and Khmer traditional: Classic / Premium). A tone saved for
 // another style shows (and draws) as the style's first, its default.
 const styleTones = computed(() => STYLE_TONES[draft.value.design.ornate_style] ?? [])
 const ornateToneOptions = computed(() => styleTones.value.map((v) => ({ value: v, label: t(`invite.ornateTones.${v}`) })))

@@ -38,10 +38,12 @@ ORNATE_AREAS = ("hero", "names", "programme", "moments", "maps", "gifts", "galle
 # The ornate frame's look.
 ORNATE_STYLES = ("royal", "khmer", "chinese", "minimal", "modern", "floral", "party", "gala")
 # A design within the frame style (Floral: A rosette, B peony, C blossom, D damask; Party: A balloons,
-# B sparkle, C cake, D cute; Gala: A filigree, B Art Deco, C laurel, D jewel); styles without designs ignore it.
+# B sparkle, C cake, D cute; Gala: A filigree, B Art Deco, C laurel, D jewel; Khmer traditional: A kbach bloom,
+# B kbach flame, C lotus, D Angkor); styles without designs ignore it.
 ORNATE_VARIANTS = ("a", "b", "c", "d")
 # The frame style's tone. Floral and Party: plain gold, or colorful (Floral: pink petals, green leaves; Party:
-# rainbow pastels). Gala: classic (flat gold) or premium (gold foil, a second inner rule and a soft glow).
+# rainbow pastels). Gala and Khmer traditional: classic (flat gold) or premium (gold foil, a second inner rule
+# and a soft glow).
 ORNATE_TONES = ("plain", "colorful", "classic", "premium")
 OPENING_STYLES = ("gatefold", "envelope", "fade")
 EMBLEMS = ("seal", "monogram", "image", "cake")
