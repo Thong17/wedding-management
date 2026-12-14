@@ -14,12 +14,12 @@ import {
 import AppIcon from '@/components/AppIcon.vue'
 
 const model = defineModel<T>({ required: true })
-defineProps<{ options: { value: T; label: string }[]; placeholder?: string; ariaLabel?: string; inline?: boolean }>()
+defineProps<{ options: { value: T; label: string }[]; placeholder?: string; ariaLabel?: string; inline?: boolean; bare?: boolean }>()
 </script>
 
 <template>
   <SelectRoot v-model="model">
-    <SelectTrigger class="app-select" :class="{ inline }" :aria-label="ariaLabel">
+    <SelectTrigger class="app-select" :class="{ inline, bare }" :aria-label="ariaLabel">
       <SelectValue :placeholder="placeholder" />
       <SelectIcon as-child><AppIcon name="chevron-down" :size="16" class="chev" /></SelectIcon>
     </SelectTrigger>
@@ -46,6 +46,8 @@ defineProps<{ options: { value: T; label: string }[]; placeholder?: string; aria
   text-align: left;
 }
 .app-select.inline { width: auto; }
+/* bare: text with a chevron, no box (e.g. beside a label). */
+.app-select.bare { width: auto; gap: 2px; padding: 0 2px; border: 0; background: transparent; box-shadow: none; min-height: 0; font-weight: 600; color: var(--c-primary, inherit); }
 .app-select[data-placeholder] { color: var(--c-muted); }
 .app-select .chev { color: var(--c-muted); flex-shrink: 0; transition: transform 0.15s; }
 .app-select[data-state='open'] .chev { transform: rotate(180deg); }

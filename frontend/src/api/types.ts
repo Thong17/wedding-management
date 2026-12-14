@@ -1,4 +1,4 @@
-import type { InviteConfig, InviteImages } from '@/invite/config'
+import type { InviteConfig, InviteImages, InviteOrnaments } from '@/invite/config'
 
 import type { GiftMethod, GuestSide } from '@/offline/db'
 
@@ -218,11 +218,15 @@ export interface ApiInvite {
   draft: InviteConfig
   /** Picture id → URL. */
   images: InviteImages
+  /** SVG drawing id → its markup (the Custom frame design's corner, top ornament and divider). */
+  ornaments: InviteOrnaments
 }
 
 /** A published invitation, as guests get it (no login). Date and venue are already filled in. */
 export type ApiPublicInvite = InviteConfig & {
   images: InviteImages
+  /** The SVG drawings the design uses, id → markup (older cached copies may lack it). */
+  ornaments?: InviteOrnaments
   /** The event's date and venue, for the card. */
   event?: { date: string; venue: string }
 }

@@ -184,6 +184,12 @@ export const invitesApi = {
     form.append('image', image, image.type === 'image/png' ? 'image.png' : 'image.jpg')
     return http.post<{ id: number; url: string }>(`/events/${eventId}/invite/images/`, form, { timeout: 60_000 }).then((r) => r.data)
   },
+  /** An SVG drawing for the Custom frame design; the server returns it cleaned, as `markup`. */
+  uploadOrnament(eventId: number, svg: File) {
+    const form = new FormData()
+    form.append('svg', svg, svg.name || 'ornament.svg')
+    return http.post<{ id: number; url: string; markup: string }>(`/events/${eventId}/invite/ornaments/`, form, { timeout: 60_000 }).then((r) => r.data)
+  },
   /** A song for the background music: MP3, M4A, OGG or WAV, checked by the server. */
   uploadAudio(eventId: number, song: File) {
     const form = new FormData()

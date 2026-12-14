@@ -32,7 +32,7 @@ const Designer = defineComponent(() => () => h(TooltipProvider, null, () => h(In
 function invite(over: Partial<ApiInvite> = {}): ApiInvite {
   const draft = defaultConfig()
   for (const lang of ['km', 'en'] as const) Object.assign(draft.content.text[lang], { partner1: 'Sokha', partner2: 'Dara' })
-  return { slug: null, status: 'draft', has_changes: false, published_at: null, revision: 0, draft, images: {}, ...over }
+  return { slug: null, status: 'draft', has_changes: false, published_at: null, revision: 0, draft, images: {}, ornaments: {}, ...over }
 }
 
 describe('InviteDesigner', () => {

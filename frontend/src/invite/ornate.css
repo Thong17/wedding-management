@@ -1106,3 +1106,68 @@
 .frames-khmer.frames-tone-premium .invite-ornate.ornate-arch {
   border-color: color-mix(in srgb, var(--gold) 85%, transparent);
 }
+
+/* ─── Custom (design.ornate_variant "custom"): the organizer's own SVG drawings ────────────────────────────────
+   src/invite/customOrnaments.ts puts each uploaded piece on the invitation as a class (frames-custom-corner,
+   -top, -divider; the divider is InviteDivider.vue's) and as gold masks in variables. Pieces not uploaded keep
+   the style's own (design A). Last in the file, so it wins over the styles' and designs' own pictures; the
+   Premium tone's foil still paints them. */
+.invitation.frames-custom-corner .invite-ornate,
+.invitation.frames-custom-corner .ornate-corners {
+  --ornate-tl: var(--custom-tl);
+  --ornate-tr: var(--custom-tr);
+  --ornate-bl: var(--custom-bl);
+  --ornate-br: var(--custom-br);
+  /* Times the organizer's corner size (design.custom_corner_size, 1 = 100%). */
+  --ornate-corner-scale: calc(1.9 * var(--custom-corner-size, 1));
+}
+/* Moved vertically by the organizer's corner position (design.custom_corner_y, a fraction of the corners' size):
+   positive moves the top corners down and the bottom ones up. */
+.invitation.frames-custom-corner .invite-ornate::before,
+.invitation.frames-custom-corner .ornate-corners {
+  inset: calc(var(--ornate-corner-at) + var(--ornate-offset) + var(--ornate-corner) * var(--ornate-corner-scale) * var(--custom-corner-y, 0))
+    calc(var(--ornate-corner-at) + var(--ornate-offset));
+}
+/* An arch: no ornaments in its round top corners. */
+.invitation.frames-custom-corner .invite-ornate.ornate-arch {
+  --ornate-tl: linear-gradient(transparent, transparent);
+  --ornate-tr: linear-gradient(transparent, transparent);
+}
+/* The top ornament: 20px high (times --ornate-top-scale), as wide as its proportions, about two thirds of it
+   above the border. */
+.invitation.frames-custom-top .invite-ornate::after,
+.invitation.frames-custom-top .ornate-top {
+  --custom-top-h: 20px;
+  top: calc(var(--custom-top-h) * -0.62);
+  width: calc(var(--custom-top-h) * var(--custom-top-ratio, 1));
+  height: var(--custom-top-h);
+  margin-left: calc(var(--custom-top-h) * var(--custom-top-ratio, 1) / -2);
+  transform: scale(var(--ornate-top-scale, 1));
+  transform-origin: 50% 62%;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--gala-foil, var(--gold));
+  -webkit-mask: var(--custom-top) center / contain no-repeat;
+  mask: var(--custom-top) center / contain no-repeat;
+}
+/* The Original colors tone (frames-custom-original): the drawings as pictures in their own colours instead of
+   gold masks (the variables then hold the plain drawings). */
+.invitation.frames-custom-original.frames-custom-corner .invite-ornate::before,
+.invitation.frames-custom-original.frames-custom-corner .ornate-corners {
+  -webkit-mask: none;
+  mask: none;
+  filter: none;
+  background:
+    var(--ornate-tl) top left / calc(var(--ornate-corner) * var(--ornate-corner-scale)) no-repeat,
+    var(--ornate-tr) top right / calc(var(--ornate-corner) * var(--ornate-corner-scale)) no-repeat,
+    var(--ornate-bl) bottom left / calc(var(--ornate-corner) * var(--ornate-corner-scale)) no-repeat,
+    var(--ornate-br) bottom right / calc(var(--ornate-corner) * var(--ornate-corner-scale)) no-repeat;
+}
+.invitation.frames-custom-original.frames-custom-top .invite-ornate::after,
+.invitation.frames-custom-original.frames-custom-top .ornate-top {
+  -webkit-mask: none;
+  mask: none;
+  filter: none;
+  background: var(--custom-top) center / contain no-repeat;
+}

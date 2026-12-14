@@ -19,6 +19,8 @@ import {
   ORNATE_STYLES,
   ORNATE_VARIANTS,
   STYLE_TONES,
+  GUEST_CARD_TONES,
+  CORNERS,
   STYLES_WITH_VARIANTS,
   EMBLEMS,
   FONTS,
@@ -36,6 +38,7 @@ import {
   type CoverTitleFont,
   type InviteConfig,
   type InviteImages,
+  type InviteOrnaments,
   type InviteLanguage,
   type ProgrammePart,
   type PreviewDevice,
@@ -44,6 +47,7 @@ import { inviteLabels } from '@/invite/labels'
 import { copyText } from '@/utils/clipboard'
 import { confirmDialog } from '@/utils/confirmDialog'
 import { resizeImage } from '@/utils/resizeImage'
+import { pictureSvg } from '@/invite/customOrnaments'
 import { toast } from '@/utils/toast'
 import InvitationView from './InvitationView.vue'
 import InviteImagePicker from './InviteImagePicker.vue'
@@ -61,6 +65,8 @@ const loadError = ref<string | null>(null)
 const invite = ref<ApiInvite | null>(null)
 const draft = ref<InviteConfig>(fillDefaults(null))
 const images = ref<InviteImages>({})
+// The Custom frame design's SVG drawings, id → markup (the previews build the gold masks from it).
+const ornaments = ref<InviteOrnaments>({})
 const slug = ref('')
 const savedKey = ref('')
 const saving = ref(false)
@@ -81,6 +87,7 @@ function apply(data: ApiInvite) {
   invite.value = data
   draft.value = fillDefaults(data.draft)
   images.value = { ...data.images }
+  ornaments.value = { ...data.ornaments }
   slug.value = data.slug ?? ''
   savedKey.value = keyOf()
 }
@@ -177,6 +184,7 @@ const SHRINK: Partial<Record<UploadKind, Parameters<typeof resizeImage>[1]>> = {
   bank0: { maxSide: 1400, type: 'image/png' },
   bank1: { maxSide: 1400, type: 'image/png' },
 }
+const isSvg = (file: File) => file.type === 'image/svg+xml' || /\.svg$/i.test(file.name)
 async function upload(file: File, kind: UploadKind) {
   uploading.value = kind
   try {
@@ -200,6 +208,56 @@ async function upload(file: File, kind: UploadKind) {
     uploading.value = null
   }
 }
+// The Custom frame design: the organizer's own SVG corner, top ornament and divider (cleaned by the server).
+type OrnamentPiece = 'corner' | 'top' | 'divider'
+const ORNAMENT_PIECES: OrnamentPiece[] = ['corner', 'top', 'divider']
+const SVG_MAX_BYTES = 100 * 1024
+// A PNG (or JPEG, WebP) piece: shrunk (kept a PNG, so its transparency stays) and wrapped in an SVG drawing.
+const PICTURE_MAX_BYTES = 5 * 1024 * 1024
+const WRAPPED_MAX_BYTES = 1024 * 1024
+async function pictureAsSvg(file: File, maxSide: number): Promise<File> {
+  const blob = await resizeImage(file, { maxSide, type: 'image/png' })
+  const bitmap = await createImageBitmap(blob)
+  const { width, height } = bitmap
+  bitmap.close()
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(blob)
+  })
+  return new File([pictureSvg(dataUrl, width, height)], 'ornament.svg', { type: 'image/svg+xml' })
+}
+// A drawing (SVG, or a picture wrapped in one) for a Custom piece or the cover's guest-name card, so the
+// card too can be painted gold. The card is shown larger, so its picture is kept larger.
+type DrawingTarget = OrnamentPiece | 'guestCard'
+async function uploadOrnament(file: File, piece: DrawingTarget) {
+  const picture = !isSvg(file)
+  if (file.size > (picture ? PICTURE_MAX_BYTES : SVG_MAX_BYTES)) {
+    toast(t(picture ? 'invite.custom.pictureTooBig' : 'invite.custom.tooBig'), 'error')
+    return
+  }
+  uploading.value = piece === 'guestCard' ? piece : `ornament-${piece}`
+  try {
+    if (picture) {
+      file = await pictureAsSvg(file, piece === 'guestCard' ? 1200 : 800).catch(() => {
+        throw new Error(t('invite.unreadable'))
+      })
+      if (file.size > WRAPPED_MAX_BYTES) throw new Error(t('invite.custom.pictureTooBig'))
+    }
+    const { id, url, markup } = await invitesApi.uploadOrnament(props.event.id, file)
+    images.value = { ...images.value, [String(id)]: url }
+    ornaments.value = { ...ornaments.value, [String(id)]: markup }
+    if (piece === 'guestCard') draft.value.animation.cover_guest_card = id
+    else draft.value.design[`custom_${piece}`] = id
+  } catch (err) {
+    toast(errorMessage(err), 'error')
+  } finally {
+    uploading.value = null
+  }
+}
+const cornerOptions = computed(() => CORNERS.map((v) => ({ value: v, label: t(`invite.custom.corners.${v}`) })))
+const guestCardToneOptions = computed(() => GUEST_CARD_TONES.map((v) => ({ value: v, label: t(`invite.guestCardTones.${v}`) })))
 const imageUrl = (id: number | null) => (id != null ? images.value[String(id)] ?? null : null)
 
 // Bank QR codes: slot 1 and 2. Replacing one keeps its label; removing the first moves the second up.
@@ -265,19 +323,27 @@ const cardOptions = computed(() => CARD_STYLES.map((s) => ({ value: s, label: t(
 const ornateStyleOptions = computed(() => ORNATE_STYLES.map((s) => ({ value: s, label: t(`invite.ornateStyles.${s}`) })))
 // The frame style's own tones (Floral and Party: Plain / Colorful; Gala and Khmer traditional: Classic / Premium). A tone saved for
 // another style shows (and draws) as the style's first, its default.
-const styleTones = computed(() => STYLE_TONES[draft.value.design.ornate_style] ?? [])
+// The Custom design: the style's gold tones (not Colorful, whose pictures are the style's own), and
+// Original colors (the drawings as they are).
+const styleTones = computed(() => {
+  const tones = STYLE_TONES[draft.value.design.ornate_style] ?? []
+  return draft.value.design.ornate_variant === 'custom' ? [...tones.filter((v) => v !== 'colorful'), 'original' as const] : tones
+})
 const ornateToneOptions = computed(() => styleTones.value.map((v) => ({ value: v, label: t(`invite.ornateTones.${v}`) })))
 const ornateTone = computed({
   get: () => (styleTones.value.includes(draft.value.design.ornate_tone) ? draft.value.design.ornate_tone : styleTones.value[0]),
   set: (tone) => { if (tone) draft.value.design.ornate_tone = tone },
 })
-// Picking another style starts it on its default tone when the current one isn't among its tones.
-watch(() => draft.value.design.ornate_style, () => {
+// Picking another style (or leaving Custom) starts it on its default tone when the current one isn't among its tones.
+watch(() => [draft.value.design.ornate_style, draft.value.design.ornate_variant], () => {
   const tones = styleTones.value
   if (tones.length && !tones.includes(draft.value.design.ornate_tone)) draft.value.design.ornate_tone = tones[0]
 })
 const ornateVariantOptions = computed(() =>
-  ORNATE_VARIANTS.map((v) => ({ value: v, label: t(`invite.ornateVariants.${draft.value.design.ornate_style}.${v}`) })),
+  ORNATE_VARIANTS.map((v) => ({
+    value: v,
+    label: v === 'custom' ? t('invite.custom.design') : t(`invite.ornateVariants.${draft.value.design.ornate_style}.${v}`),
+  })),
 )
 const routeOptions = computed(() => ROUTE_STYLES.map((s) => ({ value: s, label: t(`invite.routes.${s}`) })))
 const openingOptions = computed(() => OPENING_STYLES.map((s) => ({ value: s, label: t(`invite.openings.${s}`) })))
@@ -463,6 +529,34 @@ function replaySide() {
                 <div v-if="STYLES_WITH_VARIANTS.includes(draft.design.ornate_style)" class="full-row pair">
                   <label>{{ t('invite.ornateVariant') }} <AppSelect v-model="draft.design.ornate_variant" :options="ornateVariantOptions" /></label>
                   <label>{{ t('invite.ornateTone') }} <AppSelect v-model="ornateTone" :options="ornateToneOptions" /></label>
+                </div>
+                <!-- Custom design: the organizer's own SVG drawings; pieces left empty keep design A's. -->
+                <div v-if="STYLES_WITH_VARIANTS.includes(draft.design.ornate_style) && draft.design.ornate_variant === 'custom'" class="full-row custom-ornaments">
+                  <p class="muted small">{{ t('invite.custom.hint') }}</p>
+                  <InviteImagePicker
+                    v-for="piece in ORNAMENT_PIECES"
+                    :key="piece"
+                    :label="t(`invite.custom.${piece}`)"
+                    :url="imageUrl(draft.design[`custom_${piece}`])"
+                    :busy="uploading === `ornament-${piece}`"
+                    accept="image/svg+xml,.svg,image/png,image/jpeg,image/webp"
+                    contain
+                    @pick="(f) => uploadOrnament(f, piece)"
+                    @clear="draft.design[`custom_${piece}`] = null"
+                  >
+                    <!-- Which corner the picture is drawn for, beside the Corner label. -->
+                    <template v-if="piece === 'corner'" #label-extra>
+                      <AppSelect v-model="draft.design.custom_corner_from" :options="cornerOptions" :aria-label="t('invite.custom.cornerFrom')" bare />
+                    </template>
+                  </InviteImagePicker>
+                  <label v-if="draft.design.custom_corner != null" class="full-row">
+                    {{ t('invite.custom.cornerSize', { n: draft.design.custom_corner_size }) }}
+                    <input v-model.number="draft.design.custom_corner_size" type="range" min="40" max="200" step="10" class="volume" />
+                  </label>
+                  <label v-if="draft.design.custom_corner != null" class="full-row">
+                    {{ t('invite.custom.cornerY', { n: draft.design.custom_corner_y }) }}
+                    <input v-model.number="draft.design.custom_corner_y" type="range" min="-30" max="30" step="1" class="volume" />
+                  </label>
                 </div>
                 <label v-for="area in ORNATE_AREAS" :key="area" class="check">
                   <input v-model="draft.design.ornate_frames" type="checkbox" :value="area" />{{ birthday && area === 'names' ? own('namesArea') : t(`invite.ornateAreas.${area}`) }}
@@ -665,6 +759,25 @@ function replaySide() {
                 <label class="check"><input v-model="draft.animation.particles" type="checkbox" />{{ t('invite.particles') }}</label>
                 <label class="check"><input v-model="draft.animation.cover_guest" type="checkbox" />{{ t('invite.coverGuest') }}</label>
                 <p v-if="draft.animation.cover_guest" class="muted small">{{ t('invite.coverGuestHint') }}</p>
+                <template v-if="draft.animation.cover_guest">
+                  <InviteImagePicker
+                    :label="t('invite.guestCard')"
+                    :url="imageUrl(draft.animation.cover_guest_card)"
+                    :busy="uploading === 'guestCard'"
+                    accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg"
+                    contain
+                    @pick="uploadOrnament($event, 'guestCard')"
+                    @clear="draft.animation.cover_guest_card = null"
+                  />
+                  <template v-if="draft.animation.cover_guest_card != null">
+                    <label>{{ t('invite.guestCardTone') }} <AppSelect v-model="draft.animation.cover_guest_card_tone" :options="guestCardToneOptions" /></label>
+                    <label>
+                      {{ t('invite.guestCardSize', { n: draft.animation.cover_guest_card_size }) }}
+                      <input v-model.number="draft.animation.cover_guest_card_size" type="range" min="40" max="100" step="5" class="volume" />
+                    </label>
+                  </template>
+                  <p class="muted small">{{ t('invite.guestCardHint') }}</p>
+                </template>
                 <InviteImagePicker
                   :label="t('invite.coverImage')"
                   :url="imageUrl(draft.animation.cover_image)"
@@ -739,7 +852,7 @@ function replaySide() {
           </div>
           <div class="preview-area">
             <InvitePreviewFrame :device="sideDevice">
-              <InvitationView ref="sideView" :config="draft" :images="images" :event="eventFacts" :language="editLang" start-open />
+              <InvitationView ref="sideView" :config="draft" :images="images" :ornaments="ornaments" :event="eventFacts" :language="editLang" start-open />
             </InvitePreviewFrame>
           </div>
         </div>
@@ -768,7 +881,7 @@ function replaySide() {
         </div>
         <div class="preview-stage">
           <InvitePreviewFrame :device="previewDevice">
-            <InvitationView :key="previewKey" :config="draft" :images="images" :event="eventFacts" />
+            <InvitationView :key="previewKey" :config="draft" :images="images" :ornaments="ornaments" :event="eventFacts" />
           </InvitePreviewFrame>
         </div>
       </div>
@@ -818,6 +931,8 @@ function replaySide() {
 /* A field in a grid of checkboxes that takes a whole row (e.g. the ornate frames' style above its areas). */
 .checks .full-row { grid-column: 1 / -1; margin-bottom: 4px; }
 .checks .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.custom-ornaments { display: flex; flex-direction: column; gap: 10px; }
+.custom-ornaments p { margin: 0; }
 .checks legend { font-weight: 600; font-size: 0.9rem; margin-bottom: 6px; padding: 0; }
 .check { display: flex; flex-direction: row; align-items: center; gap: 8px; font-weight: 400; }
 .check input { width: auto; min-height: 0; }

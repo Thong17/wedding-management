@@ -39,13 +39,18 @@ ORNATE_AREAS = ("hero", "names", "programme", "moments", "maps", "gifts", "galle
 ORNATE_STYLES = ("royal", "khmer", "chinese", "minimal", "modern", "floral", "party", "gala")
 # A design within the frame style (Floral: A rosette, B peony, C blossom, D damask; Party: A balloons,
 # B sparkle, C cake, D cute; Gala: A filigree, B Art Deco, C laurel, D jewel; Khmer traditional: A kbach bloom,
-# B kbach flame, C lotus, D Angkor); styles without designs ignore it.
-ORNATE_VARIANTS = ("a", "b", "c", "d")
+# B kbach flame, C lotus, D Angkor); styles without designs ignore it. "custom": the organizer's own uploaded
+# SVG corner, top ornament and divider (design.custom_*; pieces not uploaded are design A's).
+ORNATE_VARIANTS = ("a", "b", "c", "d", "custom")
 # The frame style's tone. Floral and Party: plain gold, or colorful (Floral: pink petals, green leaves; Party:
 # rainbow pastels). Gala and Khmer traditional: classic (flat gold) or premium (gold foil, a second inner rule
-# and a soft glow).
-ORNATE_TONES = ("plain", "colorful", "classic", "premium")
+# and a soft glow). The Custom SVG design also has "original": its drawings in their own colours, not gold.
+ORNATE_TONES = ("plain", "colorful", "classic", "premium", "original")
 OPENING_STYLES = ("gatefold", "envelope", "fade")
+GUEST_CARD_TONES = ("original", "gold", "foil")
+# Which corner the Custom design's corner drawing is drawn for (top-left, top-right, bottom-left, bottom-right);
+# the other three are mirrored from it.
+CORNERS = ("tl", "tr", "bl", "br")
 EMBLEMS = ("seal", "monogram", "image", "cake")
 LANGUAGES = ("km", "en")
 # Background music: tunes the browser plays itself (no files), the organizer's own song, or none.
@@ -216,6 +221,12 @@ SCHEMA = {
         "ornate_style": ("royal", _choice(ORNATE_STYLES)),
         "ornate_variant": ("a", _choice(ORNATE_VARIANTS)),
         "ornate_tone": ("plain", _choice(ORNATE_TONES)),
+        "custom_corner_from": ("tl", _choice(CORNERS)),
+        # The corner drawing's size, as a percentage of its usual size.
+        "custom_corner_size": (100, _number(40, 200)),
+        # Moves the corner drawings up or down, as a percentage of their size: positive toward the middle (top
+        # corners down, bottom corners up), negative toward the edges.
+        "custom_corner_y": (0, _number(-30, 30)),
         # The couple's names, as a percentage of their usual size (cover and card).
         "names_size": (100, _number(60, 160)),
         # The names on the closed cover, the same way; designs from before it had one setting for both, so a
@@ -257,6 +268,10 @@ SCHEMA = {
         # The "You are cordially invited / Our honoured guest" lines on the cover (the guest's name can come
         # from the link: ?guest_name_en=...&guest_name_kh=...).
         "cover_guest": (True, _bool),
+        # The guest-name card (cover_guest_card): in its own colours, or painted in the invitation's gold (dark
+        # parts gold, white/transparent empty) or gold foil; and its width, in % of the cover's.
+        "cover_guest_card_tone": ("original", _choice(GUEST_CARD_TONES)),
+        "cover_guest_card_size": (80, _number(40, 100)),
     },
     "audio": {
         "music": ("musicbox", _choice(MUSIC)),
@@ -264,12 +279,18 @@ SCHEMA = {
         "open_sound": (True, _bool),
     },
 }
-# File fields: section → key → (many: a list or one, kind of file).
+# File fields: section → key → (many: a list or one, kind of file, or a tuple of the kinds allowed).
 FILE_FIELDS = {
     "content": {"hero_photo": (False, "image"), "gallery": (True, "image")},
-    "animation": {"cover_image": (False, "image"), "emblem_image": (False, "image")},
+    # cover_guest_card: a card picture (PNG, JPEG, WebP) or SVG drawing the guest's name is written on, on the
+    # closed cover, in place of the small ornate frame.
+    "animation": {"cover_image": (False, "image"), "emblem_image": (False, "image"), "cover_guest_card": (False, ("image", "svg"))},
     "audio": {"music_file": (False, "audio")},
+    # The Custom design's own drawings (InviteImage kind "svg"): a top-left corner (mirrored for the others),
+    # the ornament on the frames' top edge, and the divider between sections.
+    "design": {"custom_corner": (False, "svg"), "custom_top": (False, "svg"), "custom_divider": (False, "svg")},
 }
+UNKNOWN_FILE = {"image": "Unknown picture.", "audio": "Unknown song.", "svg": "Unknown SVG."}
 
 
 def template_for(event):
@@ -396,7 +417,7 @@ def upgrade(data):
 
 def clean_config(data, files, event=None):
     """A complete, valid design from submitted `data`. `files`: this invite's uploads, id → kind
-    ("image" or "audio"). Fields left out get their defaults (with `event`, the couple's names
+    ("image", "audio" or "svg"). Fields left out get their defaults (with `event`, the couple's names
     suggested from its name)."""
     if not isinstance(data, dict):
         raise ValidationError({"draft": "Send the design as an object."})
@@ -431,7 +452,8 @@ def clean_config(data, files, event=None):
         given = data.get(section) or {}
         for key, (many, kind) in fields.items():
             field = f"{section}.{key}"
-            unknown = "Unknown picture." if kind == "image" else "Unknown song."
+            kinds = kind if isinstance(kind, tuple) else (kind,)
+            unknown = UNKNOWN_FILE[kinds[0]]
             value = given.get(key)
             if many:
                 value = value or []
@@ -439,11 +461,11 @@ def clean_config(data, files, event=None):
                     raise ValidationError({field: "Must be a list of picture ids."})
                 if len(value) > MAX_GALLERY:
                     raise ValidationError({field: f"At most {MAX_GALLERY} photos."})
-                if any(files.get(v) != kind for v in value):
+                if any(files.get(v) not in kinds for v in value):
                     raise ValidationError({field: unknown})
                 config[section][key] = list(dict.fromkeys(value))  # no duplicates, order kept
             else:
-                if value is not None and (isinstance(value, bool) or not isinstance(value, int) or files.get(value) != kind):
+                if value is not None and (isinstance(value, bool) or not isinstance(value, int) or files.get(value) not in kinds):
                     raise ValidationError({field: unknown})
                 config[section][key] = value
 

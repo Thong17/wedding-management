@@ -33,15 +33,16 @@ export const ORNATE_STYLES = ['royal', 'khmer', 'chinese', 'minimal', 'modern', 
 /**
  * A design within the frame style (Floral: A rosette, B peony, C blossom, D damask; Party: A balloons, B sparkle,
  * C cake, D cute; Gala: A filigree, B Art Deco, C laurel, D jewel; Khmer traditional: A kbach bloom, B kbach flame,
- * C lotus, D Angkor); styles without designs ignore it.
+ * C lotus, D Angkor); styles without designs ignore it. "custom": the organizer's own uploaded SVG corner, top
+ * ornament and divider (design.custom_*, src/invite/customOrnaments.ts); pieces not uploaded are design A's.
  */
-export const ORNATE_VARIANTS = ['a', 'b', 'c', 'd'] as const
+export const ORNATE_VARIANTS = ['a', 'b', 'c', 'd', 'custom'] as const
 /**
  * The frame style's tone. Floral and Party: plain gold, or colorful (Floral: pink petals, green leaves; Party:
  * rainbow pastels). Gala and Khmer traditional: classic (flat gold) or premium (gold foil, a second inner rule
- * and a soft glow).
+ * and a soft glow). The Custom design also has "original": its drawings in their own colours, not gold.
  */
-export const ORNATE_TONES = ['plain', 'colorful', 'classic', 'premium'] as const
+export const ORNATE_TONES = ['plain', 'colorful', 'classic', 'premium', 'original'] as const
 /** The frame styles that come in designs (ORNATE_VARIANTS) and tones; each style's tones, its default first. */
 export const STYLE_TONES: Partial<Record<OrnateStyle, readonly OrnateTone[]>> = {
   floral: ['plain', 'colorful'],
@@ -51,6 +52,10 @@ export const STYLE_TONES: Partial<Record<OrnateStyle, readonly OrnateTone[]>> = 
 }
 export const STYLES_WITH_VARIANTS = Object.keys(STYLE_TONES) as readonly OrnateStyle[]
 export const OPENING_STYLES = ['gatefold', 'envelope', 'fade'] as const
+/** The guest-name card's tone: its own colours, or painted in the invitation's gold or gold foil. */
+export const GUEST_CARD_TONES = ['original', 'gold', 'foil'] as const
+/** Which corner the Custom design's corner drawing is drawn for; the other three are mirrored from it. */
+export const CORNERS = ['tl', 'tr', 'bl', 'br'] as const
 export const EMBLEMS = ['monogram', 'seal', 'image', 'cake'] as const
 export const LANGUAGES = ['km', 'en'] as const
 /** Background music: tunes the browser plays itself (no files), the organizer's own song, or none. */
@@ -71,6 +76,8 @@ export type OrnateVariant = (typeof ORNATE_VARIANTS)[number]
 export type OrnateTone = (typeof ORNATE_TONES)[number]
 export type OpeningStyle = (typeof OPENING_STYLES)[number]
 export type Emblem = (typeof EMBLEMS)[number]
+export type GuestCardTone = (typeof GUEST_CARD_TONES)[number]
+export type Corner = (typeof CORNERS)[number]
 export type InviteLanguage = (typeof LANGUAGES)[number]
 export type Music = (typeof MUSIC)[number]
 
@@ -141,6 +148,19 @@ export interface InviteConfig {
     ornate_style: OrnateStyle
     ornate_variant: OrnateVariant
     ornate_tone: OrnateTone
+    /**
+     * The Custom design's own SVG drawings (upload ids, kind "svg"; their markup is in the invite's
+     * `ornaments`): a corner (drawn for custom_corner_from, mirrored for the others), the top-edge ornament
+     * and the divider.
+     */
+    custom_corner: number | null
+    custom_corner_from: Corner
+    /** The corner drawing's size, as a percentage of its usual size, 40–200. */
+    custom_corner_size: number
+    /** Moves the corners vertically, as a percentage of their size, −30–30: positive toward the middle. */
+    custom_corner_y: number
+    custom_top: number | null
+    custom_divider: number | null
     /** The couple's names, as a percentage of their usual size (cover and card), 60–160. */
     names_size: number
     /** The names on the closed cover, the same way; older designs (one setting for both) take names_size. */
@@ -185,6 +205,11 @@ export interface InviteConfig {
     particles: boolean
     /** The "You are cordially invited / Our honoured guest" lines on the cover (a guest's name can come from the link). */
     cover_guest: boolean
+    /** A card (picture or SVG upload) the guest's name is written on, centred, instead of the small ornate frame. */
+    cover_guest_card: number | null
+    cover_guest_card_tone: GuestCardTone
+    /** The card's width, in % of the cover's (40–100). */
+    cover_guest_card_size: number
     cover_image: number | null
     emblem_image: number | null
   }
@@ -219,6 +244,8 @@ export type PreviewDevice = 'phone' | 'tablet' | 'desktop'
 
 /** Upload id (as a string key) → URL: pictures and the song. */
 export type InviteImages = Record<string, string>
+/** The invite's SVG drawings for the Custom frame design: upload id → SVG markup (cleaned by the server). */
+export type InviteOrnaments = Record<string, string>
 
 export const emptyText = (): InviteText => ({ greeting: '', title: '', partner1: '', partner2: '', message: '', thanks: '', apology: '', cover_title: '' })
 
@@ -237,6 +264,12 @@ export function defaultConfig(): InviteConfig {
       ornate_style: 'royal',
       ornate_variant: 'a',
       ornate_tone: 'plain',
+      custom_corner: null,
+      custom_corner_from: 'tl',
+      custom_corner_size: 100,
+      custom_corner_y: 0,
+      custom_top: null,
+      custom_divider: null,
       names_size: 100,
       cover_names_size: 100,
       cover_title_size_km: 100,
@@ -269,6 +302,9 @@ export function defaultConfig(): InviteConfig {
       emblem: 'monogram',
       particles: true,
       cover_guest: true,
+      cover_guest_card: null,
+      cover_guest_card_tone: 'original',
+      cover_guest_card_size: 80,
       cover_image: null,
       emblem_image: null,
     },

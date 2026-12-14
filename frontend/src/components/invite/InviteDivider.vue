@@ -1,15 +1,20 @@
 <!--
   A gold flourish between sections of the invitation, in the invitation's frame style (design.ornate_style,
-  as for the ornate frames in src/invite/ornate.css). Takes its colour from --gold.
+  as for the ornate frames in src/invite/ornate.css). Takes its colour from --gold. With the Custom design's
+  own divider (src/invite/customOrnaments.ts), that drawing instead, as a gold mask.
 -->
 <script setup lang="ts">
+import { computed, inject } from 'vue'
 import type { OrnateStyle } from '@/invite/config'
+import { CUSTOM_DIVIDER } from '@/invite/customOrnaments'
 
 withDefaults(defineProps<{ variant?: OrnateStyle }>(), { variant: 'royal' })
+const custom = inject(CUSTOM_DIVIDER, computed(() => false))
 </script>
 
 <template>
-  <svg class="divider" :class="`divider-${variant}`" viewBox="0 0 240 24" aria-hidden="true">
+  <span v-if="custom" class="divider divider-custom" aria-hidden="true" />
+  <svg v-else class="divider" :class="`divider-${variant}`" viewBox="0 0 240 24" aria-hidden="true">
     <!-- Royal: lines to a diamond, with a wave through it and a bead at each side. -->
     <g v-if="variant === 'royal'">
       <path d="M8 12h86M146 12h86" stroke="currentColor" stroke-width="0.9" fill="none" />
@@ -87,6 +92,22 @@ withDefaults(defineProps<{ variant?: OrnateStyle }>(), { variant: 'royal' })
 
 <style scoped>
 .divider { width: min(240px, 70%); height: 24px; color: var(--gold); flex-shrink: 0; overflow: visible; }
+/* The organizer's own drawing (--custom-divider and its width ÷ height, set on the invitation): 26px high,
+   as wide as its proportions make it, up to 80% of the row. */
+.divider-custom {
+  display: block;
+  height: 26px;
+  width: min(calc(26px * var(--custom-divider-ratio, 10)), 80%);
+  background: var(--gold);
+  -webkit-mask: var(--custom-divider) center / contain no-repeat;
+  mask: var(--custom-divider) center / contain no-repeat;
+}
+/* In the Original colors tone: the drawing as it is, in its own colours. */
+.frames-custom-original .divider-custom {
+  -webkit-mask: none;
+  mask: none;
+  background: var(--custom-divider) center / contain no-repeat;
+}
 /* Floral in the Colorful tone (a class on the invitation): the flower and leaves in their own colours,
    as on the frames (ornate.css); the lines stay gold. */
 .frames-floral.frames-tone-colorful .floral .petals { fill: #eaa1b7; opacity: 0.85; }

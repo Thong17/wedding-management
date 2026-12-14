@@ -46,8 +46,8 @@ def invite_image_path(instance, filename):
 
 
 class InviteImage(models.Model):
-    """A file for an invite on the public upload storage: a picture (photo, cover, emblem) or a song
-    (background music).
+    """A file for an invite on the public upload storage: a picture (photo, cover, emblem), a song
+    (background music) or an SVG drawing for the frames' own ornaments (kept as rebuilt by invites.svg).
 
     The design refers to files by id. Files are never kept in the database.
     """
@@ -55,6 +55,7 @@ class InviteImage(models.Model):
     class Kind(models.TextChoices):
         IMAGE = "image", "Picture"
         AUDIO = "audio", "Song"
+        SVG = "svg", "SVG ornament"
 
     invite = models.ForeignKey(EInvite, on_delete=models.CASCADE, related_name="images")
     kind = models.CharField(max_length=8, choices=Kind.choices, default=Kind.IMAGE)

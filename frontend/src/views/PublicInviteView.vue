@@ -117,7 +117,7 @@ onMounted(() => {
 <template>
   <div class="public-invite">
     <Transition name="reveal">
-      <InvitationView v-if="state === 'ready' && config" :config="config" :images="invite!.images" :event="invite!.event" :guest-name="guestName" />
+      <InvitationView v-if="state === 'ready' && config" :config="config" :images="invite!.images" :ornaments="invite!.ornaments" :event="invite!.event" :guest-name="guestName" />
     </Transition>
     <!-- While loading: a gold ring filling as the invitation, its fonts and first pictures arrive. -->
     <Transition name="loader">

@@ -1,7 +1,9 @@
+import logging
 import re
 import secrets
 from datetime import timedelta
 
+from django.core.files.base import ContentFile
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -20,6 +22,9 @@ from events.models import Event, Permission
 
 from .config import LANGUAGES, clean_config, default_config, file_ids_in, upgrade
 from .models import EInvite, InviteImage
+from .svg import MAX_BYTES_WITH_PICTURE as MAX_SVG_UPLOAD_BYTES, SvgError, sanitize_svg
+
+logger = logging.getLogger(__name__)
 
 IMAGE_MAX_BYTES = 5 * 1024 * 1024
 AUDIO_MAX_BYTES = 12 * 1024 * 1024
@@ -42,12 +47,30 @@ def _image_urls(request, invite, ids=None):
     return {str(img.id): request.build_absolute_uri(img.file.url) for img in images}
 
 
+def _ornaments(invite, ids=None):
+    """The invite's SVG drawings as markup, id → SVG text: the page builds the mirrored corners from it
+    and keeps it with the offline copy of the invitation (no second download, no cross-origin request)."""
+    files = invite.images.filter(kind=InviteImage.Kind.SVG)
+    if ids is not None:
+        files = files.filter(id__in=ids)
+    markup = {}
+    for svg in files:
+        # A file missing from storage (or unreadable) is left out: the page then draws that piece as design A,
+        # rather than the whole invitation failing.
+        try:
+            with svg.file.open("rb") as f:
+                markup[str(svg.id)] = f.read().decode("utf-8")
+        except (OSError, UnicodeDecodeError):
+            logger.warning("Invite %s: SVG drawing %s could not be read", invite.id, svg.id)
+    return markup
+
+
 def _editor_payload(request, event, invite):
     """What the editor needs: the draft, its status and the invite's pictures."""
     if invite is None:
         return {
             "slug": None, "status": "draft", "has_changes": False, "published_at": None, "revision": 0,
-            "draft": default_config(event), "images": {},
+            "draft": default_config(event), "images": {}, "ornaments": {},
         }
     return {
         "slug": invite.slug,
@@ -57,6 +80,8 @@ def _editor_payload(request, event, invite):
         "revision": invite.revision,
         "draft": upgrade(invite.draft),
         "images": _image_urls(request, invite),
+        # Only the drawings the draft or the published design use (each can carry a picture of up to 1 MB).
+        "ornaments": _ornaments(invite, file_ids_in(invite.draft) | file_ids_in(invite.published)),
     }
 
 
@@ -208,6 +233,29 @@ class InviteImageView(APIView):
         return _store_upload(request, event, upload, ext, InviteImage.Kind.IMAGE, "image")
 
 
+class InviteOrnamentView(APIView):
+    """POST multipart {"svg"} → {"id", "url", "markup"}: an SVG drawing for the Custom frame design (a corner,
+    the top ornament or a divider). Kept as rebuilt by invites.svg (drawing elements only, up to 100 KB)."""
+
+    parser_classes = [MultiPartParser]
+
+    @transaction.atomic
+    def post(self, request, event_pk):
+        event = _event_for_editing(request, event_pk)
+        upload = request.FILES.get("svg")
+        if upload is None:
+            raise ValidationError({"svg": "Choose an SVG file."})
+        if upload.size > MAX_SVG_UPLOAD_BYTES:  # before reading it into memory
+            raise ValidationError({"svg": "The file is too large. Use an SVG up to 100 KB, or a smaller picture."})
+        try:
+            markup = sanitize_svg(upload.read())
+        except SvgError as e:
+            raise ValidationError({"svg": str(e)}) from None
+        response = _store_upload(request, event, ContentFile(markup.encode("utf-8")), "svg", InviteImage.Kind.SVG, "svg")
+        response.data["markup"] = markup
+        return response
+
+
 class InviteAudioView(APIView):
     """POST multipart {"audio"} → {"id", "url"}: background music. MP3, M4A/AAC, OGG or WAV up to 12 MB,
     judged by content."""
@@ -259,6 +307,7 @@ class PublicInviteView(APIView):
             **config,
             "event": {"date": invite.event.date.isoformat(), "venue": invite.event.venue},
             "images": _image_urls(request, invite, file_ids_in(config)),
+            "ornaments": _ornaments(invite, file_ids_in(config)),
         })
         # Browsers may reuse it briefly (the page's early request and the app's share one download) and
         # show a stale copy while fetching a fresh one; a republish reaches guests within a minute.

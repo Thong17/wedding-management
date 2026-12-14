@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { contrastOn, initials, type InviteConfig, type InviteImages, type InviteLanguage, type InviteText } from '@/invite/config'
+import { contrastOn, initials, type InviteConfig, type InviteImages, type InviteLanguage, type InviteOrnaments, type InviteText } from '@/invite/config'
+import { maskUrl, readDrawing } from '@/invite/customOrnaments'
 import { FONT_PAIRINGS, loadFonts } from '@/invite/fonts'
 import type { InviteLabels } from '@/invite/labels'
 import InviteBackdropNumber from './InviteBackdropNumber.vue'
@@ -24,6 +25,8 @@ const props = defineProps<{
   /** The guest's name from the link, per language; shown in place of "Our honoured guest". */
   guestName?: { en?: string; km?: string } | null
   images: InviteImages
+  /** The invite's SVG drawings, id → markup (the guest-name card is one). */
+  ornaments?: InviteOrnaments | null
   labels: InviteLabels
   namesFont: string
   fontsReady: boolean
@@ -71,6 +74,25 @@ watch(
 )
 const style = computed(() => (reduced ? 'reduced' : anim.value.style))
 const coverImage = computed(() => (anim.value.cover_image != null ? props.images[String(anim.value.cover_image)] : null))
+// The organizer's own card for the guest's name (a picture or SVG), and how much a long name shrinks to fit it.
+const guestCard = computed(() => (anim.value.cover_guest_card != null ? props.images[String(anim.value.cover_guest_card)] ?? null : null))
+// The card as a drawing (an SVG, or a picture wrapped in one): shown in its own colours or as a gold mask.
+const cardDrawing = computed(() => {
+  const id = anim.value.cover_guest_card
+  const markup = id != null ? props.ornaments?.[String(id)] : undefined
+  return markup ? readDrawing(markup) : null
+})
+const cardStyle = computed(() => {
+  const drawing = cardDrawing.value
+  return {
+    '--card-size': anim.value.cover_guest_card_size,
+    ...(drawing && {
+      '--card': maskUrl(drawing, false, false, anim.value.cover_guest_card_tone === 'original'),
+      '--card-ratio': String(drawing.ratio),
+    }),
+  }
+})
+const guestFit = computed(() => Math.max(0.55, Math.min(1, 16 / guestLine.value.length)))
 const emblemImage = computed(() => (anim.value.emblem_image != null ? props.images[String(anim.value.emblem_image)] : null))
 const ink = computed(() => contrastOn(anim.value.cover_color))
 const pair = computed(() => initials(props.names, props.config.template))
@@ -184,7 +206,13 @@ function onKey(e: KeyboardEvent) {
           <!-- Turned off: hidden but still taking its room, so the seal and names stay where they were. -->
           <div class="guest" :class="{ ready: fontsReady, off: !config.animation.cover_guest }" :aria-hidden="!config.animation.cover_guest || undefined">
             <p class="guest-invite">{{ labels.greetingTitle }}</p>
-            <p class="guest-title invite-frame invite-ornate">{{ guestLine }}</p>
+            <!-- The organizer's own card with the name in its middle, or the name in an ornate frame. -->
+            <div v-if="guestCard || cardDrawing" class="guest-card" :class="`tone-${anim.cover_guest_card_tone}`" :style="cardStyle">
+              <span v-if="cardDrawing" class="card-art" />
+              <img v-else :src="guestCard!" alt="" />
+              <p class="guest-title" :style="{ '--fit': guestFit }">{{ guestLine }}</p>
+            </div>
+            <p v-else class="guest-title invite-frame invite-ornate">{{ guestLine }}</p>
           </div>
         </div>
       </div>
@@ -220,7 +248,12 @@ function onKey(e: KeyboardEvent) {
       </p>
       <div class="guest">
         <p class="guest-invite">{{ labels.greetingTitle }}</p>
-        <p class="guest-title invite-frame invite-ornate">{{ guestLine }}</p>
+        <div v-if="guestCard || cardDrawing" class="guest-card" :class="`tone-${anim.cover_guest_card_tone}`" :style="cardStyle">
+          <span v-if="cardDrawing" class="card-art" />
+          <img v-else :src="guestCard!" alt="" />
+          <p class="guest-title" :style="{ '--fit': guestFit }">{{ guestLine }}</p>
+        </div>
+        <p v-else class="guest-title invite-frame invite-ornate">{{ guestLine }}</p>
       </div>
     </div>
     <InviteParticles v-if="anim.particles" :color="'#f0d488'" :burst="moving" :kind="config.design.ornate_style === 'gala' ? 'confetti' : 'glow'" />
@@ -442,6 +475,49 @@ function onKey(e: KeyboardEvent) {
   text-align: center;
 }
 .guest:lang(km) p { letter-spacing: 0; line-height: 1.8; }
+/* The organizer's own card (animation.cover_guest_card), with the guest's name centred on it in gold; a long
+   name wraps and shrinks (--fit) to stay inside the card's middle. Its width is --card-size % of the cover's
+   (up to 5.75px per %, 460px at the default 80). Its tone: its own colours, or a mask painted in gold or foil
+   (dark parts gold, white and transparent empty), as the Custom frame pieces. */
+.guest-card {
+  position: relative;
+  width: min(calc(var(--card-size, 80) * 1cqi), calc(var(--card-size, 80) * 5.75px));
+  container-type: inline-size;
+}
+.guest-card img { display: block; width: 100%; height: auto; pointer-events: none; user-select: none; }
+.card-art { display: block; width: 100%; aspect-ratio: var(--card-ratio, 3); }
+.tone-original .card-art { background: var(--card) center / contain no-repeat; }
+.tone-gold .card-art,
+.tone-foil .card-art {
+  background: var(--gold);
+  -webkit-mask: var(--card) center / contain no-repeat;
+  mask: var(--card) center / contain no-repeat;
+}
+/* Gold foil: a metallic sweep made from the invitation's gold, as the frames' Premium tone. */
+.tone-foil .card-art {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--gold) 62%, #3a2a08) 0%,
+    color-mix(in srgb, var(--gold) 50%, #fff6d8) 26%,
+    var(--gold) 44%,
+    color-mix(in srgb, var(--gold) 66%, #4a3509) 62%,
+    color-mix(in srgb, var(--gold) 45%, #fffbe8) 82%,
+    color-mix(in srgb, var(--gold) 78%, #5a420c) 100%
+  );
+}
+.tone-foil { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--gold) 30%, transparent)); }
+.guest-card .guest-title {
+  position: absolute;
+  inset: 12% 14%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: none;
+  font-size: calc(clamp(1rem, 9cqi, 2.2rem) * var(--fit, 1));
+  line-height: 1.3;
+  /* The cover's deep shadow is for words on the cover colour; on a card only a light one. */
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.18);
+}
 /* Floral: the gold words (heading, "&", "honoured guest") mixed toward the cover's contrast colour, so
    they read on a light cover (a deeper gold) as well as a dark one (a brighter gold); their glow from
    the cover colour, so it stays soft on a light cover. */

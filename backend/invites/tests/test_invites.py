@@ -426,3 +426,94 @@ class InviteTests(APITestCase):
                 res = self.save({"content": {"bank_qrs": [{"image": image}]}}, revision=0)
                 self.assertEqual(res.status_code, 400)
                 self.assertIn("content.bank_qrs.0.image", res.data)
+
+    # The Custom frame design: the organizer's own SVG corner, top ornament and divider
+
+    def upload_svg(self, content, name="kbach.svg"):
+        return self.client.post(
+            reverse("invite-ornaments", args=[self.event.pk]), {"svg": SimpleUploadedFile(name, content)}, format="multipart",
+        )
+
+    def test_an_svg_ornament_uploads_cleaned_and_reaches_the_public_page_once_used(self):
+        res = self.upload_svg(b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><script>alert(1)</script><path d="M2 14h7"/></svg>')
+        self.assertEqual(res.status_code, 201)
+        svg_id, markup = res.data["id"], res.data["markup"]
+        self.assertTrue(res.data["url"].endswith(".svg"))
+        self.assertNotIn("script", markup)
+        stored = InviteImage.objects.get(pk=svg_id)
+        self.assertEqual(stored.kind, InviteImage.Kind.SVG)
+        with stored.file.open("rb") as f:
+            self.assertEqual(f.read().decode(), markup)  # what is served is the cleaned drawing
+        self.assertEqual(self.client.get(self.url).data["ornaments"], {})  # the editor gets only those in use
+        unused = self.upload_svg(b'<svg viewBox="0 0 1 1"><path d="M0 0h1"/></svg>').data["id"]
+        design = {"ornate_style": "khmer", "ornate_variant": "custom", "custom_corner": svg_id, "custom_divider": svg_id}
+        self.assertEqual(self.save({"design": design}, revision=0).status_code, 200)
+        self.assertEqual(self.client.get(self.url).data["ornaments"], {str(svg_id): markup})
+        data = self.public(self.publish().data["slug"]).data
+        self.assertEqual((data["design"]["ornate_variant"], data["design"]["custom_corner"], data["design"]["custom_top"]), ("custom", svg_id, None))
+        self.assertEqual(data["ornaments"], {str(svg_id): markup})
+        self.assertNotIn(str(unused), data["images"])
+
+    def test_a_drawing_missing_from_storage_leaves_out_that_piece_not_the_invitation(self):
+        svg_id = self.upload_svg(b'<svg viewBox="0 0 1 1"><path d="M0 0h1"/></svg>').data["id"]
+        self.save({"design": {"ornate_style": "khmer", "ornate_variant": "custom", "custom_corner": svg_id}}, revision=0)
+        slug = self.publish().data["slug"]
+        stored = InviteImage.objects.get(pk=svg_id)
+        stored.file.storage.delete(stored.file.name)
+        with self.assertLogs("invites.views", "WARNING"):
+            res = self.public(slug)
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["ornaments"], {})
+
+    def test_svg_ornament_fields_take_only_svg_uploads_and_pictures_take_no_svg(self):
+        svg_id = self.upload_svg(b'<svg viewBox="0 0 1 1"><path d="M0 0h1"/></svg>').data["id"]
+        picture = self.upload().data["id"]
+        for field in ("custom_corner", "custom_top", "custom_divider"):
+            with self.subTest(field=field):
+                res = self.save({"design": {field: picture}}, revision=0)
+                self.assertEqual(res.status_code, 400)
+                self.assertEqual(str(res.data[f"design.{field}"]), "Unknown SVG.")
+        self.assertEqual(self.save({"content": {"hero_photo": svg_id}}, revision=0).status_code, 400)
+
+    def test_svg_ornaments_need_the_design_permission_and_a_usable_drawing(self):
+        self.assertEqual(self.upload_svg(PNG, "fake.svg").status_code, 400)
+        self.assertEqual(self.upload_svg(b"<html/>").status_code, 400)
+        self.assertEqual(self.upload_svg(b" " * (1024 * 1024 + 1)).status_code, 400)  # refused before reading
+        self.client.force_authenticate(make_user("desk2", client=self.org))
+        self.assertIn(self.upload_svg(b'<svg viewBox="0 0 1 1"><path d="M0 0h1"/></svg>').status_code, (403, 404))
+
+    def test_the_cover_s_guest_name_card_is_a_picture_or_an_svg(self):
+        picture = self.upload().data["id"]
+        svg_id = self.upload_svg(b'<svg viewBox="0 0 4 1"><path d="M0 0h4"/></svg>').data["id"]
+        song = self.upload_song(b"ID3" + b"\x00" * 64).data["id"]
+        self.assertIsNone(self.client.get(self.url).data["draft"]["animation"]["cover_guest_card"])
+        for card in (picture, svg_id):
+            with self.subTest(card=card):
+                res = self.save({"animation": {"cover_guest_card": card}})
+                self.assertEqual(res.status_code, 200)
+                self.assertEqual(res.data["draft"]["animation"]["cover_guest_card"], card)
+        self.assertEqual(self.save({"animation": {"cover_guest_card": song}}).status_code, 400)
+        data = self.public(self.publish().data["slug"]).data
+        self.assertTrue(data["images"][str(svg_id)].endswith(".svg"))
+        self.assertIn(str(svg_id), data["ornaments"])  # the page draws it (and can paint it gold)
+        self.assertEqual((data["animation"]["cover_guest_card_tone"], data["animation"]["cover_guest_card_size"]), ("original", 80))
+
+    def test_the_custom_corner_s_own_corner_is_kept_and_checked(self):
+        res = self.save({"design": {"custom_corner_from": "br"}}, revision=0)
+        self.assertEqual(res.data["draft"]["design"]["custom_corner_from"], "br")
+        for field, value in (("custom_corner_from", "middle"), ("custom_corner_size", 30), ("custom_corner_size", 250), ("custom_corner_y", -40), ("custom_corner_y", 31)):
+            with self.subTest(field=field, value=value):
+                res = self.save({"design": {field: value}})
+                self.assertEqual(res.status_code, 400)
+                self.assertIn(f"design.{field}", res.data)
+        res = self.save({"design": {"custom_corner_size": 150, "custom_corner_y": -12}})
+        self.assertEqual((res.data["draft"]["design"]["custom_corner_size"], res.data["draft"]["design"]["custom_corner_y"]), (150, -12))
+
+    def test_the_guest_name_card_s_tone_and_size_are_checked(self):
+        res = self.save({"animation": {"cover_guest_card_tone": "foil", "cover_guest_card_size": 55}}, revision=0)
+        self.assertEqual((res.data["draft"]["animation"]["cover_guest_card_tone"], res.data["draft"]["animation"]["cover_guest_card_size"]), ("foil", 55))
+        for field, value in (("cover_guest_card_tone", "neon"), ("cover_guest_card_size", 30), ("cover_guest_card_size", 120)):
+            with self.subTest(field=field, value=value):
+                res = self.save({"animation": {field: value}})
+                self.assertEqual(res.status_code, 400)
+                self.assertIn(f"animation.{field}", res.data)

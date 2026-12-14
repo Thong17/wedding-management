@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, provide, ref, watch } from 'vue'
 import { InviteAudio, saveSoundPreference, soundPreference, type SoundSettings } from '@/invite/audio'
-import { viewIn, type InviteConfig, type InviteImages, type InviteLanguage } from '@/invite/config'
+import { viewIn, type InviteConfig, type InviteImages, type InviteLanguage, type InviteOrnaments } from '@/invite/config'
+import { CUSTOM_DIVIDER, customOrnamentLook } from '@/invite/customOrnaments'
 import { FONT_PAIRINGS, loadFonts } from '@/invite/fonts'
 import { inviteLabels } from '@/invite/labels'
 import { INVITE_SCROLLER } from '@/invite/road'
@@ -24,6 +25,8 @@ const props = withDefaults(
   defineProps<{
     config: InviteConfig
     images: InviteImages
+    /** The Custom frame design's SVG drawings, id → markup. */
+    ornaments?: InviteOrnaments | null
     /** The event, for its date and venue where the design leaves them blank (public data has them). */
     event?: { date: string; venue: string } | null
     /** Start with the invitation open (the editor's side preview). */
@@ -33,8 +36,15 @@ const props = withDefaults(
     /** The guest's name for the cover, from the link (?guest_name_en=...&guest_name_kh=...). */
     guestName?: { en?: string; km?: string } | null
   }>(),
-  { event: null, startOpen: false, language: null, guestName: null },
+  { ornaments: null, event: null, startOpen: false, language: null, guestName: null },
 )
+// The Custom frame design: the organizer's own corner, top ornament and divider (classes and CSS variables).
+const customLook = computed(() => customOrnamentLook(props.config.design, props.ornaments ?? undefined))
+// The Custom design is drawn in gold (Colorful tones have their own coloured pictures): it shows as Plain.
+const tone = computed(() =>
+  props.config.design.ornate_variant === 'custom' && props.config.design.ornate_tone === 'colorful' ? 'plain' : props.config.design.ornate_tone,
+)
+provide(CUSTOM_DIVIDER, computed(() => customLook.value.classes.includes('frames-custom-divider')))
 const emit = defineEmits<{ opened: []; closed: [] }>()
 
 type Phase = 'cover' | 'opening' | 'open' | 'closing'
@@ -173,7 +183,8 @@ defineExpose({ replay, close, phase, language })
       `card-${config.design.card_style}`,
       `frames-${config.design.ornate_style}`,
       `frames-${config.design.ornate_style}-${config.design.ornate_variant}`,
-      `frames-tone-${config.design.ornate_tone}`,
+      `frames-tone-${tone}`,
+      ...customLook.classes,
       { 'fonts-ready': fontsReady },
     ]"
     :style="{
@@ -182,6 +193,7 @@ defineExpose({ replay, close, phase, language })
       '--gold': config.design.accent,
       '--names-scale': config.design.names_size / 100,
       '--cover-names-scale': config.design.cover_names_size / 100,
+      ...customLook.style,
     }"
     :lang="language"
   >
@@ -216,6 +228,7 @@ defineExpose({ replay, close, phase, language })
       :names="content"
       :guest-name="guestName"
       :images="images"
+      :ornaments="ornaments"
       :labels="labels"
       :names-font="pairing.names"
       :fonts-ready="fontsReady"
