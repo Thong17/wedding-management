@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, watch, type Directive } from 'vue'
 import type { InviteConfig, InviteImages, InviteView, OrnateArea } from '@/invite/config'
 import { formatInviteDate, formatInviteTime, type InviteLabels } from '@/invite/labels'
+import { isCustomDesign } from '@/invite/customOrnaments'
 import InviteBackdropNumber from './InviteBackdropNumber.vue'
 import InviteCountdown from './InviteCountdown.vue'
 import InviteDivider from './InviteDivider.vue'
@@ -34,6 +35,11 @@ const props = withDefaults(
 const design = computed(() => props.config.design)
 /** Whether an area uses the ornate gold frame (design.ornate_frames). */
 const ornate = (area: OrnateArea) => design.value.ornate_frames.includes(area)
+/**
+ * The Custom design (the organizer's own corners): with the countdown's ornate area off, its boxes keep the
+ * frame style's own ornaments rather than a plain frame (the uploaded corners are often too big for them).
+ */
+const customDesign = computed(() => isCustomDesign(design.value))
 const lang = computed(() => props.content.language)
 // With a backdrop number, names written in Latin letters keep the English line spacing in Khmer too, so the
 // number sits the same in both languages (the taller Khmer spacing is for Khmer script, whose vowels and
@@ -205,7 +211,8 @@ onBeforeUnmount(() => observer?.disconnect())
       :target="countdownAt"
       :labels="labels"
       :language="lang"
-      :ornate="ornate('names')"
+      :ornate="ornate('countdown') || customDesign"
+      :builtin="!ornate('countdown') && customDesign"
       :numbers-font="namesFont"
     />
 

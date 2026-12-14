@@ -25,9 +25,10 @@ export const ROUTE_STYLES = ['road', 'line'] as const
  * Where the ornate gold frame (corner flourishes, a diamond on top) is used. Areas left out get a plain
  * frame (programme, maps, gifts), a plain double line (moments) or none (hero photo, names, gallery).
  * "programme" is each programme part's panel, "moments" the boxes of its moments; before version 3 the
- * one "programme" area covered both (see withDefaults).
+ * one "programme" area covered both (see withDefaults). "countdown" is the countdown's boxes; before
+ * version 4 they followed "names".
  */
-export const ORNATE_AREAS = ['hero', 'names', 'programme', 'moments', 'maps', 'gifts', 'gallery'] as const
+export const ORNATE_AREAS = ['hero', 'names', 'countdown', 'programme', 'moments', 'maps', 'gifts', 'gallery'] as const
 /** The ornate frame's look (src/invite/ornate.css). */
 export const ORNATE_STYLES = ['royal', 'khmer', 'chinese', 'minimal', 'modern', 'floral', 'party', 'gala'] as const
 /**
@@ -251,7 +252,7 @@ export const emptyText = (): InviteText => ({ greeting: '', title: '', partner1:
 
 export function defaultConfig(): InviteConfig {
   return {
-    version: 3,
+    version: 4,
     template: 'classic',
     design: {
       background: '#fbf6ee',
@@ -331,7 +332,7 @@ export function withDefaults(config: (Partial<Omit<InviteConfig, 'content'>> & {
   return {
     ...base,
     ...config,
-    version: 3,
+    version: 4,
     design: {
       ...base.design,
       ...config.design,
@@ -354,13 +355,21 @@ export function withDefaults(config: (Partial<Omit<InviteConfig, 'content'>> & {
   }
 }
 
-/** The ornate areas; before version 3, "programme" also meant its moments, now an area of their own. */
+/**
+ * The ornate areas; before version 3, "programme" also meant its moments, and before version 4 "names" also
+ * meant the countdown's boxes: now areas of their own (as the server's upgrade does).
+ */
 function ornateFrames(config: { version?: number; design?: Partial<InviteConfig['design']> }): OrnateArea[] {
   const areas = config.design?.ornate_frames ?? defaultConfig().design.ornate_frames
-  if ((config.version ?? 1) >= 3 || !areas.includes('programme') || areas.includes('moments')) return areas
+  const version = config.version ?? 1
   const upgraded = [...areas]
-  upgraded.splice(upgraded.indexOf('programme') + 1, 0, 'moments')
-  return upgraded
+  if (version < 3 && upgraded.includes('programme') && !upgraded.includes('moments')) {
+    upgraded.splice(upgraded.indexOf('programme') + 1, 0, 'moments')
+  }
+  if (version < 4 && upgraded.includes('names') && !upgraded.includes('countdown')) {
+    upgraded.splice(upgraded.indexOf('names') + 1, 0, 'countdown')
+  }
+  return version >= 4 ? areas : upgraded
 }
 
 const other = (language: InviteLanguage): InviteLanguage => (language === 'km' ? 'en' : 'km')

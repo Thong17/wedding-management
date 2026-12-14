@@ -79,6 +79,8 @@ describe('custom ornaments', () => {
     expect(look.style['--custom-divider-ratio']).toBe('2')
 
     expect(customOrnamentLook(design({ ornate_variant: 'a', custom_corner: 5 }), ornaments)).toEqual({ classes: [], style: {} })
+    // Custom picked under Khmer, then a style without designs: that style's own look.
+    expect(customOrnamentLook(design({ ornate_style: 'royal', ornate_variant: 'custom', custom_corner: 5 }), ornaments)).toEqual({ classes: [], style: {} })
     // A drawing the invite doesn't have (or none at all) is skipped.
     expect(customOrnamentLook(design({ ornate_variant: 'custom', custom_top: 9 }), ornaments).classes).toEqual([])
     expect(customOrnamentLook(design({ ornate_variant: 'custom', custom_top: 5 }), undefined).classes).toEqual([])

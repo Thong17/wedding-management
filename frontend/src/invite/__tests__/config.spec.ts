@@ -41,11 +41,20 @@ describe('invite config', () => {
   it('keeps the moments ornate in designs from before they had their own area', () => {
     // Before version 3, "programme" covered the programme's frame and its moments.
     const old = (version: number | undefined, areas: string[]) => withDefaults({ version, design: { ornate_frames: areas } } as never).design.ornate_frames
-    expect(old(2, ['names', 'programme', 'gifts'])).toEqual(['names', 'programme', 'moments', 'gifts'])
+    expect(old(2, ['names', 'programme', 'gifts'])).toEqual(['names', 'countdown', 'programme', 'moments', 'gifts'])
     expect(old(undefined, ['programme'])).toEqual(['programme', 'moments'])
-    expect(old(2, ['names'])).toEqual(['names'])
+    expect(old(2, ['gifts'])).toEqual(['gifts'])
     expect(old(3, ['programme'])).toEqual(['programme'])
     expect(withDefaults({ version: 2 } as never).design.ornate_frames).toContain('moments')
+  })
+
+  it('keeps the countdown ornate with the names in designs from before it had its own area', () => {
+    // Before version 4, the countdown's boxes were ornate with the names.
+    const old = (version: number | undefined, areas: string[]) => withDefaults({ version, design: { ornate_frames: areas } } as never).design.ornate_frames
+    expect(old(3, ['names', 'gifts'])).toEqual(['names', 'countdown', 'gifts'])
+    expect(old(3, ['gifts'])).toEqual(['gifts'])
+    expect(old(4, ['names'])).toEqual(['names']) // today's designs keep what they chose
+    expect(defaultConfig().design.ornate_frames).toContain('countdown')
   })
 
   it("shows the event's own date and venue", () => {

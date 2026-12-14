@@ -148,11 +148,11 @@ class InviteTests(APITestCase):
         self.assertEqual(again.status_code, 200, again.data)
         self.assertEqual((again.data["draft"]["content"]["backdrop_number"], again.data["draft"]["content"]["backdrop_suffix"]), ("10", "th"))
         self.assertEqual(draft["design"]["ornate_tone"], "plain")
-        self.assertEqual(draft["design"]["ornate_frames"], ["hero", "names", "programme", "moments", "maps", "gifts", "gallery"])
+        self.assertEqual(draft["design"]["ornate_frames"], ["hero", "names", "countdown", "programme", "moments", "maps", "gifts", "gallery"])
         self.assertEqual(res.data["revision"], 1)
 
     def test_ornate_frames_keep_the_chosen_areas_once_in_order(self):
-        res = self.save({"design": {"ornate_frames": ["gallery", "names", "gallery"]}})
+        res = self.save({"version": 4, "design": {"ornate_frames": ["gallery", "names", "gallery"]}})
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.data["draft"]["design"]["ornate_frames"], ["names", "gallery"])
         res = self.save({"design": {"ornate_frames": []}}, revision=1)
@@ -162,13 +162,23 @@ class InviteTests(APITestCase):
         # Before version 3, "programme" covered the programme's frame and its moments.
         old = {"version": 2, "design": {"ornate_frames": ["names", "programme", "gifts"]}}
         EInvite.objects.create(event=self.event, slug="old-frames", draft=old, published=old, revision=1)
-        self.assertEqual(self.client.get(self.url).data["draft"]["design"]["ornate_frames"], ["names", "programme", "moments", "gifts"])
-        self.assertEqual(self.public("old-frames").data["design"]["ornate_frames"], ["names", "programme", "moments", "gifts"])
+        upgraded = ["names", "countdown", "programme", "moments", "gifts"]  # and the countdown follows the names (version 4)
+        self.assertEqual(self.client.get(self.url).data["draft"]["design"]["ornate_frames"], upgraded)
+        self.assertEqual(self.public("old-frames").data["design"]["ornate_frames"], upgraded)
         # Without "programme" there were no ornate moments, and today's designs keep what they chose.
-        res = self.save({"version": 2, "design": {"ornate_frames": ["names"]}}, revision=1)
-        self.assertEqual(res.data["draft"]["design"]["ornate_frames"], ["names"])
-        res = self.save({"version": 3, "design": {"ornate_frames": ["programme"]}}, revision=2)
+        res = self.save({"version": 2, "design": {"ornate_frames": ["gifts"]}}, revision=1)
+        self.assertEqual(res.data["draft"]["design"]["ornate_frames"], ["gifts"])
+        res = self.save({"version": 4, "design": {"ornate_frames": ["programme"]}}, revision=2)
         self.assertEqual(res.data["draft"]["design"]["ornate_frames"], ["programme"])
+
+    def test_a_design_from_before_the_countdown_had_its_own_area_keeps_it_as_the_names(self):
+        # Before version 4, the countdown's boxes were ornate with the names.
+        res = self.save({"version": 3, "design": {"ornate_frames": ["names", "gifts"]}}, revision=0)
+        self.assertEqual(res.data["draft"]["design"]["ornate_frames"], ["names", "countdown", "gifts"])
+        res = self.save({"version": 3, "design": {"ornate_frames": ["gifts"]}}, revision=1)
+        self.assertEqual(res.data["draft"]["design"]["ornate_frames"], ["gifts"])
+        res = self.save({"version": 4, "design": {"ornate_frames": ["names"]}}, revision=2)  # today's: as chosen
+        self.assertEqual(res.data["draft"]["design"]["ornate_frames"], ["names"])
 
     def test_invalid_values_are_refused_by_field(self):
         cases = [
@@ -355,7 +365,7 @@ class InviteTests(APITestCase):
         self.assertEqual(public["event"]["venue"], "Sokha Hotel")
         # Saving it stores the new shape, every field filled in.
         saved = self.save(draft, revision=1).data["draft"]
-        self.assertEqual(saved["version"], 3)
+        self.assertEqual(saved["version"], 4)
         self.assertEqual(saved["content"]["text"]["en"]["title"], "Old title")
         self.assertEqual(saved["content"]["text"]["km"]["title"], "")
 

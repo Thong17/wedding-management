@@ -14,7 +14,7 @@
  * --custom-divider, --custom-divider-ratio).
  */
 import type { ComputedRef, InjectionKey } from 'vue'
-import type { InviteConfig, InviteOrnaments } from './config'
+import { STYLES_WITH_VARIANTS, type InviteConfig, type InviteOrnaments } from './config'
 
 /** Provided by InvitationView: whether its dividers are the organizer's own drawing (InviteDivider). */
 export const CUSTOM_DIVIDER: InjectionKey<ComputedRef<boolean>> = Symbol('custom-divider')
@@ -97,6 +97,14 @@ export function pictureSvg(dataUrl: string, width: number, height: number): stri
   return `<svg xmlns="${SVG_NS}" viewBox="0 0 ${width} ${height}"><image href="${dataUrl}" width="${width}" height="${height}"/></svg>`
 }
 
+/**
+ * Whether the design is Custom: only a frame style with designs has it; another style keeps its own look even
+ * if Custom was picked under a style that has designs before (the design stays saved).
+ */
+export function isCustomDesign(design: Pick<InviteConfig['design'], 'ornate_style' | 'ornate_variant'>): boolean {
+  return design.ornate_variant === 'custom' && STYLES_WITH_VARIANTS.includes(design.ornate_style)
+}
+
 export interface CustomLook {
   classes: string[]
   style: Record<string, string>
@@ -105,7 +113,7 @@ export interface CustomLook {
 /** The classes and variables for the invitation's root; nothing unless the design is Custom. */
 export function customOrnamentLook(design: InviteConfig['design'], ornaments: InviteOrnaments | undefined): CustomLook {
   const look: CustomLook = { classes: [], style: {} }
-  if (design.ornate_variant !== 'custom' || !ornaments) return look
+  if (!isCustomDesign(design) || !ornaments) return look
   const original = design.ornate_tone === 'original'
   if (original) look.classes.push('frames-custom-original')
   const drawing = (id: number | null) => (id != null && ornaments[String(id)] ? readDrawing(ornaments[String(id)]) : null)

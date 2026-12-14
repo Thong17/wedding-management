@@ -14,6 +14,8 @@ const props = defineProps<{
   language: InviteLanguage
   /** The boxes in the ornate gold frame, or a plain one. */
   ornate: boolean
+  /** In the frame style's own (built-in) ornaments, not the Custom design's uploaded ones. */
+  builtin?: boolean
   numbersFont: string
 }>()
 
@@ -49,7 +51,7 @@ const units = computed(() => {
     <h2 class="small-caps">{{ labels.countdownTitle }}</h2>
     <p v-if="left <= 0" class="today" :style="{ fontFamily: numbersFont }">{{ labels.countdownToday }}</p>
     <div v-else class="units" role="timer" aria-live="off">
-      <div v-for="unit in units" :key="unit.label" class="unit invite-frame" :class="{ 'invite-ornate': ornate }">
+      <div v-for="unit in units" :key="unit.label" class="unit invite-frame" :class="{ 'invite-ornate': ornate, 'ornate-builtin': builtin }">
         <span class="value" :style="{ fontFamily: numbersFont }">{{ unit.value }}</span>
         <span class="label">{{ unit.label }}</span>
       </div>

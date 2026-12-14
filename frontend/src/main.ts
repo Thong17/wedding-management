@@ -7,10 +7,13 @@ import router from './router'
 import { useAuthStore } from './stores/auth'
 import { useSyncStore } from './stores/sync'
 import { listenForInstallPrompt } from './utils/installPrompt'
+import { preventZoom } from './utils/preventZoom'
 import './style.css'
 
 // Before mounting: the browser may offer installing the app as soon as the page loads.
 listenForInstallPrompt()
+// No pinch or double-tap zoom on phones (see utils/preventZoom).
+preventZoom()
 
 // After a new release, a page loaded earlier may ask for code files that no longer exist (their names
 // change with every build) and would sit on a blank or loading screen. Reload once to get the new ones;

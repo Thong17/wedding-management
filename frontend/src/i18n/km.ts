@@ -753,7 +753,7 @@ const km: typeof en = {
       tooBig: "ឯកសារ SVG ត្រូវមានទំហំមិនលើស 100 KB។",
       pictureTooBig: "រូបភាពធំពេក។ សូមប្រើរូបភាពមិនលើស 5 MB ដែលមានលម្អិត ឬពណ៌តិចជាងនេះ។",
     },
-    ornateAreas: { hero: "រូបថតធំ", names: "ឈ្មោះគូស្វាមីភរិយា", programme: "ស៊ុមកម្មវិធី", moments: "កម្មវិធីតាមម៉ោង", maps: "ផែនទី", gifts: "QR ចំណងដៃ", gallery: "រូបថត" },
+    ornateAreas: { hero: "រូបថតធំ", names: "ឈ្មោះគូស្វាមីភរិយា", countdown: "រាប់ថយក្រោយ", programme: "ស៊ុមកម្មវិធី", moments: "កម្មវិធីតាមម៉ោង", maps: "ផែនទី", gifts: "QR ចំណងដៃ", gallery: "រូបថត" },
     content: "ខ្លឹមសារ",
     language: "បើកជាភាសា",
     writingIn: "កំពុងសរសេរជាភាសា",

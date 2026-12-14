@@ -755,7 +755,7 @@ export default {
       tooBig: "The SVG must be 100 KB or smaller.",
       pictureTooBig: "The picture is too large. Use one up to 5 MB, with fewer fine details or colours.",
     },
-    ornateAreas: { hero: "Main photo", names: "Couple's names", programme: "Programme frame", moments: "Programme moments", maps: "Maps", gifts: "Gift QR codes", gallery: "Gallery photos" },
+    ornateAreas: { hero: "Main photo", names: "Couple's names", countdown: "Countdown", programme: "Programme frame", moments: "Programme moments", maps: "Maps", gifts: "Gift QR codes", gallery: "Gallery photos" },
     content: "Content",
     language: "Opens in",
     writingIn: "Writing the words in",

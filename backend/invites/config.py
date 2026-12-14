@@ -2,7 +2,7 @@
 
 Mirrored by frontend/src/invite/config.ts (same keys, option lists and defaults). A design is
 
-    {"version": 3, "template": "classic", "design": {...}, "content": {...}, "animation": {...}, "audio": {...}}
+    {"version": 4, "template": "classic", "design": {...}, "content": {...}, "animation": {...}, "audio": {...}}
 
 The invitation's words are written per language, `content.text = {"km": {...}, "en": {...}}`, so guests
 can switch between Khmer and English; `content.language` is the one it opens in. Version 1 designs
@@ -20,7 +20,7 @@ from datetime import date, time
 
 from rest_framework.exceptions import ValidationError
 
-VERSION = 3
+VERSION = 4
 # "classic" is a wedding; "birthday" has one honoree (partner1) and an optional milestone line (partner2);
 # "party" (a gala, an anniversary, a company party) has the event's title (partner1) and an optional subtitle
 # (partner2). The template follows the event's type (Event.event_type).
@@ -33,8 +33,9 @@ CARD_STYLES = ("framed", "ornate", "minimal")
 # How the programme's moments are drawn: a winding road, or a straight line down the middle.
 ROUTE_STYLES = ("road", "line")
 # Where the ornate gold frame (corner flourishes, a diamond) is used. Areas left out get a plain frame
-# (programme, maps, gifts) or none (hero photo, names, gallery).
-ORNATE_AREAS = ("hero", "names", "programme", "moments", "maps", "gifts", "gallery")
+# (programme, maps, gifts, the countdown's boxes) or none (hero photo, names, gallery). Before version 4 the
+# countdown's boxes followed "names".
+ORNATE_AREAS = ("hero", "names", "countdown", "programme", "moments", "maps", "gifts", "gallery")
 # The ornate frame's look.
 ORNATE_STYLES = ("royal", "khmer", "chinese", "minimal", "modern", "floral", "party", "gala")
 # A design within the frame style (Floral: A rosette, B peony, C blossom, D damask; Party: A balloons,
@@ -393,7 +394,8 @@ def _split_names(name):
 
 def upgrade(data):
     """An older design in today's shape: version 1's words (directly in `content`, one language) moved
-    into `content.text`; before version 3, "programme" in the ornate areas also meant its moments."""
+    into `content.text`; before version 3, "programme" in the ornate areas also meant its moments; before
+    version 4, "names" also meant the countdown's boxes."""
     if not isinstance(data, dict):
         return data
     content = data.get("content")
@@ -403,14 +405,18 @@ def upgrade(data):
         rest = {key: value for key, value in content.items() if key not in TEXT_FIELDS}
         data = {**data, "content": {**rest, "text": {language: words}}, "version": 2}
     version = data.get("version")
-    if not isinstance(version, int) or isinstance(version, bool) or version < 3:
+    if not isinstance(version, int) or isinstance(version, bool):
+        version = 1
+    if version < VERSION:
         design = data.get("design")
-        if isinstance(design, dict):
-            areas = design.get("ornate_frames")
-            if isinstance(areas, list) and "programme" in areas and "moments" not in areas:
-                areas = list(areas)
+        areas = design.get("ornate_frames") if isinstance(design, dict) else None
+        if isinstance(areas, list):
+            areas = list(areas)
+            if version < 3 and "programme" in areas and "moments" not in areas:
                 areas.insert(areas.index("programme") + 1, "moments")
-                data = {**data, "design": {**design, "ornate_frames": areas}}
+            if version < 4 and "names" in areas and "countdown" not in areas:
+                areas.insert(areas.index("names") + 1, "countdown")
+            data = {**data, "design": {**design, "ornate_frames": areas}}
         data = {**data, "version": VERSION}
     return data
 

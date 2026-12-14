@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, provide, ref, watch } from 'vue'
 import { InviteAudio, saveSoundPreference, soundPreference, type SoundSettings } from '@/invite/audio'
 import { viewIn, type InviteConfig, type InviteImages, type InviteLanguage, type InviteOrnaments } from '@/invite/config'
-import { CUSTOM_DIVIDER, customOrnamentLook } from '@/invite/customOrnaments'
+import { CUSTOM_DIVIDER, customOrnamentLook, isCustomDesign } from '@/invite/customOrnaments'
 import { FONT_PAIRINGS, loadFonts } from '@/invite/fonts'
 import { inviteLabels } from '@/invite/labels'
 import { INVITE_SCROLLER } from '@/invite/road'
@@ -42,7 +42,7 @@ const props = withDefaults(
 const customLook = computed(() => customOrnamentLook(props.config.design, props.ornaments ?? undefined))
 // The Custom design is drawn in gold (Colorful tones have their own coloured pictures): it shows as Plain.
 const tone = computed(() =>
-  props.config.design.ornate_variant === 'custom' && props.config.design.ornate_tone === 'colorful' ? 'plain' : props.config.design.ornate_tone,
+  isCustomDesign(props.config.design) && props.config.design.ornate_tone === 'colorful' ? 'plain' : props.config.design.ornate_tone,
 )
 provide(CUSTOM_DIVIDER, computed(() => customLook.value.classes.includes('frames-custom-divider')))
 const emit = defineEmits<{ opened: []; closed: [] }>()
