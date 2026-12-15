@@ -38,7 +38,8 @@ const percent = computed(() => Math.round(Math.min(1, Math.max(0, props.progress
 
 <style scoped>
 .loader {
-  --cover: #6e1423;
+  /* Neutral until the invitation's cover colour is known (as index.html's boot loader). */
+  --cover: #231a1c;
   position: absolute;
   inset: 0;
   display: flex;
@@ -48,10 +49,11 @@ const percent = computed(() => Math.round(Math.min(1, Math.max(0, props.progress
   gap: 22px;
   padding: 24px;
   color: #f3dfa6;
-  background:
+  background-color: var(--cover);
+  background-image:
     radial-gradient(ellipse at 50% 42%, rgb(255 255 255 / 0.12), transparent 60%),
-    radial-gradient(ellipse at 50% 120%, rgb(0 0 0 / 0.45), transparent 60%),
-    var(--cover);
+    radial-gradient(ellipse at 50% 120%, rgb(0 0 0 / 0.45), transparent 60%);
+  transition: background-color 0.35s ease;
   font-family: Georgia, 'Times New Roman', serif;
 }
 .ring { position: relative; width: clamp(120px, 34vmin, 168px); aspect-ratio: 1; }

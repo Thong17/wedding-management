@@ -4,6 +4,8 @@ import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { API_URL } from '@/api/http'
 import { defaultConfig } from '@/invite/config'
+import InvitationView from '@/components/invite/InvitationView.vue'
+import { themeBarColor } from '@/theme'
 import PublicInviteView from '@/views/PublicInviteView.vue'
 
 vi.mock('@/invite/fonts', async (original) => ({
@@ -40,6 +42,30 @@ describe('PublicInviteView', () => {
     await settle(wrapper, '.cover')
     expect(wrapper.get('.cover .names').findAll('span').map((s) => s.text())).toEqual(['Sokha', '&', 'Dara'])
     expect(document.title).toBe('Sokha & Dara · Wedding invitation')
+  })
+
+  it("paints the phone's bars in the invitation's colors: neutral, its cover, then its page once opened", async () => {
+    const meta = document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'theme-color', content: themeBarColor() }))
+    const bar = () => [meta.content, document.documentElement.style.background, document.body.style.background]
+    const invite = published()
+    invite.animation.cover_color = '#123456'
+    invite.design.background = '#fefefe'
+    let answer: (value?: unknown) => void = () => {}
+    const arrived = new Promise((resolve) => (answer = resolve))
+    server.use(mswHttp.get(url('colors'), async () => (await arrived, HttpResponse.json(invite))))
+    const wrapper = mount(PublicInviteView, { props: { slug: 'colors' } })
+    await flushPromises()
+    expect(bar()).toEqual(['#231a1c', 'rgb(35, 26, 28)', 'rgb(35, 26, 28)']) // not known yet: neutral, not red
+    answer()
+    await settle(wrapper, '.cover')
+    expect(meta.content).toBe('#123456')
+    expect(wrapper.get('.public-invite').attributes('style')).toContain('--page: #123456')
+    wrapper.getComponent(InvitationView).vm.$emit('opened')
+    await flushPromises()
+    expect(meta.content).toBe('#fefefe')
+    wrapper.unmount()
+    expect(bar()).toEqual([themeBarColor(), '', '']) // leaving: the app theme's again
+    meta.remove()
   })
 
   it('says the invitation was not found for an unknown or unpublished link', async () => {

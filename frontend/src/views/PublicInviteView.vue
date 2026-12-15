@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
 import type { ApiPublicInvite } from '@/api/types'
 import InvitationView from '@/components/invite/InvitationView.vue'
 import InviteLoader from '@/components/invite/InviteLoader.vue'
+import { BOOT_NEUTRAL, paintBrowser, restoreBrowser } from '@/invite/browserColor'
 import { viewIn, withDefaults as fillDefaults } from '@/invite/config'
 import { inviteLabels } from '@/invite/labels'
 import { fetchInvite, firstAssets, forget, isNotFound, preloadImage, readSaved, save } from '@/invite/load'
@@ -25,8 +26,21 @@ const guestName = computed(() => ({ en: fromQuery('guest_name_en'), km: fromQuer
 const config = computed(() => (invite.value ? fillDefaults(invite.value) : null))
 // Before the invitation arrives (and on the not-found page) there is no invite language: use the browser's.
 const fallbackLabels = inviteLabels(navigator.language?.startsWith('km') ? 'km' : 'en')
-// The loader takes the cover's color when this invitation was seen before (as index.html's does).
-const savedCover = readSaved(props.slug)?.animation?.cover_color
+// The loader takes the cover's color: saved when this invitation was seen before, else what index.html's
+// boot script fetched, else (set in load) the invitation's own once it arrives. Neutral until then.
+const PLACEHOLDER_RED = '#6e1423'
+const coverColor = ref<string | undefined>(readSaved(props.slug)?.animation?.cover_color || document.documentElement.dataset.inviteCover)
+// Whether the invitation is open (its page shows) or still on its cover.
+const opened = ref(false)
+// The phone browser's bars and the page behind everything (src/invite/browserColor.ts): the cover's color
+// while loading and on the cover, the invitation's background once open.
+const barColor = computed(() => {
+  if (state.value === 'missing' || state.value === 'error') return PLACEHOLDER_RED
+  if (state.value === 'ready' && config.value) return opened.value ? config.value.design.background : config.value.animation.cover_color
+  return coverColor.value ?? BOOT_NEUTRAL
+})
+watchEffect(() => paintBrowser(barColor.value))
+onBeforeUnmount(restoreBrowser)
 
 // Progress for the loader: each step has a share of the ring. While a step runs, the ring creeps toward
 // the end of its share, so it always moves; when it finishes, the ring catches up.
@@ -60,8 +74,9 @@ async function prepare(data: ApiPublicInvite) {
 
 function show(data: ApiPublicInvite) {
   invite.value = data
-  state.value = 'ready'
   const config = fillDefaults(data)
+  opened.value = !config.animation.enabled // no cover: it starts open
+  state.value = 'ready'
   const language = config.content.language
   const labels = inviteLabels(language, config.template)
   const view = viewIn(config, language)
@@ -94,6 +109,7 @@ async function load() {
     begin(FETCH_SHARE)
     try {
       data = await fetchInvite(props.slug)
+      coverColor.value = data.animation?.cover_color || coverColor.value // the loader takes it while pictures load
     } catch (err) {
       if (isNotFound(err)) forget(props.slug)
       state.value = isNotFound(err) ? 'missing' : 'error'
@@ -115,13 +131,13 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="public-invite">
+  <div class="public-invite" :style="{ '--page': barColor }">
     <Transition name="reveal">
-      <InvitationView v-if="state === 'ready' && config" :config="config" :images="invite!.images" :ornaments="invite!.ornaments" :event="invite!.event" :guest-name="guestName" />
+      <InvitationView v-if="state === 'ready' && config" :config="config" :images="invite!.images" :ornaments="invite!.ornaments" :event="invite!.event" :guest-name="guestName" @opened="opened = true" @closed="opened = false" />
     </Transition>
     <!-- While loading: a gold ring filling as the invitation, its fonts and first pictures arrive. -->
     <Transition name="loader">
-      <InviteLoader v-if="state === 'loading'" :progress="progress" :label="fallbackLabels.preparing" :color="savedCover" />
+      <InviteLoader v-if="state === 'loading'" :progress="progress" :label="fallbackLabels.preparing" :color="coverColor" />
     </Transition>
     <div v-if="state === 'missing' || state === 'error'" class="placeholder message" role="alert">
       <svg class="mark" viewBox="0 0 64 64" aria-hidden="true">
@@ -139,7 +155,8 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.public-invite { position: fixed; inset: 0; height: 100dvh; background: #6e1423; }
+/* The page behind everything (which some phones sample for their bottom bar): the bar color. */
+.public-invite { position: fixed; inset: 0; height: 100dvh; background: var(--page, #231a1c); }
 .placeholder {
   position: absolute;
   inset: 0;
