@@ -1,6 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
+from django.core.files.base import ContentFile
 from django.utils import timezone
 from rest_framework.decorators import api_view, parser_classes, permission_classes
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
@@ -10,7 +11,7 @@ from rest_framework.response import Response
 from events import access
 
 from .models import Profile
-from .uploads import image_extension
+from .uploads import ImageError, image_extension, strip_image_metadata
 
 User = get_user_model()
 
@@ -92,6 +93,12 @@ def me(request):
             ext = image_extension(upload)
             if ext is None:
                 errors["avatar"] = ["Upload a JPEG, PNG, WebP or GIF picture."]
+            else:
+                # Public once stored: kept without its EXIF (GPS, camera) and other metadata.
+                try:
+                    upload = ContentFile(strip_image_metadata(upload.read(), ext))
+                except ImageError:
+                    errors["avatar"] = ["This picture could not be read. Try another one."]
 
     if errors:
         return Response(errors, status=400)

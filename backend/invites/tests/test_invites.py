@@ -1,3 +1,4 @@
+import base64
 import shutil
 import tempfile
 from datetime import timedelta
@@ -12,7 +13,8 @@ from events.models import Event, Guest, Permission
 from events.tests.factories import assign, make_client, make_client_admin, make_user
 from invites.models import EInvite, InviteImage
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+# A real 1×1 PNG (uploads must be readable pictures: their metadata is stripped).
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
 
 MEDIA = tempfile.mkdtemp()
 
@@ -314,6 +316,17 @@ class InviteTests(APITestCase):
         self.assertEqual(self.upload(b"<html>not an image</html>", "x.png").status_code, 400)
         self.assertEqual(self.upload(PNG + b"\x00" * (5 * 1024 * 1024), "big.png").status_code, 400)
         self.assertEqual(self.upload().status_code, 201)
+        self.assertEqual(self.upload(b"\x89PNG\r\n\x1a\n" + b"\x00" * 64, "damaged.png").status_code, 400)
+
+    def test_pictures_are_stored_without_their_metadata(self):
+        """A photo sent to the API directly (the app redraws its own) loses its EXIF: GPS, camera, date."""
+        payload = b"Exif\x00\x00GPS 11.55N 104"
+        exif = b"\xff\xe1" + (2 + len(payload)).to_bytes(2, "big") + payload
+        scan = b"\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00\x12\x34"
+        res = self.upload(b"\xff\xd8" + exif + scan + b"\xff\xd9", "qr.jpg")
+        self.assertEqual(res.status_code, 201, res.data)
+        with InviteImage.objects.get(id=res.data["id"]).file.open("rb") as f:
+            self.assertEqual(f.read(), b"\xff\xd8" + scan + b"\xff\xd9")
 
     def test_pictures_no_longer_used_are_removed_with_their_files(self):
         used, unused = self.upload().data["id"], self.upload().data["id"]

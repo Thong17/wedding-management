@@ -16,7 +16,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 
-from accounts.uploads import audio_extension, image_extension
+from accounts.uploads import ImageError, audio_extension, image_extension, strip_image_metadata
 from events import access
 from events.models import Event, Permission
 
@@ -271,7 +271,12 @@ class InviteImageView(APIView):
         ext = image_extension(upload)
         if ext is None:
             raise ValidationError({"image": "Upload a JPEG, PNG, WebP or GIF picture."})
-        return _store_upload(request, event, upload, ext, InviteImage.Kind.IMAGE, "image")
+        # Public once stored: kept without its EXIF (GPS, camera) and other metadata.
+        try:
+            clean = strip_image_metadata(upload.read(), ext)
+        except ImageError:
+            raise ValidationError({"image": "This picture could not be read. Try another one."}) from None
+        return _store_upload(request, event, ContentFile(clean), ext, InviteImage.Kind.IMAGE, "image")
 
 
 class InviteOrnamentView(APIView):

@@ -15,7 +15,7 @@ import io
 import re
 import xml.etree.ElementTree as ET
 
-from accounts.uploads import image_extension
+from accounts.uploads import ImageError, image_extension, strip_image_metadata
 
 # A drawing of lines and shapes; one carrying an embedded picture (a wrapped PNG) may be larger.
 MAX_BYTES = 100 * 1024
@@ -92,7 +92,12 @@ def _picture(element):
         data = base64.b64decode(re.sub(r"\s", "", match.group(2)), validate=True)
     except (binascii.Error, ValueError):
         return None
-    if image_extension(io.BytesIO(data)) != _PICTURE_TYPES[match.group(1)]:
+    ext = _PICTURE_TYPES[match.group(1)]
+    if image_extension(io.BytesIO(data)) != ext:
+        return None
+    try:
+        data = strip_image_metadata(data, ext)  # the drawing is public: no EXIF (GPS, camera) inside it
+    except ImageError:
         return None
     return f"data:image/{match.group(1)};base64,{base64.b64encode(data).decode()}"
 

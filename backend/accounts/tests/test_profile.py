@@ -1,4 +1,6 @@
+import base64
 import shutil
+import struct
 import tempfile
 
 from django.contrib.auth import get_user_model
@@ -8,7 +10,8 @@ from rest_framework.test import APITestCase
 
 User = get_user_model()
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+# A real 1×1 PNG (uploads must be readable pictures: their metadata is stripped).
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
 MEDIA = tempfile.mkdtemp()
 
 
@@ -65,6 +68,19 @@ class ProfileTests(APITestCase):
         big = SimpleUploadedFile("big.png", PNG + b"\x00" * (2 * 1024 * 1024))
         res = self.client.patch("/api/auth/me/", {"avatar": big}, format="multipart")
         self.assertEqual(res.status_code, 400)
+
+    def test_an_avatar_is_stored_without_its_metadata(self):
+        payload = b"Exif\x00\x00GPS 11.55N 104"
+        exif = b"\xff\xe1" + struct.pack(">H", 2 + len(payload)) + payload
+        scan = b"\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00\x12\x34"
+        res = self.client.patch(
+            "/api/auth/me/", {"avatar": SimpleUploadedFile("me.jpg", b"\xff\xd8" + exif + scan + b"\xff\xd9")}, format="multipart",
+        )
+        self.assertEqual(res.status_code, 200, res.data)
+        with self.user.profile.avatar.open("rb") as f:
+            self.assertEqual(f.read(), b"\xff\xd8" + scan + b"\xff\xd9")
+        damaged = SimpleUploadedFile("bad.png", b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
+        self.assertEqual(self.client.patch("/api/auth/me/", {"avatar": damaged}, format="multipart").status_code, 400)
 
     def test_failed_validation_changes_nothing(self):
         res = self.client.patch(
