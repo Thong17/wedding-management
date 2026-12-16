@@ -179,6 +179,9 @@ export const invitesApi = {
   publish: (eventId: number, revision: number) =>
     http.post<ApiInvite>(`/events/${eventId}/invite/publish/`, { revision }).then((r) => r.data),
   unpublish: (eventId: number) => http.post<ApiInvite>(`/events/${eventId}/invite/unpublish/`).then((r) => r.data),
+  /** Lock or unlock the bank QR codes (event owners only). */
+  setBankQrLock: (eventId: number, locked: boolean) =>
+    http.post<ApiInvite>(`/events/${eventId}/invite/bank-qr-lock/`, { locked }).then((r) => r.data),
   uploadImage(eventId: number, image: Blob) {
     const form = new FormData()
     form.append('image', image, image.type === 'image/png' ? 'image.png' : 'image.jpg')

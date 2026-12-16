@@ -498,6 +498,11 @@ def _bank_qrs(value, files):
     return entries
 
 
+def bank_qrs_of(config):
+    """A design's bank QR codes ([{"image", "label"}, ...]); [] for none or no design."""
+    return (upgrade(config) or {}).get("content", {}).get("bank_qrs") or []
+
+
 def file_ids_in(config):
     """Every upload id a design uses (pictures, bank QR codes and song)."""
     ids = set()

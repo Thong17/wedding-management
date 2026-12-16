@@ -114,6 +114,10 @@ function handleError(err: unknown) {
     toast(t('invite.conflict'), 'error', 6000)
     return
   }
+  if (axios.isAxiosError(err) && err.response?.status === 403 && (err.response.data as { code?: string })?.code === 'bank_qrs_locked') {
+    toast(t('invite.bankLockedError'), 'error', 6000)
+    return
+  }
   if (axios.isAxiosError(err) && err.response?.status === 400 && err.response.data && typeof err.response.data === 'object') {
     const data = err.response.data as Record<string, unknown>
     fieldErrors.value = Object.fromEntries(Object.entries(data).map(([k, v]) => [k, Array.isArray(v) ? String(v[0]) : String(v)]))
@@ -269,6 +273,27 @@ function setBankQr(slot: number, image: number) {
 }
 function removeBankQr(slot: number) {
   draft.value.content.bank_qrs = draft.value.content.bank_qrs.filter((_, i) => i !== slot)
+}
+// The bank QR lock: only the event's owner may change the gift accounts (or turn the lock off). New invites start locked.
+const canManageBankQrs = computed(() => invite.value?.can_manage_bank_qrs ?? !!props.event.full_access)
+const bankQrsLocked = computed(() => invite.value?.bank_qrs_locked ?? true)
+const bankQrsReadOnly = computed(() => bankQrsLocked.value && !canManageBankQrs.value)
+// Slots to show: a locked designer only sees the codes there are (no empty "add" slot).
+const shownBankSlots = computed(() => (bankQrsReadOnly.value ? draft.value.content.bank_qrs.map((_, i) => i) : bankSlots.value))
+const lockingBankQrs = ref(false)
+async function setBankQrLock(locked: boolean) {
+  lockingBankQrs.value = true
+  try {
+    const data = await invitesApi.setBankQrLock(props.event.id, locked)
+    // Only the lock changes: keep the draft being edited (apply() would reset it to the saved one).
+    if (invite.value) invite.value = { ...invite.value, bank_qrs_locked: data.bank_qrs_locked }
+    else apply(data)
+    toast(locked ? t('invite.bankLocked') : t('invite.bankUnlocked'))
+  } catch (err) {
+    toast(errorMessage(err), 'error')
+  } finally {
+    lockingBankQrs.value = false
+  }
 }
 
 // The organizer's own song for the background music (uploaded as is; the server checks it).
@@ -613,10 +638,17 @@ function replaySide() {
               <!-- Bank QR codes for gifts, at the very bottom below the apology note. -->
               <div class="bank-edit">
                 <span class="picker-label">{{ t('invite.bankQrs') }}</span>
-                <div v-for="slot in bankSlots" :key="slot" class="bank-slot">
+                <label v-if="canManageBankQrs" class="check">
+                  <input type="checkbox" :checked="bankQrsLocked" :disabled="lockingBankQrs" @change="setBankQrLock(($event.target as HTMLInputElement).checked)" />
+                  <AppIcon name="shield" :size="14" />{{ t('invite.bankLock') }}
+                </label>
+                <p v-if="canManageBankQrs" class="muted small">{{ t('invite.bankLockHint') }}</p>
+                <p v-else-if="bankQrsReadOnly" class="muted small"><AppIcon name="shield" :size="14" /> {{ t('invite.bankLockedByOwner') }}</p>
+                <div v-for="slot in shownBankSlots" :key="slot" class="bank-slot">
                   <InviteImagePicker
                     :label="t('invite.bankQrN', { n: slot + 1 })"
                     :url="imageUrl(draft.content.bank_qrs[slot]?.image ?? null)"
+                    :disabled="bankQrsReadOnly"
                     :busy="uploading === `bank${slot}`"
                     @pick="upload($event, slot === 0 ? 'bank0' : 'bank1')"
                     @clear="removeBankQr(slot)"
@@ -625,6 +657,7 @@ function replaySide() {
                     v-if="draft.content.bank_qrs[slot]"
                     v-model="draft.content.bank_qrs[slot].label"
                     maxlength="80"
+                    :disabled="bankQrsReadOnly"
                     :aria-label="t('invite.bankLabel')"
                     :placeholder="t('invite.bankLabelPlaceholder')"
                   />

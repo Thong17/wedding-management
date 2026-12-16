@@ -220,6 +220,10 @@ export interface ApiInvite {
   images: InviteImages
   /** SVG drawing id → its markup (the Custom frame design's corner, top ornament and divider). */
   ornaments: InviteOrnaments
+  /** While on, only the event's owner may change the bank QR codes (pictures and labels) or publish a change to them. */
+  bank_qrs_locked: boolean
+  /** This user is the event's owner: may change locked bank QR codes and turn the lock on or off. */
+  can_manage_bank_qrs: boolean
 }
 
 /** A published invitation, as guests get it (no login). Date and venue are already filled in. */

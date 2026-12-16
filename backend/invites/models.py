@@ -23,6 +23,10 @@ class EInvite(models.Model):
     # Bumped on every save and publish; editors send the one they loaded, so two people can't overwrite
     # each other's changes unknowingly.
     revision = models.PositiveIntegerField(default=0)
+    # While on, only the event's owner (full access) may change the gift bank QR codes (pictures and labels)
+    # or publish a change to them, so someone who may only design the invitation can't swap in their own
+    # account. Kept out of the design JSON, which every editor sends.
+    bank_qrs_locked = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")

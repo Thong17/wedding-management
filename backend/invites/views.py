@@ -20,7 +20,7 @@ from accounts.uploads import audio_extension, image_extension
 from events import access
 from events.models import Event, Permission
 
-from .config import LANGUAGES, clean_config, default_config, file_ids_in, upgrade
+from .config import LANGUAGES, bank_qrs_of, clean_config, default_config, file_ids_in, upgrade
 from .models import EInvite, InviteImage
 from .svg import MAX_BYTES_WITH_PICTURE as MAX_SVG_UPLOAD_BYTES, SvgError, sanitize_svg
 
@@ -67,12 +67,16 @@ def _ornaments(invite, ids=None):
 
 def _editor_payload(request, event, invite):
     """What the editor needs: the draft, its status and the invite's pictures."""
+    can_manage_bank_qrs = access.has_full_access(request.user, event)
     if invite is None:
         return {
             "slug": None, "status": "draft", "has_changes": False, "published_at": None, "revision": 0,
             "draft": default_config(event), "images": {}, "ornaments": {},
+            "bank_qrs_locked": True, "can_manage_bank_qrs": can_manage_bank_qrs,
         }
     return {
+        "bank_qrs_locked": invite.bank_qrs_locked,
+        "can_manage_bank_qrs": can_manage_bank_qrs,
         "slug": invite.slug,
         "status": invite.status,
         "has_changes": invite.has_changes,
@@ -133,6 +137,15 @@ def _check_revision(request, invite):
     return None
 
 
+def _bank_qrs_locked_for(user, event, invite):
+    """The invite's bank QR codes are locked and this user isn't the event's owner."""
+    return invite is not None and invite.bank_qrs_locked and not access.has_full_access(user, event)
+
+
+def _bank_qrs_locked_response(detail):
+    return Response({"detail": detail, "code": "bank_qrs_locked"}, status=status.HTTP_403_FORBIDDEN)
+
+
 class InviteView(APIView):
     """GET → the editor's view of the event's invite (defaults if none yet).
     PUT {"draft", "slug"?, "revision"} → save the draft. Guests see nothing of it until it is published."""
@@ -153,7 +166,11 @@ class InviteView(APIView):
         if invite is None:
             invite = EInvite(event=event)
         files = dict(invite.images.values_list("id", "kind")) if invite.pk else {}
-        invite.draft = clean_config(request.data.get("draft"), files, event)
+        draft = clean_config(request.data.get("draft"), files, event)
+        # A new invite (not stored yet) starts locked, with no bank QR codes to keep.
+        if _bank_qrs_locked_for(request.user, event, invite) and bank_qrs_of(draft) != bank_qrs_of(invite.draft if invite.pk else None):
+            return _bank_qrs_locked_response("The bank QR codes are locked by the event's owner.")
+        invite.draft = draft
         if request.data.get("slug"):
             invite.slug = _clean_slug(request.data["slug"], invite)
         invite.revision += 1
@@ -176,6 +193,14 @@ class InvitePublishView(APIView):
         if conflict:
             conflict.data["current"] = _editor_payload(request, event, invite)
             return conflict
+        # Bank QR changes not published yet (made by the owner, or before the lock was turned on) go live
+        # only when the owner publishes them.
+        if (
+            _bank_qrs_locked_for(request.user, event, invite)
+            and invite.published is not None
+            and bank_qrs_of(invite.draft) != bank_qrs_of(invite.published)
+        ):
+            return _bank_qrs_locked_response("The bank QR codes have changed: only the event's owner can publish that.")
         if not invite.slug:
             invite.slug = _new_slug(invite.draft)
         invite.published = invite.draft
@@ -199,6 +224,22 @@ class InviteUnpublishView(APIView):
         invite.revision += 1
         invite.updated_by = request.user
         invite.save()
+        return Response(_editor_payload(request, event, invite))
+
+
+class InviteBankQrLockView(APIView):
+    """POST {"locked": bool} → lock or unlock the bank QR codes (event owners only). The design is unchanged."""
+
+    @transaction.atomic
+    def post(self, request, event_pk):
+        event = _event_for_editing(request, event_pk)
+        access.require(request.user, event, full=True)
+        locked = request.data.get("locked")
+        if not isinstance(locked, bool):
+            raise ValidationError({"locked": "Must be true or false."})
+        invite, _ = EInvite.objects.select_for_update().get_or_create(event=event, defaults={"draft": default_config(event)})
+        invite.bank_qrs_locked = locked
+        invite.save(update_fields=["bank_qrs_locked", "updated_at"])
         return Response(_editor_payload(request, event, invite))
 
 

@@ -5,7 +5,8 @@ import AppIcon from '@/components/AppIcon.vue'
 
 /** One picture for the invite (photo, cover, emblem): a thumbnail with Change and Remove, or an upload button. */
 /** `accept`: the file types offered (pictures by default); `contain`: show the whole thumbnail on white (drawings). */
-withDefaults(defineProps<{ label: string; url: string | null; busy?: boolean; round?: boolean; accept?: string; contain?: boolean }>(), {
+/** `disabled`: shown but not changeable (e.g. locked bank QR codes). */
+withDefaults(defineProps<{ label: string; url: string | null; busy?: boolean; round?: boolean; accept?: string; contain?: boolean; disabled?: boolean }>(), {
   accept: 'image/jpeg,image/png,image/webp,image/gif',
 })
 const emit = defineEmits<{ pick: [file: File]; clear: [] }>()
@@ -25,7 +26,7 @@ function onChange(e: Event) {
     <div class="row">
       <img v-if="url" :src="url" alt="" class="thumb" :class="{ round, contain }" />
       <div v-else class="thumb empty" :class="{ round }"><AppIcon name="image" /></div>
-      <div class="actions">
+      <div v-if="!disabled" class="actions">
         <button type="button" class="btn-small" :disabled="busy" @click="input?.click()">
           <AppIcon name="image" :size="14" />{{ busy ? t('invite.uploading') : url ? t('invite.change') : t('invite.upload') }}
         </button>

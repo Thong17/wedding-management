@@ -437,6 +437,91 @@ class InviteTests(APITestCase):
                 self.assertEqual(res.status_code, 400)
                 self.assertIn("content.bank_qrs.0.image", res.data)
 
+    # The bank QR lock: only the event's owner may change the gift accounts while it is on
+
+    def designer(self):
+        user = make_user("designer", client=self.org)
+        assign(user, self.event, permissions=[Permission.INVITE_EDIT])
+        return user
+
+    def set_lock(self, locked):
+        return self.client.post(reverse("invite-bank-qr-lock", args=[self.event.pk]), {"locked": locked}, format="json")
+
+    def with_owner_qr(self):
+        """A published invite whose bank QR the owner chose; returns that picture's id."""
+        aba = self.upload().data["id"]
+        self.assertEqual(self.save({"content": {"bank_qrs": [{"image": aba, "label": "ABA · Sokha"}]}}).status_code, 200)
+        self.assertEqual(self.publish().status_code, 200)
+        return aba
+
+    def test_bank_qrs_are_locked_by_default_and_only_the_owner_manages_the_lock(self):
+        data = self.client.get(self.url).data
+        self.assertEqual((data["bank_qrs_locked"], data["can_manage_bank_qrs"]), (True, True))
+        self.with_owner_qr()
+        self.assertTrue(EInvite.objects.get(event=self.event).bank_qrs_locked)
+        self.client.force_authenticate(self.designer())
+        data = self.client.get(self.url).data
+        self.assertEqual((data["bank_qrs_locked"], data["can_manage_bank_qrs"]), (True, False))
+        self.assertEqual(self.set_lock(False).status_code, 403)
+        self.assertTrue(EInvite.objects.get(event=self.event).bank_qrs_locked)
+
+    def test_a_designer_cannot_change_locked_bank_qrs_but_can_edit_the_rest(self):
+        aba = self.with_owner_qr()
+        self.client.force_authenticate(self.designer())
+        theirs = self.upload().data["id"]  # other pictures may still be uploaded
+        draft = self.client.get(self.url).data["draft"]
+        for qrs in ([{"image": theirs, "label": "ABA · Sokha"}], [{"image": aba, "label": "ABA · Someone else"}], []):
+            with self.subTest(qrs=qrs):
+                res = self.save({**draft, "content": {**draft["content"], "bank_qrs": qrs}})
+                self.assertEqual(res.status_code, 403)
+                self.assertEqual(res.data["code"], "bank_qrs_locked")
+        draft["content"]["text"]["en"]["message"] = "See you there"
+        self.assertEqual(self.save(draft).status_code, 200)
+        self.assertEqual(self.publish().status_code, 200)
+        published = EInvite.objects.get(event=self.event).published
+        self.assertEqual(published["content"]["bank_qrs"], [{"image": aba, "label": "ABA · Sokha"}])
+
+    def test_a_designer_cannot_add_bank_qrs_to_a_new_invite(self):
+        self.client.force_authenticate(self.designer())
+        theirs = self.upload().data["id"]
+        res = self.save({"content": {"bank_qrs": [{"image": theirs}]}})
+        self.assertEqual(res.status_code, 403)
+
+    def test_once_unlocked_a_designer_may_change_the_bank_qrs(self):
+        self.with_owner_qr()
+        self.assertEqual(self.set_lock(False).data["bank_qrs_locked"], False)
+        designer = self.designer()
+        self.client.force_authenticate(designer)
+        theirs = self.upload().data["id"]
+        self.assertEqual(self.save({"content": {"bank_qrs": [{"image": theirs}]}}).status_code, 200)
+        self.assertEqual(self.publish().status_code, 200)
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(self.set_lock(True).data["bank_qrs_locked"], True)
+
+    def test_unpublished_bank_qr_changes_go_live_only_when_the_owner_publishes(self):
+        self.with_owner_qr()
+        self.set_lock(False)
+        designer = self.designer()
+        self.client.force_authenticate(designer)
+        theirs = self.upload().data["id"]
+        self.save({"content": {"bank_qrs": [{"image": theirs}]}})  # changed while unlocked, not published
+        self.client.force_authenticate(self.owner)
+        self.set_lock(True)
+        self.client.force_authenticate(designer)
+        res = self.publish()
+        self.assertEqual((res.status_code, res.data["code"]), (403, "bank_qrs_locked"))
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(self.publish().status_code, 200)  # the owner looked at it and publishes it
+
+    def test_the_owner_may_change_bank_qrs_while_locked(self):
+        self.with_owner_qr()
+        new = self.upload().data["id"]
+        self.assertEqual(self.save({"content": {"bank_qrs": [{"image": new, "label": "ACLEDA"}]}}).status_code, 200)
+        self.assertEqual(self.publish().status_code, 200)
+
+    def test_the_lock_must_be_true_or_false(self):
+        self.assertEqual(self.set_lock("no").status_code, 400)
+
     # The Custom frame design: the organizer's own SVG corner, top ornament and divider
 
     def upload_svg(self, content, name="kbach.svg"):

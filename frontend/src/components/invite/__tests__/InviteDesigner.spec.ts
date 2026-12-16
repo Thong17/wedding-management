@@ -32,7 +32,8 @@ const Designer = defineComponent(() => () => h(TooltipProvider, null, () => h(In
 function invite(over: Partial<ApiInvite> = {}): ApiInvite {
   const draft = defaultConfig()
   for (const lang of ['km', 'en'] as const) Object.assign(draft.content.text[lang], { partner1: 'Sokha', partner2: 'Dara' })
-  return { slug: null, status: 'draft', has_changes: false, published_at: null, revision: 0, draft, images: {}, ornaments: {}, ...over }
+  return { slug: null, status: 'draft', has_changes: false, published_at: null, revision: 0, draft, images: {}, ornaments: {},
+    bank_qrs_locked: true, can_manage_bank_qrs: true, ...over }
 }
 
 describe('InviteDesigner', () => {
@@ -94,6 +95,48 @@ describe('InviteDesigner', () => {
     await wrapper.findAll('.toolbar button').find((b) => b.text().includes('Publish'))!.trigger('click')
     await flushPromises()
     expect(calls).toEqual(['save', 'publish {"revision":4}'])
+    wrapper.unmount()
+  })
+
+  it('shows locked bank QR codes read-only to someone who is not the event owner', async () => {
+    const draft = defaultConfig()
+    draft.content.bank_qrs = [{ image: 5, label: 'ABA · Sokha' }]
+    server.use(
+      mswHttp.get(`${API_URL}/events/7/invite/`, () =>
+        HttpResponse.json(invite({ draft, images: { '5': '/media/invites/7/qr.png' }, can_manage_bank_qrs: false })),
+      ),
+    )
+    const wrapper = mount(Designer, { attachTo: document.body })
+    await flushPromises()
+    const bank = wrapper.get('.bank-edit')
+    expect(bank.text()).toContain('locked by the event owner')
+    expect(bank.find('input[type="checkbox"]').exists()).toBe(false) // no lock toggle
+    expect(bank.findAll('.bank-slot')).toHaveLength(1) // no empty slot to add another
+    expect(bank.findAll('button')).toHaveLength(0) // no Change / Remove
+    expect(bank.get('.bank-slot input:not([type="file"])').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('lets the event owner unlock the bank QR codes without losing unsaved changes', async () => {
+    const sent: unknown[] = []
+    server.use(
+      mswHttp.get(`${API_URL}/events/7/invite/`, () => HttpResponse.json(invite())),
+      mswHttp.post(`${API_URL}/events/7/invite/bank-qr-lock/`, async ({ request }) => {
+        sent.push(await request.json())
+        return HttpResponse.json(invite({ bank_qrs_locked: false }))
+      }),
+    )
+    const wrapper = mount(Designer, { attachTo: document.body })
+    await flushPromises()
+    const title = wrapper.findAll('.panel label').find((l) => l.text().startsWith('Title'))!.get('input')
+    await title.setValue('Our Wedding Day')
+    const lock = wrapper.get('.bank-edit input[type="checkbox"]')
+    expect((lock.element as HTMLInputElement).checked).toBe(true)
+    await lock.setValue(false)
+    await flushPromises()
+    expect(sent).toEqual([{ locked: false }])
+    expect((wrapper.get('.bank-edit input[type="checkbox"]').element as HTMLInputElement).checked).toBe(false)
+    expect((title.element as HTMLInputElement).value).toBe('Our Wedding Day') // the unsaved edit is kept
     wrapper.unmount()
   })
 })
