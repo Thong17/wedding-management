@@ -12,6 +12,8 @@ from rest_framework.test import APITestCase
 from events.models import Event, Guest, Permission
 from events.tests.factories import assign, make_client, make_client_admin, make_user
 from invites.models import EInvite, InviteImage
+from invites.tests.khqr import khqr
+from invites.tests.storage import TempBankQrStorage
 
 # A real 1×1 PNG (uploads must be readable pictures: their metadata is stripped).
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
@@ -20,7 +22,7 @@ MEDIA = tempfile.mkdtemp()
 
 
 @override_settings(MEDIA_ROOT=MEDIA)
-class InviteTests(APITestCase):
+class InviteTests(TempBankQrStorage, APITestCase):
     """Designing an event's invitation, publishing it, and what guests can see without logging in."""
 
     @classmethod
@@ -55,6 +57,13 @@ class InviteTests(APITestCase):
             return self.client.get(reverse("public-invite", args=[slug]))
         finally:
             self.client.force_authenticate(self.owner)
+
+    def upload_qr(self, payload=None, content=PNG):
+        """A protected bank QR code (picture + its KHQR text); the response."""
+        return self.client.post(
+            reverse("invite-bank-qrs", args=[self.event.pk]),
+            {"image": SimpleUploadedFile("qr.png", content), "payload": payload or khqr()}, format="multipart",
+        )
 
     def upload(self, content=PNG, name="photo.png"):
         return self.client.post(
@@ -429,16 +438,16 @@ class InviteTests(APITestCase):
     # Bank QR codes
 
     def test_up_to_two_bank_qr_codes_with_labels(self):
-        aba, acleda, third = (self.upload().data["id"] for _ in range(3))
-        qrs = [{"image": aba, "label": " ABA · Sokha "}, {"image": acleda}]
+        aba, acleda, third = (self.upload_qr().data["id"] for _ in range(3))
+        qrs = [{"qr": aba, "label": " ABA · Sokha "}, {"qr": acleda}]
         res = self.save({"content": {"bank_qrs": qrs}}, revision=0)
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.data["draft"]["content"]["bank_qrs"], [{"image": aba, "label": "ABA · Sokha"}, {"image": acleda, "label": ""}])
+        self.assertEqual(res.data["draft"]["content"]["bank_qrs"], [{"qr": aba, "label": "ABA · Sokha"}, {"qr": acleda, "label": ""}])
         slug = self.publish().data["slug"]
         public = self.public(slug).data
         self.assertEqual(len(public["content"]["bank_qrs"]), 2)
-        self.assertEqual(set(public["images"]), {str(aba), str(acleda)})  # their pictures are sent along
-        self.assertEqual(self.save({"content": {"bank_qrs": [{"image": aba}, {"image": acleda}, {"image": third}]}}).status_code, 400)
+        self.assertEqual(set(public["bank_qr_files"]), {str(aba), str(acleda)})  # their checked links are sent along
+        self.assertEqual(self.save({"content": {"bank_qrs": [{"qr": aba}, {"qr": acleda}, {"qr": third}]}}).status_code, 400)
 
     def test_a_bank_qr_code_must_be_one_of_the_invite_s_pictures(self):
         song = self.client.post(
@@ -461,9 +470,9 @@ class InviteTests(APITestCase):
         return self.client.post(reverse("invite-bank-qr-lock", args=[self.event.pk]), {"locked": locked}, format="json")
 
     def with_owner_qr(self):
-        """A published invite whose bank QR the owner chose; returns that picture's id."""
-        aba = self.upload().data["id"]
-        self.assertEqual(self.save({"content": {"bank_qrs": [{"image": aba, "label": "ABA · Sokha"}]}}).status_code, 200)
+        """A published invite whose bank QR the owner chose; returns that code's id."""
+        aba = self.upload_qr().data["id"]
+        self.assertEqual(self.save({"content": {"bank_qrs": [{"qr": aba, "label": "ABA · Sokha"}]}}).status_code, 200)
         self.assertEqual(self.publish().status_code, 200)
         return aba
 
@@ -480,10 +489,12 @@ class InviteTests(APITestCase):
 
     def test_a_designer_cannot_change_locked_bank_qrs_but_can_edit_the_rest(self):
         aba = self.with_owner_qr()
+        spare = self.upload_qr(khqr("other@aba", "SOMEONE ELSE")).data["id"]  # uploaded, not used
         self.client.force_authenticate(self.designer())
-        theirs = self.upload().data["id"]  # other pictures may still be uploaded
+        self.assertEqual(self.upload().status_code, 201)  # other pictures may still be uploaded
+        self.assertEqual(self.upload_qr().status_code, 403)  # but no bank QR codes
         draft = self.client.get(self.url).data["draft"]
-        for qrs in ([{"image": theirs, "label": "ABA · Sokha"}], [{"image": aba, "label": "ABA · Someone else"}], []):
+        for qrs in ([{"qr": spare, "label": "ABA · Sokha"}], [{"qr": aba, "label": "ABA · Someone else"}], []):
             with self.subTest(qrs=qrs):
                 res = self.save({**draft, "content": {**draft["content"], "bank_qrs": qrs}})
                 self.assertEqual(res.status_code, 403)
@@ -492,21 +503,20 @@ class InviteTests(APITestCase):
         self.assertEqual(self.save(draft).status_code, 200)
         self.assertEqual(self.publish().status_code, 200)
         published = EInvite.objects.get(event=self.event).published
-        self.assertEqual(published["content"]["bank_qrs"], [{"image": aba, "label": "ABA · Sokha"}])
+        self.assertEqual(published["content"]["bank_qrs"], [{"qr": aba, "label": "ABA · Sokha"}])
 
     def test_a_designer_cannot_add_bank_qrs_to_a_new_invite(self):
         self.client.force_authenticate(self.designer())
-        theirs = self.upload().data["id"]
-        res = self.save({"content": {"bank_qrs": [{"image": theirs}]}})
-        self.assertEqual(res.status_code, 403)
+        self.assertEqual(self.upload_qr().status_code, 403)
+        self.assertEqual(self.save({"content": {"bank_qrs": []}}).status_code, 200)  # the rest of the design is theirs
 
     def test_once_unlocked_a_designer_may_change_the_bank_qrs(self):
         self.with_owner_qr()
         self.assertEqual(self.set_lock(False).data["bank_qrs_locked"], False)
         designer = self.designer()
         self.client.force_authenticate(designer)
-        theirs = self.upload().data["id"]
-        self.assertEqual(self.save({"content": {"bank_qrs": [{"image": theirs}]}}).status_code, 200)
+        theirs = self.upload_qr().data["id"]
+        self.assertEqual(self.save({"content": {"bank_qrs": [{"qr": theirs}]}}).status_code, 200)
         self.assertEqual(self.publish().status_code, 200)
         self.client.force_authenticate(self.owner)
         self.assertEqual(self.set_lock(True).data["bank_qrs_locked"], True)
@@ -516,8 +526,8 @@ class InviteTests(APITestCase):
         self.set_lock(False)
         designer = self.designer()
         self.client.force_authenticate(designer)
-        theirs = self.upload().data["id"]
-        self.save({"content": {"bank_qrs": [{"image": theirs}]}})  # changed while unlocked, not published
+        theirs = self.upload_qr().data["id"]
+        self.save({"content": {"bank_qrs": [{"qr": theirs}]}})  # changed while unlocked, not published
         self.client.force_authenticate(self.owner)
         self.set_lock(True)
         self.client.force_authenticate(designer)
@@ -528,8 +538,8 @@ class InviteTests(APITestCase):
 
     def test_the_owner_may_change_bank_qrs_while_locked(self):
         self.with_owner_qr()
-        new = self.upload().data["id"]
-        self.assertEqual(self.save({"content": {"bank_qrs": [{"image": new, "label": "ACLEDA"}]}}).status_code, 200)
+        new = self.upload_qr().data["id"]
+        self.assertEqual(self.save({"content": {"bank_qrs": [{"qr": new, "label": "ACLEDA"}]}}).status_code, 200)
         self.assertEqual(self.publish().status_code, 200)
 
     def test_the_lock_must_be_true_or_false(self):

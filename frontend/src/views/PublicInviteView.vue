@@ -133,7 +133,7 @@ onMounted(() => {
 <template>
   <div class="public-invite" :style="{ '--page': barColor }">
     <Transition name="reveal">
-      <InvitationView v-if="state === 'ready' && config" :config="config" :images="invite!.images" :ornaments="invite!.ornaments" :event="invite!.event" :guest-name="guestName" @opened="opened = true" @closed="opened = false" />
+      <InvitationView v-if="state === 'ready' && config" :config="config" :images="invite!.images" :bank-qr-files="invite!.bank_qr_files" :ornaments="invite!.ornaments" :event="invite!.event" :guest-name="guestName" @opened="opened = true" @closed="opened = false" />
     </Transition>
     <!-- While loading: a gold ring filling as the invitation, its fonts and first pictures arrive. -->
     <Transition name="loader">

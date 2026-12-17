@@ -1,4 +1,4 @@
-import type { InviteConfig, InviteImages, InviteOrnaments } from '@/invite/config'
+import type { BankQrFiles, InviteConfig, InviteImages, InviteOrnaments } from '@/invite/config'
 
 import type { GiftMethod, GuestSide } from '@/offline/db'
 
@@ -218,6 +218,8 @@ export interface ApiInvite {
   draft: InviteConfig
   /** Picture id → URL. */
   images: InviteImages
+  /** Protected bank QR codes, id → their checked link and account name. */
+  bank_qr_files: BankQrFiles
   /** SVG drawing id → its markup (the Custom frame design's corner, top ornament and divider). */
   ornaments: InviteOrnaments
   /** While on, only the event's owner may change the bank QR codes (pictures and labels) or publish a change to them. */
@@ -229,6 +231,8 @@ export interface ApiInvite {
 /** A published invitation, as guests get it (no login). Date and venue are already filled in. */
 export type ApiPublicInvite = InviteConfig & {
   images: InviteImages
+  /** The protected bank QR codes the design uses (older cached copies may lack it). */
+  bank_qr_files?: BankQrFiles
   /** The SVG drawings the design uses, id → markup (older cached copies may lack it). */
   ornaments?: InviteOrnaments
   /** The event's date and venue, for the card. */

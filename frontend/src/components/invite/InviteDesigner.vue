@@ -35,6 +35,8 @@ import {
   newMoment,
   newPart,
   withDefaults as fillDefaults,
+  type BankQr,
+  type BankQrFiles,
   type CoverTitleFont,
   type InviteConfig,
   type InviteImages,
@@ -46,7 +48,9 @@ import {
 import { inviteLabels } from '@/invite/labels'
 import { copyText } from '@/utils/clipboard'
 import { confirmDialog } from '@/utils/confirmDialog'
+import { decodeQrImage } from '@/utils/decodeQrImage'
 import { resizeImage } from '@/utils/resizeImage'
+import { parseKhqr } from '@/offline/inviteQr'
 import { pictureSvg } from '@/invite/customOrnaments'
 import { toast } from '@/utils/toast'
 import InvitationView from './InvitationView.vue'
@@ -67,6 +71,8 @@ const draft = ref<InviteConfig>(fillDefaults(null))
 const images = ref<InviteImages>({})
 // The Custom frame design's SVG drawings, id → markup (the previews build the gold masks from it).
 const ornaments = ref<InviteOrnaments>({})
+// Protected bank QR codes: id → their checked link and the account name from the KHQR.
+const bankQrFiles = ref<BankQrFiles>({})
 const slug = ref('')
 const savedKey = ref('')
 const saving = ref(false)
@@ -88,6 +94,7 @@ function apply(data: ApiInvite) {
   draft.value = fillDefaults(data.draft)
   images.value = { ...data.images }
   ornaments.value = { ...data.ornaments }
+  bankQrFiles.value = { ...data.bank_qr_files }
   slug.value = data.slug ?? ''
   savedKey.value = keyOf()
 }
@@ -192,6 +199,7 @@ const isSvg = (file: File) => file.type === 'image/svg+xml' || /\.svg$/i.test(fi
 async function upload(file: File, kind: UploadKind) {
   uploading.value = kind
   try {
+    if (kind === 'bank0' || kind === 'bank1') return await uploadBankQr(file, Number(kind.slice(4)))
     const blob = await resizeImage(file, SHRINK[kind] ?? { maxSide: 2000 }).catch(() => {
       throw new Error(t('invite.unreadable'))
     })
@@ -201,7 +209,6 @@ async function upload(file: File, kind: UploadKind) {
     if (kind === 'hero') c.content.hero_photo = id
     else if (kind === 'gallery') c.content.gallery = [...c.content.gallery, id]
     else if (kind === 'cover') c.animation.cover_image = id
-    else if (kind === 'bank0' || kind === 'bank1') setBankQr(Number(kind.slice(4)), id)
     else {
       c.animation.emblem_image = id
       c.animation.emblem = 'image'
@@ -266,11 +273,28 @@ const imageUrl = (id: number | null) => (id != null ? images.value[String(id)] ?
 
 // Bank QR codes: slot 1 and 2. Replacing one keeps its label; removing the first moves the second up.
 const bankSlots = computed(() => Array.from({ length: Math.min(MAX_BANK_QRS, draft.value.content.bank_qrs.length + 1) }, (_, i) => i))
-function setBankQr(slot: number, image: number) {
+function setBankQr(slot: number, qr: number) {
   const list = draft.value.content.bank_qrs
-  if (list[slot]) list[slot].image = image
-  else list.push({ image, label: '' })
+  list.splice(slot, 1, { qr, label: list[slot]?.label ?? '' })
 }
+/**
+ * A bank QR code: its KHQR text is read from the picture here (the server checks its checksum and keeps it
+ * with the picture, so the code can't be swapped later without guests being told it's invalid).
+ */
+async function uploadBankQr(file: File, slot: number) {
+  const payload = await decodeQrImage(file)
+  if (!payload || !parseKhqr(payload)) throw new Error(t('invite.bankNotKhqr'))
+  const blob = await resizeImage(file, SHRINK[slot === 0 ? 'bank0' : 'bank1']!).catch(() => {
+    throw new Error(t('invite.unreadable'))
+  })
+  const { id, url, account_name } = await invitesApi.uploadBankQr(props.event.id, blob, payload.trim())
+  bankQrFiles.value = { ...bankQrFiles.value, [String(id)]: { url, account_name } }
+  setBankQr(slot, id)
+}
+const bankQrUrl = (qr: BankQr | undefined) =>
+  !qr ? null : 'qr' in qr ? bankQrFiles.value[String(qr.qr)]?.url ?? null : imageUrl(qr.image)
+const bankAccount = (qr: BankQr | undefined) => (qr && 'qr' in qr ? bankQrFiles.value[String(qr.qr)]?.account_name ?? '' : '')
+const isLegacyBankQr = (qr: BankQr | undefined) => !!qr && !('qr' in qr)
 function removeBankQr(slot: number) {
   draft.value.content.bank_qrs = draft.value.content.bank_qrs.filter((_, i) => i !== slot)
 }
@@ -647,7 +671,7 @@ function replaySide() {
                 <div v-for="slot in shownBankSlots" :key="slot" class="bank-slot">
                   <InviteImagePicker
                     :label="t('invite.bankQrN', { n: slot + 1 })"
-                    :url="imageUrl(draft.content.bank_qrs[slot]?.image ?? null)"
+                    :url="bankQrUrl(draft.content.bank_qrs[slot])"
                     :disabled="bankQrsReadOnly"
                     :busy="uploading === `bank${slot}`"
                     @pick="upload($event, slot === 0 ? 'bank0' : 'bank1')"
@@ -661,6 +685,12 @@ function replaySide() {
                     :aria-label="t('invite.bankLabel')"
                     :placeholder="t('invite.bankLabelPlaceholder')"
                   />
+                  <p v-if="bankAccount(draft.content.bank_qrs[slot])" class="small bank-account">
+                    <AppIcon name="shield" :size="14" /> {{ t('invite.bankAccount', { name: bankAccount(draft.content.bank_qrs[slot]) }) }}
+                  </p>
+                  <p v-else-if="isLegacyBankQr(draft.content.bank_qrs[slot])" class="small bank-legacy" role="note">
+                    <AppIcon name="info" :size="14" /> {{ t('invite.bankLegacy') }}
+                  </p>
                 </div>
               </div>
               <InviteImagePicker
@@ -885,7 +915,7 @@ function replaySide() {
           </div>
           <div class="preview-area">
             <InvitePreviewFrame :device="sideDevice">
-              <InvitationView ref="sideView" :config="draft" :images="images" :ornaments="ornaments" :event="eventFacts" :language="editLang" start-open />
+              <InvitationView ref="sideView" :config="draft" :images="images" :bank-qr-files="bankQrFiles" :ornaments="ornaments" :event="eventFacts" :language="editLang" start-open />
             </InvitePreviewFrame>
           </div>
         </div>
@@ -914,7 +944,7 @@ function replaySide() {
         </div>
         <div class="preview-stage">
           <InvitePreviewFrame :device="previewDevice">
-            <InvitationView :key="previewKey" :config="draft" :images="images" :ornaments="ornaments" :event="eventFacts" />
+            <InvitationView :key="previewKey" :config="draft" :images="images" :bank-qr-files="bankQrFiles" :ornaments="ornaments" :event="eventFacts" />
           </InvitePreviewFrame>
         </div>
       </div>
@@ -991,6 +1021,9 @@ textarea { resize: vertical; }
 .lang-tabs { margin-top: -4px; }
 .bank-edit { display: flex; flex-direction: column; gap: 10px; }
 .bank-slot { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--c-border); border-radius: 10px; background: var(--c-bg); }
+.bank-account, .bank-legacy { display: flex; align-items: center; gap: 6px; margin: 0; }
+.bank-account { color: var(--c-muted); }
+.bank-legacy { color: var(--c-warn); }
 .part-edit { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--c-border); border-radius: 10px; background: var(--c-bg); }
 .part-head { gap: 4px; }
 .part-head .btn-icon, .moment-actions .btn-icon { width: 32px; height: 32px; min-height: 32px; padding: 0; justify-content: center; }

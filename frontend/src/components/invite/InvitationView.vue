@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, provide, ref, watch } from 'vue'
 import { InviteAudio, saveSoundPreference, soundPreference, type SoundSettings } from '@/invite/audio'
-import { viewIn, type InviteConfig, type InviteImages, type InviteLanguage, type InviteOrnaments } from '@/invite/config'
+import { viewIn, type BankQrFiles, type OpenBankQr, type InviteConfig, type InviteImages, type InviteLanguage, type InviteOrnaments } from '@/invite/config'
 import { CUSTOM_DIVIDER, customOrnamentLook, isCustomDesign } from '@/invite/customOrnaments'
 import { FONT_PAIRINGS, loadFonts } from '@/invite/fonts'
 import { inviteLabels } from '@/invite/labels'
@@ -25,6 +25,8 @@ const props = withDefaults(
   defineProps<{
     config: InviteConfig
     images: InviteImages
+    /** Protected bank QR codes, id → their checked link and account name. */
+    bankQrFiles?: BankQrFiles | null
     /** The Custom frame design's SVG drawings, id → markup. */
     ornaments?: InviteOrnaments | null
     /** The event, for its date and venue where the design leaves them blank (public data has them). */
@@ -36,7 +38,7 @@ const props = withDefaults(
     /** The guest's name for the cover, from the link (?guest_name_en=...&guest_name_kh=...). */
     guestName?: { en?: string; km?: string } | null
   }>(),
-  { ornaments: null, event: null, startOpen: false, language: null, guestName: null },
+  { bankQrFiles: null, ornaments: null, event: null, startOpen: false, language: null, guestName: null },
 )
 // The Custom frame design: the organizer's own corner, top ornament and divider (classes and CSS variables).
 const customLook = computed(() => customOrnamentLook(props.config.design, props.ornaments ?? undefined))
@@ -165,7 +167,7 @@ const coverMode = computed(() => (phase.value === 'opening' ? 'opening' : phase.
 // They start once the doors are gone, so they don't compete with the opening for frames.
 const backgroundParticles = computed(() => props.config.animation.enabled && props.config.animation.particles && (phase.value === 'open' || phase.value === 'closing'))
 // A bank QR code tapped in the card, shown over the whole invitation.
-const bankQr = ref<{ url: string; label: string } | null>(null)
+const bankQr = ref<OpenBankQr | null>(null)
 // A gallery photo tapped in the card, shown full size over everything.
 const photos = ref<string[]>([])
 const photoIndex = ref<number | null>(null)
@@ -211,6 +213,7 @@ defineExpose({ replay, close, phase, language })
           :config="config"
           :content="content"
           :images="images"
+          :bank-qr-files="bankQrFiles ?? {}"
           :labels="labels"
           :names-font="pairing.names"
           :text-font="pairing.text"

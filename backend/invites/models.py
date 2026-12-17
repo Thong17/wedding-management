@@ -5,6 +5,8 @@ from django.db import models
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
 
+from accounts.storage import private_storage
+
 
 class EInvite(models.Model):
     """An event's digital invitation: the draft being designed and the snapshot guests see.
@@ -73,7 +75,37 @@ class InviteImage(models.Model):
         return self.file.name
 
 
+def bank_qr_path(instance, filename):
+    ext = filename.rsplit(".", 1)[-1].lower()
+    return f"bank-qrs/{instance.invite.event_id}/{uuid.uuid4().hex}.{ext}"
+
+
+class BankQr(models.Model):
+    """A bank QR code for gifts, protected against being swapped (see invites.bank_qr).
+
+    The picture is kept on the private storage (never under /media/) and only reaches guests through
+    GET /api/bank-qrs/<token>/, which checks it on every request: the file must still have the `sha256`
+    taken at upload, and the record must still carry its `seal` (an HMAC with the server's secret key
+    over id, invite, hash and KHQR text), so neither the file nor the record can be changed unnoticed.
+    """
+
+    invite = models.ForeignKey(EInvite, on_delete=models.CASCADE, related_name="bank_qr_files")
+    file = models.FileField(storage=private_storage, upload_to=bank_qr_path)
+    # The KHQR text the code holds (decoded in the browser, its checksum verified here).
+    payload = models.CharField(max_length=512)
+    sha256 = models.CharField(max_length=64)
+    seal = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["id"]
+
+    def __str__(self):
+        return self.file.name
+
+
 @receiver(post_delete, sender=InviteImage)
+@receiver(post_delete, sender=BankQr)
 def _delete_image_file(sender, instance, **kwargs):
     """Remove the stored file too, also when the invite or its event is deleted (cascade)."""
     if instance.file:

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, watch, type Directive } from 'vue'
-import type { InviteConfig, InviteImages, InviteView, OrnateArea } from '@/invite/config'
+import { computed, onBeforeUnmount, ref, watch, type Directive } from 'vue'
+import { bankQrRefused } from '@/invite/bankQr'
+import type { BankQrFiles, InviteConfig, InviteImages, InviteView, OpenBankQr, OrnateArea } from '@/invite/config'
 import { formatInviteDate, formatInviteTime, type InviteLabels } from '@/invite/labels'
 import { isCustomDesign } from '@/invite/customOrnaments'
 import InviteBackdropNumber from './InviteBackdropNumber.vue'
@@ -21,6 +22,8 @@ const props = withDefaults(
     /** The words in the language shown, with the event's date and venue already filled in. */
     content: InviteView
     images: InviteImages
+    /** Protected bank QR codes, id → their checked link and account name. */
+    bankQrFiles?: BankQrFiles
     labels: InviteLabels
     namesFont: string
     textFont: string
@@ -29,7 +32,7 @@ const props = withDefaults(
     /** The opening has finished: heavier work (the programme road's scroll animation) waits for this. */
     settled?: boolean
   }>(),
-  { active: true, settled: true },
+  { active: true, settled: true, bankQrFiles: () => ({}) },
 )
 
 const design = computed(() => props.config.design)
@@ -52,11 +55,21 @@ const gallery = computed(() => props.content.gallery.map((id) => img(id)).filter
 const thanks = computed(() => props.content.thanks || props.labels.defaultThanks)
 const apology = computed(() => props.content.apology || props.labels.defaultApology)
 const bankQrs = computed(() =>
-  props.content.bank_qrs.flatMap((qr) => {
+  props.content.bank_qrs.flatMap((qr): OpenBankQr[] => {
+    if ('qr' in qr) {
+      const file = props.bankQrFiles[String(qr.qr)]
+      return file ? [{ url: file.url, label: qr.label, accountName: file.account_name, verified: true }] : []
+    }
     const url = img(qr.image)
-    return url ? [{ url, label: qr.label }] : []
+    return url ? [{ url, label: qr.label, accountName: '', verified: false }] : []
   }),
 )
+// Protected codes the server refused (their picture or record was changed): shown as a warning, never as a code.
+// A picture that fails to load is only taken as refused when the server says so (409).
+const invalidQrs = ref(new Set<string>())
+async function qrFailed(qr: OpenBankQr) {
+  if (qr.verified && (await bankQrRefused(qr.url))) invalidQrs.value = new Set(invalidQrs.value).add(qr.url)
+}
 /*
  * The countdown's moment: the first programme day (the earliest dated part) at its first moment's time,
  * else the event's date at midnight. In Cambodia's time (UTC+7), wherever the guest is.
@@ -86,7 +99,7 @@ const timeline = computed(() =>
 // Tapping a bank QR code or a gallery photo: InvitationView shows it (InviteQrDialog, InviteLightbox) over
 // the whole invitation, not inside the card, so it covers everything, the corner buttons included.
 const emit = defineEmits<{
-  openQr: [qr: { url: string; label: string }]
+  openQr: [qr: OpenBankQr]
   openPhoto: [photos: string[], index: number]
 }>()
 
@@ -284,10 +297,13 @@ onBeforeUnmount(() => observer?.disconnect())
             class="bank-qr invite-frame"
             :class="{ 'invite-ornate': ornate('gifts') }"
             :aria-label="qr.label || labels.gift"
+            :disabled="invalidQrs.has(qr.url)"
             @click="emit('openQr', qr)"
           >
-            <img :src="qr.url" alt="" loading="lazy" />
+            <p v-if="invalidQrs.has(qr.url)" class="bank-invalid" role="alert">{{ labels.qrInvalid }}</p>
+            <img v-else :src="qr.url" alt="" loading="lazy" @error="qrFailed(qr)" />
             <span v-if="qr.label" class="bank-label">{{ qr.label }}</span>
+            <span v-if="qr.accountName && !invalidQrs.has(qr.url)" class="bank-account">{{ qr.accountName }}</span>
           </button>
         </div>
         <p v-reveal="3" class="gift-hint">{{ labels.giftHint }}</p>
@@ -486,6 +502,8 @@ onBeforeUnmount(() => observer?.disconnect())
 .bank-qr:hover { transform: translateY(-2px); --ornate-shadow: 0 14px 32px rgb(0 0 0 / 0.14); }
 .bank-qr img { width: 100%; aspect-ratio: 1; object-fit: contain; display: block; }
 .bank-label { font-size: 0.9em; font-weight: 600; text-align: center; line-height: 1.3; }
+.bank-account { font-size: 0.8em; letter-spacing: 0.04em; text-align: center; opacity: 0.8; }
+.bank-invalid { margin: 0; padding: 12px; font-size: 0.85em; line-height: 1.4; text-align: center; color: #9b1c1c; background: #fdecec; border-radius: 8px; }
 .gift-hint { margin: 0; font-size: 0.85em; opacity: 0.75; max-width: 28em; }
 
 

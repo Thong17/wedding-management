@@ -165,6 +165,64 @@ describe('InvitationView', () => {
     wrapper.unmount()
   })
 
+  function withProtectedQr() {
+    const c = config()
+    c.animation.enabled = false
+    c.content.bank_qrs = [{ qr: 5, label: 'ABA' }]
+    const bankQrFiles = { '5': { url: 'http://x/api/bank-qrs/5:sig/', account_name: 'SOKHA CHAN' } }
+    return mount(InvitationView, { props: { config: c, images: {}, bankQrFiles, event }, attachTo: document.body })
+  }
+
+  it('shows a protected code from its checked link, with the account holder named in the code', async () => {
+    const wrapper = withProtectedQr()
+    const code = wrapper.get('button.bank-qr')
+    expect(code.get('img').attributes('src')).toBe('http://x/api/bank-qrs/5:sig/')
+    expect(code.get('.bank-account').text()).toBe('SOKHA CHAN')
+    await code.trigger('click')
+    // The name to check in the banking app is the one inside the code, not just the label.
+    expect(wrapper.get('.qr-note').text()).toContain('is “SOKHA CHAN”')
+    wrapper.unmount()
+  })
+
+  it('does not call a code invalid when its picture fails to load but the server accepts it', async () => {
+    const wrapper = withProtectedQr()
+    vi.useRealTimers()
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(new Blob(['png']), { status: 200 }))
+    await wrapper.get('button.bank-qr img').trigger('error') // e.g. a network hiccup, or the browser blocking it
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith('http://x/api/bank-qrs/5:sig/', { cache: 'no-store' }))
+    await flushPromises()
+    expect(wrapper.find('.bank-invalid').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('warns instead of showing a protected code the server refused', async () => {
+    const wrapper = withProtectedQr()
+    vi.useRealTimers()
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{"code":"bank_qr_invalid"}', { status: 409 }))
+    await wrapper.get('button.bank-qr img').trigger('error') // the server answered 409: the picture was changed
+    await vi.waitFor(() => expect(wrapper.find('.bank-invalid').exists()).toBe(true))
+    const code = wrapper.get('button.bank-qr')
+    expect(code.find('img').exists()).toBe(false)
+    expect(code.get('.bank-invalid').text()).toContain('could not be verified')
+    expect(code.attributes('disabled')).toBeDefined()
+    expect(code.find('.bank-account').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('never saves a protected code the server refuses when the dialog fetches it', async () => {
+    const wrapper = withProtectedQr()
+    await wrapper.get('button.bank-qr').trigger('click')
+    vi.useRealTimers()
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{"code":"bank_qr_invalid"}', { status: 409 }))
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    await wrapper.get('.qr-btn.primary').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('.qr-invalid').exists()).toBe(true))
+    expect(wrapper.find('.qr-image').exists()).toBe(false)
+    expect(wrapper.find('.qr-btn.primary').exists()).toBe(false)
+    expect(open).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('asks to check the account name even when the code has no label, and downloads where sharing is missing', async () => {
     const wrapper = withBankQrs()
     await wrapper.findAll('button.bank-qr')[1].trigger('click')

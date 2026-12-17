@@ -234,10 +234,27 @@ export type InviteView = InviteText &
     venue: string
   }
 
-/** A bank QR code for gifts: an uploaded picture and an optional label (bank or account name). */
-export interface BankQr {
-  image: number
+/**
+ * A bank QR code for gifts, with an optional label (bank or account name). `qr`: a protected code (its
+ * picture checked by the server each time it's loaded, see bank_qr_files); `image`: an ordinary picture,
+ * as codes were before they were protected (kept where it is, but new codes are protected ones).
+ */
+export type BankQr = { qr: number; label: string } | { image: number; label: string }
+
+/** A protected bank QR code's checked link and the account holder's name read from its KHQR. */
+export interface BankQrFile {
+  url: string
+  account_name: string
+}
+export type BankQrFiles = Record<string, BankQrFile>
+
+/** A bank QR code as the invitation shows it (card and dialog). `accountName`: from a protected code's KHQR. */
+export interface OpenBankQr {
+  url: string
   label: string
+  accountName: string
+  /** The server checks this picture each time it's loaded (a protected code). */
+  verified: boolean
 }
 
 /** Screens the editor can preview on. */
@@ -346,7 +363,9 @@ export function withDefaults(config: (Partial<Omit<InviteConfig, 'content'>> & {
       timeline: (stored.timeline ?? []).map(completePart),
       hero_photo: stored.hero_photo ?? null,
       gallery: stored.gallery ?? [],
-      bank_qrs: (stored.bank_qrs ?? []).map((qr) => ({ image: qr.image, label: qr.label ?? '' })),
+      bank_qrs: (stored.bank_qrs ?? []).map((qr): BankQr =>
+        'qr' in qr && qr.qr != null ? { qr: qr.qr, label: qr.label ?? '' } : { image: (qr as { image: number }).image, label: qr.label ?? '' },
+      ),
       backdrop_number: stored.backdrop_number ?? '',
       backdrop_suffix: stored.backdrop_suffix ?? '',
     },

@@ -5,6 +5,7 @@ from datetime import timedelta
 
 from django.core.files.base import ContentFile
 from django.db import transaction
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.text import slugify
@@ -20,8 +21,14 @@ from accounts.uploads import ImageError, audio_extension, image_extension, strip
 from events import access
 from events.models import Event, Permission
 
-from .config import LANGUAGES, bank_qrs_of, clean_config, default_config, file_ids_in, upgrade
-from .models import EInvite, InviteImage
+from accounts.alerts import security_alert
+from events.invite_qr import is_valid_khqr
+
+from . import bank_qr
+from .config import (
+    LANGUAGES, bank_qr_ids_in, bank_qrs_of, clean_config, default_config, file_ids_in, legacy_bank_images_in, upgrade,
+)
+from .models import BankQr, EInvite, InviteImage
 from .svg import MAX_BYTES_WITH_PICTURE as MAX_SVG_UPLOAD_BYTES, SvgError, sanitize_svg
 
 logger = logging.getLogger(__name__)
@@ -45,6 +52,21 @@ def _event_for_editing(request, event_pk):
 def _image_urls(request, invite, ids=None):
     images = invite.images.all() if ids is None else invite.images.filter(id__in=ids)
     return {str(img.id): request.build_absolute_uri(img.file.url) for img in images}
+
+
+def _bank_qr_files(request, invite, ids=None):
+    """Protected bank QR codes, id → {"url": their checked link, "account_name": from the KHQR}."""
+    qrs = invite.bank_qr_files.all() if ids is None else invite.bank_qr_files.filter(id__in=ids)
+    return {str(qr.id): {"url": bank_qr.signed_url(request, qr), "account_name": bank_qr.account_name(qr.payload)} for qr in qrs}
+
+
+def _clean(invite, data, event):
+    """`clean_config` with this invite's uploads: its pictures, its protected bank QR codes, and the pictures
+    already in use as (older, unprotected) bank QR codes, which may stay."""
+    files = dict(invite.images.values_list("id", "kind")) if invite.pk else {}
+    bank_qr_ids = set(invite.bank_qr_files.values_list("id", flat=True)) if invite.pk else set()
+    legacy = legacy_bank_images_in(invite.draft) | legacy_bank_images_in(invite.published) if invite.pk else set()
+    return clean_config(data, files, event, bank_qr_ids, legacy)
 
 
 def _ornaments(invite, ids=None):
@@ -71,7 +93,7 @@ def _editor_payload(request, event, invite):
     if invite is None:
         return {
             "slug": None, "status": "draft", "has_changes": False, "published_at": None, "revision": 0,
-            "draft": default_config(event), "images": {}, "ornaments": {},
+            "draft": default_config(event), "images": {}, "ornaments": {}, "bank_qr_files": {},
             "bank_qrs_locked": True, "can_manage_bank_qrs": can_manage_bank_qrs,
         }
     return {
@@ -84,6 +106,7 @@ def _editor_payload(request, event, invite):
         "revision": invite.revision,
         "draft": upgrade(invite.draft),
         "images": _image_urls(request, invite),
+        "bank_qr_files": _bank_qr_files(request, invite),
         # Only the drawings the draft or the published design use (each can carry a picture of up to 1 MB).
         "ornaments": _ornaments(invite, file_ids_in(invite.draft) | file_ids_in(invite.published)),
     }
@@ -120,9 +143,12 @@ def _new_slug(config):
 def _remove_unused_images(invite):
     """Delete pictures neither the draft nor the published design uses, past the grace period."""
     used = file_ids_in(invite.draft) | file_ids_in(invite.published)
-    stale = invite.images.exclude(id__in=used).filter(created_at__lt=timezone.now() - UNUSED_IMAGE_GRACE)
-    for image in stale:
-        image.delete()  # the file goes too (models._delete_image_file)
+    old = timezone.now() - UNUSED_IMAGE_GRACE
+    stale = invite.images.exclude(id__in=used).filter(created_at__lt=old)
+    used_qrs = bank_qr_ids_in(invite.draft) | bank_qr_ids_in(invite.published)
+    stale_qrs = invite.bank_qr_files.exclude(id__in=used_qrs).filter(created_at__lt=old)
+    for upload in [*stale, *stale_qrs]:
+        upload.delete()  # the file goes too (models._delete_image_file)
 
 
 def _check_revision(request, invite):
@@ -165,8 +191,7 @@ class InviteView(APIView):
             return conflict
         if invite is None:
             invite = EInvite(event=event)
-        files = dict(invite.images.values_list("id", "kind")) if invite.pk else {}
-        draft = clean_config(request.data.get("draft"), files, event)
+        draft = _clean(invite, request.data.get("draft"), event)
         # A new invite (not stored yet) starts locked, with no bank QR codes to keep.
         if _bank_qrs_locked_for(request.user, event, invite) and bank_qrs_of(draft) != bank_qrs_of(invite.draft if invite.pk else None):
             return _bank_qrs_locked_response("The bank QR codes are locked by the event's owner.")
@@ -247,7 +272,7 @@ def _store_upload(request, event, upload, ext, kind, field):
     """Keep an uploaded file for the event's invite (creating the invite if needed) → 201 {"id", "url"}."""
     invite, _ = EInvite.objects.select_for_update().get_or_create(event=event, defaults={"draft": default_config(event)})
     _remove_unused_images(invite)
-    if invite.images.count() >= MAX_IMAGES:
+    if invite.images.count() + invite.bank_qr_files.count() >= MAX_IMAGES:
         raise ValidationError({field: f"This invitation already has {MAX_IMAGES} files. Remove some first."})
     stored = InviteImage(invite=invite, kind=kind)
     stored.file.save(f"{kind}.{ext}", upload, save=False)
@@ -322,6 +347,101 @@ class InviteAudioView(APIView):
         return _store_upload(request, event, upload, ext, InviteImage.Kind.AUDIO, "audio")
 
 
+class BankQrUploadView(APIView):
+    """POST multipart {"image", "payload"} → {"id", "url", "account_name"}: a bank QR code for gifts, protected.
+
+    `payload` is the KHQR text the browser read from the picture; its checksum must be right. The picture
+    (checked and stripped of metadata like any other) goes to the private storage, and the record keeps the
+    text, the file's hash and a seal over both, so GET /api/bank-qrs/<token>/ can tell if either changes.
+    """
+
+    parser_classes = [MultiPartParser]
+
+    @transaction.atomic
+    def post(self, request, event_pk):
+        event = _event_for_editing(request, event_pk)
+        invite, _ = EInvite.objects.select_for_update().get_or_create(event=event, defaults={"draft": default_config(event)})
+        if _bank_qrs_locked_for(request.user, event, invite):
+            return _bank_qrs_locked_response("The bank QR codes are locked by the event's owner.")
+        upload = request.FILES.get("image")
+        if upload is None:
+            raise ValidationError({"image": "Choose a picture of the bank QR code."})
+        if upload.size > IMAGE_MAX_BYTES:
+            raise ValidationError({"image": "The picture must be 5 MB or smaller."})
+        ext = image_extension(upload)
+        if ext is None:
+            raise ValidationError({"image": "Upload a JPEG, PNG, WebP or GIF picture."})
+        payload = str(request.data.get("payload") or "").strip()
+        if len(payload) > BankQr._meta.get_field("payload").max_length or not is_valid_khqr(payload):
+            raise ValidationError({"payload": "This isn't a bank KHQR code (or it couldn't be read). Use the QR code from your banking app."})
+        try:
+            data = strip_image_metadata(upload.read(), ext)
+        except ImageError:
+            raise ValidationError({"image": "This picture could not be read. Try another one."}) from None
+        _remove_unused_images(invite)
+        if invite.images.count() + invite.bank_qr_files.count() >= MAX_IMAGES:
+            raise ValidationError({"image": f"This invitation already has {MAX_IMAGES} files. Remove some first."})
+        qr = BankQr(invite=invite, payload=payload, sha256=bank_qr.sha256_of(data))
+        qr.file.save(f"bank-qr.{ext}", ContentFile(data), save=False)
+        qr.save()  # the id is part of the seal
+        qr.seal = bank_qr.seal_of(qr)
+        qr.save(update_fields=["seal"])
+        return Response(
+            {"id": qr.id, "url": bank_qr.signed_url(request, qr), "account_name": bank_qr.account_name(payload)},
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class BankQrFileThrottle(AnonRateThrottle):
+    rate = "300/minute"
+
+
+# Bank QR pictures as served: their type from the stored extension, and, opened on their own, unable to run
+# or load anything (as Caddy serves the other uploads).
+_BANK_QR_TYPES = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp", "gif": "image/gif"}
+
+
+class BankQrFileView(APIView):
+    """GET → a protected bank QR picture, for anyone with its link (no login), checked on every request.
+
+    The bytes are sent only if the stored file still has the hash taken at upload and the record still
+    carries its seal. Otherwise 409 "Invalid QR code", and a security alert (log, and Telegram when set up):
+    a guest is never shown a code that was swapped.
+    """
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [BankQrFileThrottle]
+
+    def get(self, request, token):
+        qr_id = bank_qr.qr_id_from_token(token)
+        qr = BankQr.objects.select_related("invite").filter(id=qr_id).first() if qr_id else None
+        if qr is None:
+            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+        data = bank_qr.verify(qr)
+        if data is None:
+            security_alert(
+                f"bank-qr:{qr.id}",
+                f"Bank QR code {qr.id} of event {qr.invite.event_id} (invitation {qr.invite.slug or 'not published'}) "
+                f"failed its check and was not shown: {bank_qr.failure_reason(qr)}.",
+            )
+            return Response({"detail": "Invalid QR code.", "code": "bank_qr_invalid"}, status=status.HTTP_409_CONFLICT)
+        etag = f'"{qr.sha256}"'
+        # The picture's own type on the 304 too: Django's default (text/html) with nosniff makes browsers
+        # block the image when the page is on another origin (Chrome's opaque response blocking).
+        content_type = _BANK_QR_TYPES.get(qr.file.name.rsplit(".", 1)[-1].lower(), "application/octet-stream")
+        if etag in request.headers.get("If-None-Match", ""):
+            response = HttpResponse(status=status.HTTP_304_NOT_MODIFIED, content_type=content_type)
+        else:
+            response = HttpResponse(data, content_type=content_type)
+        response["ETag"] = etag
+        # Checked again on every view (a 304 when unchanged), so a swap reaches no one.
+        response["Cache-Control"] = "no-cache"
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+        return response
+
+
 class PublicInviteThrottle(AnonRateThrottle):
     rate = "120/minute"
 
@@ -346,13 +466,17 @@ class PublicInviteView(APIView):
         if invite is None:
             return Response({"detail": "Invitation not found."}, status=status.HTTP_404_NOT_FOUND)
         try:
-            config = clean_config(invite.published, dict(invite.images.values_list("id", "kind")), invite.event)
+            config = clean_config(
+                invite.published, dict(invite.images.values_list("id", "kind")), invite.event,
+                set(invite.bank_qr_files.values_list("id", flat=True)), legacy_bank_images_in(invite.published),
+            )
         except ValidationError:  # stored before a rule tightened: show it as it was
             config = upgrade(invite.published)
         response = Response({
             **config,
             "event": {"date": invite.event.date.isoformat(), "venue": invite.event.venue},
             "images": _image_urls(request, invite, file_ids_in(config)),
+            "bank_qr_files": _bank_qr_files(request, invite, bank_qr_ids_in(config)),
             "ornaments": _ornaments(invite, file_ids_in(config)),
         })
         # Browsers may reuse it briefly (the page's early request and the app's share one download) and

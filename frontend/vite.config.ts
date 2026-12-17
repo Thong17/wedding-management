@@ -61,6 +61,18 @@ export default defineConfig({
             },
           },
           {
+            // Protected bank QR codes: always asked of the server (it checks the picture each time, and refuses
+            // a changed one); the last copy that passed is used only offline. A refusal (409) is never cached,
+            // and there is no timeout, so a slow network can't bring back an older copy instead of a refusal.
+            urlPattern: ({ url }) => url.pathname.startsWith('/api/bank-qrs/'),
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'bank-qrs',
+              expiration: { maxEntries: 50, maxAgeSeconds: 60 * 60 * 24 * 90 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
+          {
             // A published invitation: the latest when the network answers within 4 s, else the last copy.
             urlPattern: ({ url }) => url.pathname.startsWith('/api/public/invites/'),
             handler: 'NetworkFirst',

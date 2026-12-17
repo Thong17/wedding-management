@@ -178,3 +178,17 @@ if not DEBUG:
 
 # Gift sync limits
 GIFT_SYNC_MAX_BATCH = 100
+
+# Security alerts (accounts.alerts), e.g. a bank QR code found changed: always in the "security" log, and
+# also sent to this Telegram chat when both are set (a bot from @BotFather; see docs/deploy.md).
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
+
+# Django's own logging stays as it is; security events go to the console (docker compose logs).
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {"security": {"format": "SECURITY %(asctime)s %(levelname)s %(message)s"}},
+    "handlers": {"security": {"class": "logging.StreamHandler", "formatter": "security"}},
+    "loggers": {"security": {"handlers": ["security"], "level": "INFO", "propagate": False}},
+}

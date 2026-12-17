@@ -187,6 +187,15 @@ export const invitesApi = {
     form.append('image', image, image.type === 'image/png' ? 'image.png' : 'image.jpg')
     return http.post<{ id: number; url: string }>(`/events/${eventId}/invite/images/`, form, { timeout: 60_000 }).then((r) => r.data)
   },
+  /** A bank QR code for gifts: its picture and the KHQR text read from it (checked by the server). */
+  uploadBankQr(eventId: number, image: Blob, payload: string) {
+    const form = new FormData()
+    form.append('image', image, image.type === 'image/png' ? 'qr.png' : 'qr.jpg')
+    form.append('payload', payload)
+    return http
+      .post<{ id: number; url: string; account_name: string }>(`/events/${eventId}/invite/bank-qrs/`, form, { timeout: 60_000 })
+      .then((r) => r.data)
+  },
   /** An SVG drawing for the Custom frame design; the server returns it cleaned, as `markup`. */
   uploadOrnament(eventId: number, svg: File) {
     const form = new FormData()

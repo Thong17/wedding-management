@@ -421,10 +421,12 @@ def upgrade(data):
     return data
 
 
-def clean_config(data, files, event=None):
+def clean_config(data, files, event=None, bank_qr_ids=frozenset(), legacy_bank_images=frozenset()):
     """A complete, valid design from submitted `data`. `files`: this invite's uploads, id → kind
     ("image", "audio" or "svg"). Fields left out get their defaults (with `event`, the couple's names
-    suggested from its name)."""
+    suggested from its name). `bank_qr_ids`: this invite's protected bank QR codes (BankQr ids);
+    `legacy_bank_images`: pictures already in use as bank QR codes before they were protected, which may
+    stay (new codes must be protected ones)."""
     if not isinstance(data, dict):
         raise ValidationError({"draft": "Send the design as an object."})
     data = upgrade(data)
@@ -475,36 +477,61 @@ def clean_config(data, files, event=None):
                     raise ValidationError({field: unknown})
                 config[section][key] = value
 
-    config["content"]["bank_qrs"] = _bank_qrs((data.get("content") or {}).get("bank_qrs"), files)
+    config["content"]["bank_qrs"] = _bank_qrs(
+        (data.get("content") or {}).get("bank_qrs"), files, bank_qr_ids, legacy_bank_images,
+    )
     return config
 
 
-# Bank QR codes for gifts (content.bank_qrs): at most two, each a picture with an optional label (the
-# bank or the account name, e.g. "ABA · Sokha Chan"), shown below the message.
+# Bank QR codes for gifts (content.bank_qrs): at most two, each with an optional label (the bank or the
+# account name, e.g. "ABA · Sokha Chan"), shown below the message. Each is either {"qr": id}, a protected
+# code (invites.models.BankQr: checked on every request), or {"image": id}, an ordinary picture as codes
+# were before; those may stay where they already are, but new codes are protected ones.
 MAX_BANK_QRS = 2
 _label = _text(80)
 
 
-def _bank_qrs(value, files):
+def _is_id(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _bank_qrs(value, files, bank_qr_ids, legacy_images):
     field = "content.bank_qrs"
     entries = []
     for i, given in enumerate(_list(value, field, MAX_BANK_QRS)):
         where = f"{field}.{i}"
         given = _object(given, where)
-        image = given.get("image")
-        if isinstance(image, bool) or not isinstance(image, int) or files.get(image) != "image":
-            raise ValidationError({f"{where}.image": "Unknown picture."})
-        entries.append({"image": image, "label": _label(given.get("label"), f"{where}.label")})
+        label = _label(given.get("label"), f"{where}.label")
+        qr, image = given.get("qr"), given.get("image")
+        if qr is not None:
+            if not _is_id(qr) or qr not in bank_qr_ids:
+                raise ValidationError({f"{where}.qr": "Unknown bank QR code. Upload it again."})
+            entries.append({"qr": qr, "label": label})
+        elif _is_id(image) and files.get(image) == "image" and image in legacy_images:
+            entries.append({"image": image, "label": label})
+        else:
+            raise ValidationError({f"{where}.image": "Unknown picture: upload the bank QR code again."})
     return entries
 
 
 def bank_qrs_of(config):
-    """A design's bank QR codes ([{"image", "label"}, ...]); [] for none or no design."""
+    """A design's bank QR codes ([{"qr" or "image", "label"}, ...]); [] for none or no design."""
     return (upgrade(config) or {}).get("content", {}).get("bank_qrs") or []
 
 
+def bank_qr_ids_in(config):
+    """The protected bank QR codes (BankQr ids) a design uses."""
+    return {qr["qr"] for qr in bank_qrs_of(config) if isinstance(qr, dict) and _is_id(qr.get("qr"))}
+
+
+def legacy_bank_images_in(config):
+    """The ordinary pictures a design uses as bank QR codes (from before they were protected)."""
+    return {qr["image"] for qr in bank_qrs_of(config) if isinstance(qr, dict) and _is_id(qr.get("image"))}
+
+
 def file_ids_in(config):
-    """Every upload id a design uses (pictures, bank QR codes and song)."""
+    """Every upload id a design uses (pictures, older unprotected bank QR codes and song); protected bank
+    QR codes are BankQr ids (bank_qr_ids_in)."""
     ids = set()
     config = upgrade(config) or {}
     for section, fields in FILE_FIELDS.items():

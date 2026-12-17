@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import { bankQrRefused } from '@/invite/bankQr'
+import type { OpenBankQr } from '@/invite/config'
 import type { InviteLabels } from '@/invite/labels'
 
 /**
@@ -14,7 +16,7 @@ import type { InviteLabels } from '@/invite/labels'
  * if the picture can't be fetched, it opens in a new tab to save from there.
  */
 const props = defineProps<{
-  qr: { url: string; label: string } | null
+  qr: OpenBankQr | null
   labels: InviteLabels
   textFont: string
   /** In the ornate gold frame (with the gift QR codes), or a plain one. */
@@ -24,10 +26,20 @@ const emit = defineEmits<{ close: [] }>()
 
 const dialog = ref<HTMLElement | null>(null)
 const saveState = ref<'idle' | 'saving' | 'saved'>('idle')
+// The server refused this code's picture (it was changed): show the warning instead, and offer no saving.
+const invalid = ref(false)
+// The name to check in the banking app: the account holder's from the code itself, else the label.
+const checkName = computed(() => props.qr?.accountName || props.qr?.label || '')
+// The picture didn't load: a warning only if the server refuses the code (not for a network hiccup).
+async function checkRefused() {
+  const qr = props.qr
+  if (qr?.verified && (await bankQrRefused(qr.url)) && props.qr === qr) invalid.value = true
+}
 watch(
   () => props.qr,
   async (qr) => {
     saveState.value = 'idle'
+    invalid.value = false
     if (!qr) return
     await nextTick()
     // Without scrolling: it slides up from just below the edge, and the browser would scroll the whole
@@ -42,7 +54,14 @@ async function save() {
   saveState.value = 'saving'
   const name = `${(qr.label || 'bank-qr').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'bank-qr'}.png`
   try {
-    const blob = await (await fetch(qr.url)).blob()
+    const response = await fetch(qr.url)
+    if (!response.ok) {
+      // A protected code refused by the server: never save or open what it sent.
+      invalid.value = qr.verified && response.status === 409
+      if (invalid.value) return
+      throw new Error(`HTTP ${response.status}`)
+    }
+    const blob = await response.blob()
     const file = new File([blob], name, { type: blob.type || 'image/png' })
     if (navigator.canShare?.({ files: [file] })) {
       await navigator.share({ files: [file], title: qr.label || props.labels.gift })
@@ -57,7 +76,7 @@ async function save() {
   } catch (err) {
     saveState.value = 'idle'
     // The guest closed the share sheet: nothing to do. Anything else: let them save it themselves.
-    if ((err as Error)?.name !== 'AbortError') window.open(qr.url, '_blank', 'noopener')
+    if ((err as Error)?.name !== 'AbortError' && !invalid.value) window.open(qr.url, '_blank', 'noopener')
   }
 }
 </script>
@@ -68,13 +87,16 @@ async function save() {
       <div ref="dialog" class="qr-dialog invite-frame" :class="{ 'invite-ornate': ornate }" :style="{ fontFamily: textFont }" role="dialog" aria-modal="true" aria-labelledby="qr-dialog-name" tabindex="-1">
         <p class="small-caps">{{ labels.gift }}</p>
         <h2 id="qr-dialog-name" class="qr-name">{{ qr.label || labels.gift }}</h2>
-        <div class="qr-image"><img :src="qr.url" :alt="qr.label || labels.gift" /></div>
-        <p class="qr-note" role="note">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 8v5M12 16.5h.01" /></svg>
-          <span>{{ qr.label ? labels.checkName.replace('{name}', qr.label) : labels.checkNameGeneric }}</span>
-        </p>
+        <p v-if="invalid" class="qr-invalid" role="alert">{{ labels.qrInvalid }}</p>
+        <template v-else>
+          <div class="qr-image"><img :src="qr.url" :alt="qr.label || labels.gift" @error="checkRefused" /></div>
+          <p class="qr-note" role="note">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 8v5M12 16.5h.01" /></svg>
+            <span>{{ checkName ? labels.checkName.replace('{name}', checkName) : labels.checkNameGeneric }}</span>
+          </p>
+        </template>
         <div class="qr-actions">
-          <button type="button" class="qr-btn primary" :disabled="saveState === 'saving'" @click="save">
+          <button v-if="!invalid" type="button" class="qr-btn primary" :disabled="saveState === 'saving'" @click="save">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16" /></svg>
             {{ saveState === 'saving' ? labels.saving : saveState === 'saved' ? labels.saved : labels.saveToDevice }}
           </button>
@@ -86,6 +108,7 @@ async function save() {
 </template>
 
 <style scoped>
+.qr-invalid { margin: 8px 0; padding: 14px; line-height: 1.45; text-align: center; color: #9b1c1c; background: #fdecec; border-radius: 10px; }
 /* A paper card over the dimmed invitation; on narrow screens a sheet from the bottom. */
 .qr-backdrop {
   position: absolute;

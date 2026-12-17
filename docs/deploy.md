@@ -176,6 +176,39 @@ go back to an earlier release, set `API_IMAGE` / `WEB_IMAGE` to those tags in th
 `docker compose up -d`. For a release with a database change, follow a checklist like
 [rollout-birthday.md](rollout-birthday.md): back up first, rehearse on a copy, and know how to roll back.
 
+## Bank QR codes: tamper alerts
+
+Bank QR codes for gifts are stored privately (never under `/media/`) and reach guests only through
+`/api/bank-qrs/<link>/`. On every request the backend checks that the stored picture still has the fingerprint
+(SHA-256) it had at upload, and that its record still carries its seal (signed with `DJANGO_SECRET_KEY`). If
+either was changed, guests see "This QR code could not be verified" instead of the code, and the backend logs
+a `SECURITY` line (`docker compose logs backend | grep SECURITY`).
+
+**Telegram alerts (optional).** To also get a message (at most one per code per hour):
+
+1. In Telegram, talk to **@BotFather**, send `/newbot`, and copy the token it gives.
+2. Send any message to your new bot (or add it to a group), then open
+   `https://api.telegram.org/bot<token>/getUpdates` in a browser and copy `"chat":{"id":…}`.
+3. Add both to `.env` and restart: `TELEGRAM_BOT_TOKEN=<token>` and `TELEGRAM_CHAT_ID=<id>`.
+
+**Keep the secret key secret.** Swapping a code unnoticed takes write access to the storage, the database *and*
+`DJANGO_SECRET_KEY` together, in effect a compromised server (the same key signs logins). So keep `.env` readable by
+its owner only (`chmod 600 .env`), use SSH keys (no passwords) and 2FA on the DigitalOcean account, and give the
+MinIO access key this bucket only (see "Storing uploads in MinIO").
+
+**After changing `DJANGO_SECRET_KEY`**, the old seals no longer match and every code would show as invalid. Reseal
+them; codes whose picture changed since upload are listed and left refused:
+
+```bash
+docker compose exec backend python manage.py reseal_bank_qrs --dry-run   # what would be done
+docker compose exec backend python manage.py reseal_bank_qrs
+# A code it refused: check its picture first, then accept it as it is now:
+docker compose exec backend python manage.py reseal_bank_qrs --accept <id>
+```
+
+Bank QR codes uploaded before this protection keep showing as plain pictures; the editor asks the owner to upload
+them again.
+
 ## Troubleshooting
 
 | Problem | Check |
