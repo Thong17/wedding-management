@@ -72,7 +72,10 @@ watch(
   },
   { immediate: true },
 )
-const style = computed(() => (reduced ? 'reduced' : anim.value.style))
+// A library animation ("sequence") plays in InviteSequence; should the cover show meanwhile (its frames not
+// known yet), it opens as "fade".
+const opening = computed(() => (anim.value.style === 'sequence' ? 'fade' : anim.value.style))
+const style = computed(() => (reduced ? 'reduced' : opening.value))
 const coverImage = computed(() => (anim.value.cover_image != null ? props.images[String(anim.value.cover_image)] : null))
 // The organizer's own card for the guest's name (a picture or SVG), and how much a long name shrinks to fit it.
 const guestCard = computed(() => (anim.value.cover_guest_card != null ? props.images[String(anim.value.cover_guest_card)] ?? null : null))
@@ -86,12 +89,15 @@ const cardStyle = computed(() => {
   const drawing = cardDrawing.value
   return {
     '--card-size': anim.value.cover_guest_card_size,
+    '--name-y': anim.value.cover_guest_name_y,
     ...(drawing && {
       '--card': maskUrl(drawing, false, false, anim.value.cover_guest_card_tone === 'original'),
       '--card-ratio': String(drawing.ratio),
     }),
   }
 })
+// The guest's name size, apart from the card's (both copies of the guest lines, so the gatefold seal stays put).
+const guestStyle = computed(() => ({ '--guest-scale': anim.value.cover_guest_name_size / 100 }))
 const guestFit = computed(() => Math.max(0.55, Math.min(1, 16 / guestLine.value.length)))
 const emblemImage = computed(() => (anim.value.emblem_image != null ? props.images[String(anim.value.emblem_image)] : null))
 const ink = computed(() => contrastOn(anim.value.cover_color))
@@ -115,7 +121,7 @@ watch(
   (mode) => {
     clearTimeout(timer)
     if (mode === 'idle') return
-    const ms = reduced ? 450 : (mode === 'opening' ? OPEN_DURATION : CLOSE_DURATION)[anim.value.style]
+    const ms = reduced ? 450 : (mode === 'opening' ? OPEN_DURATION : CLOSE_DURATION)[opening.value]
     timer = setTimeout(() => (mode === 'opening' ? emit('done') : emit('closed')), ms)
   },
   { immediate: true },
@@ -204,7 +210,7 @@ function onKey(e: KeyboardEvent) {
           </p>
           <!-- Below the names: "cordially invite" (small), "our honoured guest" (large). -->
           <!-- Turned off: hidden but still taking its room, so the seal and names stay where they were. -->
-          <div class="guest" :class="{ ready: fontsReady, off: !config.animation.cover_guest }" :aria-hidden="!config.animation.cover_guest || undefined">
+          <div class="guest" :class="{ ready: fontsReady, off: !config.animation.cover_guest }" :style="guestStyle" :aria-hidden="!config.animation.cover_guest || undefined">
             <p class="guest-invite">{{ labels.greetingTitle }}</p>
             <!-- The organizer's own card with the name in its middle, or the name in an ornate frame. -->
             <div v-if="guestCard || cardDrawing" class="guest-card" :class="`tone-${anim.cover_guest_card_tone}`" :style="cardStyle">
@@ -246,7 +252,7 @@ function onKey(e: KeyboardEvent) {
           <span class="name" :class="{ milestone: i && birthday }">{{ name }}</span>
         </template>
       </p>
-      <div class="guest">
+      <div class="guest" :style="guestStyle">
         <p class="guest-invite">{{ labels.greetingTitle }}</p>
         <div v-if="guestCard || cardDrawing" class="guest-card" :class="`tone-${anim.cover_guest_card_tone}`" :style="cardStyle">
           <span v-if="cardDrawing" class="card-art" />
@@ -463,7 +469,7 @@ function onKey(e: KeyboardEvent) {
 .guest p { margin: 0; font-family: 'Cormorant Garamond', 'Apple Khmer', 'Suwannaphum', serif; }
 .guest-invite { font-size: clamp(0.85rem, 3.2cqi, 1.1rem); letter-spacing: 0.08em; color: color-mix(in srgb, var(--ink) 85%, transparent); }
 .guest-title {
-  font-size: clamp(1.4rem, 6cqi, 2.2rem);
+  font-size: calc(clamp(1.4rem, 6cqi, 2.2rem) * var(--guest-scale, 1));
   font-weight: 600;
   line-height: 1.5;
   letter-spacing: 0.04em;
@@ -475,14 +481,14 @@ function onKey(e: KeyboardEvent) {
   text-align: center;
 }
 .guest:lang(km) p { letter-spacing: 0; line-height: 1.8; }
-/* The organizer's own card (animation.cover_guest_card), with the guest's name centred on it in gold; a long
-   name wraps and shrinks (--fit) to stay inside the card's middle. Its width is --card-size % of the cover's
-   (up to 5.75px per %, 460px at the default 80). Its tone: its own colours, or a mask painted in gold or foil
+/* The organizer's own card (animation.cover_guest_card), with the guest's name on it in gold; a long name
+   wraps and shrinks (--fit) to stay inside the card's middle. Its width is --card-size % of the cover's
+   (up to 5.75px per %, 460px at the default 80). The name has its own size, from the cover's width and the
+   organizer's --guest-scale (not the card's), and moves up or down by --name-y % of the card's height. Its tone: its own colours, or a mask painted in gold or foil
    (dark parts gold, white and transparent empty), as the Custom frame pieces. */
 .guest-card {
   position: relative;
   width: min(calc(var(--card-size, 80) * 1cqi), calc(var(--card-size, 80) * 5.75px));
-  container-type: inline-size;
 }
 .guest-card img { display: block; width: 100%; height: auto; pointer-events: none; user-select: none; }
 .card-art { display: block; width: 100%; aspect-ratio: var(--card-ratio, 3); }
@@ -508,12 +514,12 @@ function onKey(e: KeyboardEvent) {
 .tone-foil { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--gold) 30%, transparent)); }
 .guest-card .guest-title {
   position: absolute;
-  inset: 12% 14%;
+  inset: calc(12% + var(--name-y, 0) * 1%) 14% calc(12% - var(--name-y, 0) * 1%);
   display: flex;
   align-items: center;
   justify-content: center;
   max-width: none;
-  font-size: calc(clamp(1rem, 9cqi, 2.2rem) * var(--fit, 1));
+  font-size: calc(clamp(1rem, 7.2cqi, 2.2rem) * var(--fit, 1) * var(--guest-scale, 1));
   line-height: 1.3;
   /* The cover's deep shadow is for words on the cover colour; on a card only a light one. */
   text-shadow: 0 1px 2px rgb(0 0 0 / 0.18);

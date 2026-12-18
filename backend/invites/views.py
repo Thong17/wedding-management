@@ -29,6 +29,7 @@ from .config import (
     LANGUAGES, bank_qr_ids_in, bank_qrs_of, clean_config, default_config, file_ids_in, legacy_bank_images_in, upgrade,
 )
 from .models import BankQr, EInvite, InviteImage
+from .openings import openings_for, usable_opening_ids
 from .svg import MAX_BYTES_WITH_PICTURE as MAX_SVG_UPLOAD_BYTES, SvgError, sanitize_svg
 
 logger = logging.getLogger(__name__)
@@ -66,7 +67,8 @@ def _clean(invite, data, event):
     files = dict(invite.images.values_list("id", "kind")) if invite.pk else {}
     bank_qr_ids = set(invite.bank_qr_files.values_list("id", flat=True)) if invite.pk else set()
     legacy = legacy_bank_images_in(invite.draft) | legacy_bank_images_in(invite.published) if invite.pk else set()
-    return clean_config(data, files, event, bank_qr_ids, legacy)
+    openings = usable_opening_ids(invite.draft, invite.published) if invite.pk else usable_opening_ids()
+    return clean_config(data, files, event, bank_qr_ids, legacy, openings)
 
 
 def _ornaments(invite, ids=None):
@@ -94,7 +96,7 @@ def _editor_payload(request, event, invite):
         return {
             "slug": None, "status": "draft", "has_changes": False, "published_at": None, "revision": 0,
             "draft": default_config(event), "images": {}, "ornaments": {}, "bank_qr_files": {},
-            "bank_qrs_locked": True, "can_manage_bank_qrs": can_manage_bank_qrs,
+            "bank_qrs_locked": True, "can_manage_bank_qrs": can_manage_bank_qrs, "openings": {},
         }
     return {
         "bank_qrs_locked": invite.bank_qrs_locked,
@@ -109,6 +111,8 @@ def _editor_payload(request, event, invite):
         "bank_qr_files": _bank_qr_files(request, invite),
         # Only the drawings the draft or the published design use (each can carry a picture of up to 1 MB).
         "ornaments": _ornaments(invite, file_ids_in(invite.draft) | file_ids_in(invite.published)),
+        # The library opening animations the draft or the published design use (even ones no longer offered).
+        "openings": openings_for(request, invite.draft, invite.published),
     }
 
 
@@ -469,6 +473,7 @@ class PublicInviteView(APIView):
             config = clean_config(
                 invite.published, dict(invite.images.values_list("id", "kind")), invite.event,
                 set(invite.bank_qr_files.values_list("id", flat=True)), legacy_bank_images_in(invite.published),
+                usable_opening_ids(invite.published),
             )
         except ValidationError:  # stored before a rule tightened: show it as it was
             config = upgrade(invite.published)
@@ -478,6 +483,8 @@ class PublicInviteView(APIView):
             "images": _image_urls(request, invite, file_ids_in(config)),
             "bank_qr_files": _bank_qr_files(request, invite, bank_qr_ids_in(config)),
             "ornaments": _ornaments(invite, file_ids_in(config)),
+            # A library opening animation (style "sequence"): its frames and end scene, else null.
+            "opening": openings_for(request, config).get(str(config["animation"].get("sequence"))) if config["animation"].get("style") == "sequence" else None,
         })
         # Browsers may reuse it briefly (the page's early request and the app's share one download) and
         # show a stale copy while fetching a fresh one; a republish reaches guests within a minute.

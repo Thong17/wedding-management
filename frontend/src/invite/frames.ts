@@ -1,0 +1,94 @@
+/**
+ * Image sequences for the library's opening animations: putting exported frames in order, converting them in
+ * the browser before upload (a 1080×1920 PNG of ~11 MB becomes a ~20–60 KB WebP), and finding the frame to show.
+ */
+
+/** The longest side frames and end-scene pictures are kept at (sharp on phones, small to download). */
+export const FRAME_MAX_SIDE = 1280
+export const FRAME_QUALITY = 0.75
+
+/** File names in the order a person reads them: "frame2" before "frame10", "…00086400" before "…00086401". */
+export function naturalCompare(a: string, b: string): number {
+  return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+}
+
+/** The picture files of a picked folder or selection, in frame order (other files, such as .DS_Store, left out). */
+export function framesInOrder<T extends { name: string; type: string }>(files: Iterable<T>): T[] {
+  return [...files].filter((f) => /^image\/(png|jpeg|webp)$/.test(f.type)).sort((a, b) => naturalCompare(a.name, b.name))
+}
+
+/** The frame to show at `progress` (0–1) through a sequence of `count` frames: the first at 0, the last at 1. */
+export function frameAt(progress: number, count: number): number {
+  if (count <= 1 || !(progress > 0)) return 0
+  return Math.min(count - 1, Math.floor(progress * (count - 1) + 0.5))
+}
+
+/** Frame `n`'s address from the template the server gives ("…/f{n}.webp"). */
+export function frameUrl(template: string, n: number): string {
+  return template.replace('{n}', String(n))
+}
+
+/** The size a picture is kept at: its own, or shrunk so its longest side is `maxSide`. */
+export function fitWithin(width: number, height: number, maxSide = FRAME_MAX_SIDE): { width: number; height: number } {
+  const scale = Math.min(1, maxSide / Math.max(width, height))
+  return { width: Math.round(width * scale), height: Math.round(height * scale) }
+}
+
+let webp: boolean | null = null
+/** Whether this browser can make WebP pictures (Safari can't: it hands back a PNG instead). */
+async function canMakeWebp(): Promise<boolean> {
+  if (webp == null) {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 1
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.5))
+    webp = blob?.type === 'image/webp'
+  }
+  return webp
+}
+
+/**
+ * A frame or end-scene picture made ready to upload: shrunk to FRAME_MAX_SIDE and encoded as WebP, or where
+ * the browser can't, JPEG (`alpha` false: frames are opaque) or PNG (`alpha`: decorations keep their
+ * transparency). Decoded one at a time, so a folder of large frames never sits in memory together.
+ * `as`: the format to use (every frame of a sequence the same as the first).
+ */
+export async function convertPicture(
+  file: Blob,
+  { alpha = false, as }: { alpha?: boolean; as?: string } = {},
+): Promise<{ blob: Blob; width: number; height: number }> {
+  const bitmap = await createImageBitmap(file)
+  const size = fitWithin(bitmap.width, bitmap.height)
+  const canvas = document.createElement('canvas')
+  canvas.width = size.width
+  canvas.height = size.height
+  const ctx = canvas.getContext('2d')!
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(bitmap, 0, 0, size.width, size.height)
+  bitmap.close()
+  const type = as ?? ((await canMakeWebp()) ? 'image/webp' : alpha ? 'image/png' : 'image/jpeg')
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, FRAME_QUALITY))
+  canvas.width = canvas.height = 0 // let the browser drop the pixels now
+  if (!blob) throw new Error('unreadable image')
+  return { blob, ...size }
+}
+
+/**
+ * Run `task` for 0..count-1, at most `parallel` at a time, in order of starting. Stops at the first error
+ * (after the ones already running finish) and throws it.
+ */
+export async function eachLimited(count: number, parallel: number, task: (n: number) => Promise<void>): Promise<void> {
+  let next = 0
+  let failed: unknown = null
+  const worker = async () => {
+    while (failed == null && next < count) {
+      const n = next++
+      try {
+        await task(n)
+      } catch (err) {
+        failed ??= err
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(parallel, count) }, worker))
+  if (failed != null) throw failed
+}

@@ -103,8 +103,9 @@ const emit = defineEmits<{
   openPhoto: [photos: string[], index: number]
 }>()
 
-// Reveal on scroll: `v-reveal="n"` fades a part up into view when it is first seen, `n` steps of 110 ms
-// after the others that come into view with it, so pictures appear one after another. Without
+// Reveal on scroll: `v-reveal="n"` brings a part into view when it is first seen (design.reveal_effect: fading
+// up, fading, or growing into place), `n` steps of 110 ms after the others that come into view with it, so
+// they appear one after another; with design.reveal_sequence off, all together. Without
 // IntersectionObserver (old browsers, tests) everything simply shows.
 const pending = new Set<HTMLElement>()
 let observer: IntersectionObserver | null = null
@@ -148,7 +149,7 @@ onBeforeUnmount(() => observer?.disconnect())
 <template>
   <article
     class="invite-card"
-    :class="[`style-${design.card_style}`, { 'with-border': design.gold_border, 'with-hero': !!hero }]"
+    :class="[`style-${design.card_style}`, `reveal-${design.reveal_effect ?? 'fade_up'}`, { 'with-border': design.gold_border, 'with-hero': !!hero, 'reveal-together': design.reveal_sequence === false }]"
     :style="{ '--ink': design.text_color, '--gold': design.accent, '--paper': design.background, fontFamily: textFont }"
   >
     <!-- Ornate card: its corners and a top ornament in the invitation's frame style (ornate.css), on the
@@ -549,6 +550,17 @@ onBeforeUnmount(() => observer?.disconnect())
 .reveal-image.reveal { transform: translateY(24px) scale(0.97); clip-path: inset(18% 0 0 0 round 8px); transition-property: opacity, transform, clip-path; transition-duration: 0.9s, 1.1s, 1.1s; }
 .reveal-image.reveal.shown { transform: none; clip-path: inset(0 0 0 0 round 0); }
 .hero.reveal-image.reveal.shown { clip-path: none; }
+/* The organizer's entrance (design.reveal_effect; fade_up is the rules above): fading only, or growing into
+   place. Pictures keep their uncovering. "In sequence" off: everything in view comes in together. */
+@media (prefers-reduced-motion: no-preference) {
+  .reveal-fade .reveal,
+  .reveal-fade .reveal-image.reveal { transform: none; }
+  .reveal-scale .reveal,
+  .reveal-scale .reveal-image.reveal { transform: scale(0.94); }
+  .reveal-scale .reveal.shown,
+  .reveal-scale .reveal-image.reveal.shown { transform: none; }
+  .reveal-together .reveal { transition-delay: 0ms; }
+}
 .small-caps { font-size: 0.75em; letter-spacing: 0.22em; text-transform: uppercase; color: var(--gold); font-weight: 600; margin: 0; }
 .maps {
   color: var(--ink);

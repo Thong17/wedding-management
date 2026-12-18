@@ -3,6 +3,7 @@ import { invitesApi } from '@/api/endpoints'
 import type { ApiPublicInvite } from '@/api/types'
 import { loadBackdropFont, loadFonts } from './fonts'
 import { withDefaults } from './config'
+import { frameUrl } from './frames'
 
 /**
  * Loading a guest's invitation so it never hangs: the request is retried with a short timeout, the
@@ -81,6 +82,10 @@ export function firstAssets(invite: ApiPublicInvite): { fonts: () => Promise<voi
     config.animation.enabled ? url(config.animation.cover_image) : undefined,
     config.animation.enabled && config.animation.emblem === 'image' ? url(config.animation.emblem_image) : undefined,
     url(config.content.hero_photo),
+    // A library opening animation: its first frame (the rest load as it plays) and its end scene's background.
+    ...(config.animation.enabled && config.animation.style === 'sequence' && invite.opening
+      ? [invite.opening.frames_url ? frameUrl(invite.opening.frames_url, 0) : undefined, invite.opening.background ?? undefined]
+      : []),
   ].filter((u): u is string => !!u)
   const fonts = async () => {
     // The cover heading's own font in the language it opens in, when it has one (the other language's loads

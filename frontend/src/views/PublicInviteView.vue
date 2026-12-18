@@ -24,6 +24,8 @@ const fromQuery = (key: string) => {
 }
 const guestName = computed(() => ({ en: fromQuery('guest_name_en'), km: fromQuery('guest_name_kh') }))
 const config = computed(() => (invite.value ? fillDefaults(invite.value) : null))
+// The library opening animation it plays (style "sequence"), by id as InvitationView takes it.
+const openings = computed(() => (invite.value?.opening ? { [String(invite.value.opening.id)]: invite.value.opening } : null))
 // Before the invitation arrives (and on the not-found page) there is no invite language: use the browser's.
 const fallbackLabels = inviteLabels(navigator.language?.startsWith('km') ? 'km' : 'en')
 // The loader takes the cover's color: saved when this invitation was seen before, else what index.html's
@@ -133,7 +135,7 @@ onMounted(() => {
 <template>
   <div class="public-invite" :style="{ '--page': barColor }">
     <Transition name="reveal">
-      <InvitationView v-if="state === 'ready' && config" :config="config" :images="invite!.images" :bank-qr-files="invite!.bank_qr_files" :ornaments="invite!.ornaments" :event="invite!.event" :guest-name="guestName" @opened="opened = true" @closed="opened = false" />
+      <InvitationView v-if="state === 'ready' && config" :config="config" :images="invite!.images" :bank-qr-files="invite!.bank_qr_files" :ornaments="invite!.ornaments" :event="invite!.event" :guest-name="guestName" :openings="openings" @opened="opened = true" @closed="opened = false" />
     </Transition>
     <!-- While loading: a gold ring filling as the invitation, its fonts and first pictures arrive. -->
     <Transition name="loader">

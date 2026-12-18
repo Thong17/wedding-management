@@ -3,7 +3,7 @@ import axios from 'axios'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onBeforeRouteLeave } from 'vue-router'
-import { invitesApi } from '@/api/endpoints'
+import { invitesApi, openingsApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/http'
 import type { ApiEvent, ApiInvite } from '@/api/types'
 import AppDatePicker from '@/components/AppDatePicker.vue'
@@ -32,6 +32,7 @@ import {
   MAX_PARTS,
   MUSIC,
   OPENING_STYLES,
+  REVEAL_EFFECTS,
   newMoment,
   newPart,
   withDefaults as fillDefaults,
@@ -41,6 +42,7 @@ import {
   type InviteConfig,
   type InviteImages,
   type InviteOrnaments,
+  type InviteOpenings,
   type InviteLanguage,
   type ProgrammePart,
   type PreviewDevice,
@@ -99,9 +101,22 @@ function apply(data: ApiInvite) {
   savedKey.value = keyOf()
 }
 
+// The library's opening animations on offer (Config → Opening animations), and those this invite uses
+// (also ones no longer offered), by id: the previews play the chosen one.
+const libraryOpenings = ref<InviteOpenings>({})
+const openings = computed<InviteOpenings>(() => ({ ...invite.value?.openings, ...libraryOpenings.value }))
+async function loadOpenings() {
+  try {
+    libraryOpenings.value = Object.fromEntries((await openingsApi.list()).map((o) => [String(o.id), o]))
+  } catch {
+    // Not fatal: the drawn openings remain, and one already chosen still plays (from the invite's own).
+  }
+}
+
 async function load() {
   loading.value = true
   loadError.value = null
+  void loadOpenings()
   try {
     apply(await invitesApi.get(props.event.id))
     editLang.value = draft.value.content.language
@@ -395,7 +410,23 @@ const ornateVariantOptions = computed(() =>
   })),
 )
 const routeOptions = computed(() => ROUTE_STYLES.map((s) => ({ value: s, label: t(`invite.routes.${s}`) })))
-const openingOptions = computed(() => OPENING_STYLES.map((s) => ({ value: s, label: t(`invite.openings.${s}`) })))
+// The drawn openings, then the library's animations ("seq:<id>"): choosing one sets style "sequence" and its id.
+const openingOptions = computed(() => [
+  ...OPENING_STYLES.filter((s) => s !== 'sequence').map((s) => ({ value: s, label: t(`invite.openings.${s}`) })),
+  ...Object.values(openings.value).map((o) => ({ value: `seq:${o.id}`, label: t('invite.openings.sequence', { name: o.name }) })),
+])
+const openingChoice = computed({
+  get: () => (draft.value.animation.style === 'sequence' ? `seq:${draft.value.animation.sequence}` : draft.value.animation.style),
+  set: (value: string) => {
+    if (value.startsWith('seq:')) {
+      draft.value.animation.style = 'sequence'
+      draft.value.animation.sequence = Number(value.slice(4))
+    } else draft.value.animation.style = value as InviteConfig['animation']['style']
+  },
+})
+// A library animation replaces the drawn cover: its colour, guest lines, picture and emblem don't apply.
+const drawnCover = computed(() => draft.value.animation.style !== 'sequence')
+const revealOptions = computed(() => REVEAL_EFFECTS.map((e) => ({ value: e, label: t(`invite.reveals.${e}`) })))
 const emblemOptions = computed(() => EMBLEMS.map((s) => ({ value: s, label: t(`invite.emblems.${s}`) })))
 const languageOptions = computed(() => LANGUAGES.map((l) => ({ value: l, label: t(`invite.languages.${l}`) })))
 // What a blank greeting or title shows, as the placeholder.
@@ -814,12 +845,14 @@ function replaySide() {
             <div class="stack">
               <label class="check"><input v-model="draft.animation.enabled" type="checkbox" />{{ t('invite.openingOn') }}</label>
               <template v-if="draft.animation.enabled">
-                <label>{{ t('invite.openingStyle') }} <AppSelect v-model="draft.animation.style" :options="openingOptions" /></label>
+                <label>{{ t('invite.openingStyle') }} <AppSelect v-model="openingChoice" :options="openingOptions" /></label>
+                <p v-if="!drawnCover" class="muted small">{{ t('invite.sequenceHint') }}</p>
+                <label class="check"><input v-model="draft.animation.particles" type="checkbox" />{{ t('invite.particles') }}</label>
+                <template v-if="drawnCover">
                 <label class="color">
                   {{ t('invite.coverColor') }}
                   <span class="row"><input v-model="draft.animation.cover_color" type="color" /><input v-model.lazy="draft.animation.cover_color" class="hex" maxlength="7" /></span>
                 </label>
-                <label class="check"><input v-model="draft.animation.particles" type="checkbox" />{{ t('invite.particles') }}</label>
                 <label class="check"><input v-model="draft.animation.cover_guest" type="checkbox" />{{ t('invite.coverGuest') }}</label>
                 <p v-if="draft.animation.cover_guest" class="muted small">{{ t('invite.coverGuestHint') }}</p>
                 <template v-if="draft.animation.cover_guest">
@@ -838,7 +871,15 @@ function replaySide() {
                       {{ t('invite.guestCardSize', { n: draft.animation.cover_guest_card_size }) }}
                       <input v-model.number="draft.animation.cover_guest_card_size" type="range" min="40" max="100" step="5" class="volume" />
                     </label>
+                    <label>
+                      {{ t('invite.guestNameY', { n: draft.animation.cover_guest_name_y }) }}
+                      <input v-model.number="draft.animation.cover_guest_name_y" type="range" min="-30" max="30" step="1" class="volume" />
+                    </label>
                   </template>
+                  <label>
+                    {{ t('invite.guestNameSize', { n: draft.animation.cover_guest_name_size }) }}
+                    <input v-model.number="draft.animation.cover_guest_name_size" type="range" min="50" max="160" step="5" class="volume" />
+                  </label>
                   <p class="muted small">{{ t('invite.guestCardHint') }}</p>
                 </template>
                 <InviteImagePicker
@@ -858,7 +899,11 @@ function replaySide() {
                   @pick="upload($event, 'emblem')"
                   @clear="draft.animation.emblem_image = null"
                 />
+                </template>
               </template>
+              <!-- How the words and pictures come in as guests scroll (with or without an opening). -->
+              <label>{{ t('invite.revealEffect') }} <AppSelect v-model="draft.design.reveal_effect" :options="revealOptions" /></label>
+              <label class="check"><input v-model="draft.design.reveal_sequence" type="checkbox" />{{ t('invite.revealSequence') }}</label>
             </div>
           </details>
 
@@ -915,7 +960,7 @@ function replaySide() {
           </div>
           <div class="preview-area">
             <InvitePreviewFrame :device="sideDevice">
-              <InvitationView ref="sideView" :config="draft" :images="images" :bank-qr-files="bankQrFiles" :ornaments="ornaments" :event="eventFacts" :language="editLang" start-open />
+              <InvitationView ref="sideView" :config="draft" :images="images" :bank-qr-files="bankQrFiles" :ornaments="ornaments" :openings="openings" :event="eventFacts" :language="editLang" start-open />
             </InvitePreviewFrame>
           </div>
         </div>
@@ -944,7 +989,7 @@ function replaySide() {
         </div>
         <div class="preview-stage">
           <InvitePreviewFrame :device="previewDevice">
-            <InvitationView :key="previewKey" :config="draft" :images="images" :bank-qr-files="bankQrFiles" :ornaments="ornaments" :event="eventFacts" />
+            <InvitationView :key="previewKey" :config="draft" :images="images" :bank-qr-files="bankQrFiles" :ornaments="ornaments" :openings="openings" :event="eventFacts" />
           </InvitePreviewFrame>
         </div>
       </div>

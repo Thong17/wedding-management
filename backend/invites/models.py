@@ -110,3 +110,78 @@ def _delete_image_file(sender, instance, **kwargs):
     """Remove the stored file too, also when the invite or its event is deleted (cascade)."""
     if instance.file:
         instance.file.delete(save=False)
+
+
+def opening_layer_path(instance, filename):
+    ext = filename.rsplit(".", 1)[-1].lower()
+    layer = filename.split(".", 1)[0]
+    return f"{instance.folder}/{layer}-{uuid.uuid4().hex[:8]}.{ext}"
+
+
+class OpeningStyle(models.Model):
+    """An opening animation from the platform's library: an image sequence (frames exported from a video,
+    converted in the admin's browser) that plays before the invitation, and its end scene (a background with
+    optional left and right decorations) that stays behind the invitation once it has played.
+
+    Made by the platform admin (Config → Opening animations), chosen in any event's invite designer
+    (animation.style "sequence", animation.sequence = its id). The frames are files only, no rows:
+    `openings/<uuid>/f<n>.<ext>` for n in 0..frame_count-1, on the public storage. They're fixed once the
+    style is ready (a new sequence is a new style), so browsers may keep them.
+    """
+
+    class Playback(models.TextChoices):
+        SCROLL = "scroll", "Scroll"  # the guest's scrolling moves through the frames, both ways
+        AUTOPLAY = "autoplay", "Tap to play"  # a tap plays it through at `fps`
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"  # frames still being uploaded
+        READY = "ready", "Ready"
+
+    uuid = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    name = models.CharField(max_length=80)
+    playback = models.CharField(max_length=8, choices=Playback.choices, default=Playback.SCROLL)
+    fps = models.PositiveSmallIntegerField(default=30)
+    # Scroll: how many screen heights of scrolling play the whole sequence.
+    scroll_screens = models.PositiveSmallIntegerField(default=3)
+    frame_count = models.PositiveSmallIntegerField(default=0)
+    # Every frame has the same format: set by the first one uploaded ("webp" or "jpg").
+    frame_ext = models.CharField(max_length=4, blank=True)
+    width = models.PositiveSmallIntegerField(default=0)
+    height = models.PositiveSmallIntegerField(default=0)
+    background = models.FileField(upload_to=opening_layer_path, blank=True)
+    left_decor = models.FileField(upload_to=opening_layer_path, blank=True)
+    right_decor = models.FileField(upload_to=opening_layer_path, blank=True)
+    status = models.CharField(max_length=5, choices=Status.choices, default=Status.DRAFT)
+    # Offered in the invite designer. Unticked, invites already using it keep playing it.
+    active = models.BooleanField(default=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    LAYERS = ("background", "left_decor", "right_decor")
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def folder(self):
+        return f"openings/{self.uuid.hex}"
+
+    def frame_name(self, n, ext=None):
+        return f"{self.folder}/f{n}.{ext or self.frame_ext}"
+
+
+@receiver(post_delete, sender=OpeningStyle)
+def _delete_opening_files(sender, instance, **kwargs):
+    """Remove the style's whole folder (frames and layers)."""
+    from django.core.files.storage import default_storage
+
+    try:
+        _, files = default_storage.listdir(instance.folder)
+    except (FileNotFoundError, OSError):
+        return
+    for name in files:
+        default_storage.delete(f"{instance.folder}/{name}")

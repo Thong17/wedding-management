@@ -635,3 +635,21 @@ class InviteTests(TempBankQrStorage, APITestCase):
                 res = self.save({"animation": {field: value}})
                 self.assertEqual(res.status_code, 400)
                 self.assertIn(f"animation.{field}", res.data)
+
+    def test_the_guest_name_s_size_and_place_on_the_card_are_its_own(self):
+        anim = lambda res: (res.data["draft"]["animation"]["cover_guest_name_size"], res.data["draft"]["animation"]["cover_guest_name_y"])
+        self.assertEqual(anim(self.client.get(self.url)), (100, 0))
+        res = self.save({"animation": {"cover_guest_name_size": 130, "cover_guest_name_y": -12}}, revision=0)
+        self.assertEqual(anim(res), (130, -12))
+        for field, value in (("cover_guest_name_size", 40), ("cover_guest_name_size", 170), ("cover_guest_name_y", -31), ("cover_guest_name_y", 31)):
+            with self.subTest(field=field, value=value):
+                res = self.save({"animation": {field: value}})
+                self.assertEqual(res.status_code, 400)
+                self.assertIn(f"animation.{field}", res.data)
+        # A design saved before: its name on a card stays the size it was (it grew and shrank with the card).
+        card = self.upload().data["id"]
+        res = self.save({"animation": {"cover_guest_card": card, "cover_guest_card_size": 60}})
+        self.assertEqual(anim(res), (75, 0))
+        res = self.save({"animation": {"cover_guest_card": card, "cover_guest_card_size": 60, "cover_guest_name_size": 120}})
+        self.assertEqual(anim(res)[0], 120)
+        self.assertEqual(anim(self.save({"animation": {"cover_guest_card_size": 60}}))[0], 100)  # no card

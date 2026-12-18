@@ -47,7 +47,12 @@ ORNATE_VARIANTS = ("a", "b", "c", "d", "custom")
 # rainbow pastels). Gala and Khmer traditional: classic (flat gold) or premium (gold foil, a second inner rule
 # and a soft glow). The Custom SVG design also has "original": its drawings in their own colours, not gold.
 ORNATE_TONES = ("plain", "colorful", "classic", "premium", "original")
-OPENING_STYLES = ("gatefold", "envelope", "fade")
+# "sequence": an opening animation from the platform's library (invites.models.OpeningStyle, its id in
+# animation.sequence), played from image frames instead of the drawn cover.
+OPENING_STYLES = ("gatefold", "envelope", "fade", "sequence")
+# How the invitation's words and pictures come in as they scroll into view: fading in, fading in while
+# rising a little (as before), or growing slightly into place.
+REVEAL_EFFECTS = ("fade_up", "fade", "scale")
 GUEST_CARD_TONES = ("original", "gold", "foil")
 # Which corner the Custom design's corner drawing is drawn for (top-left, top-right, bottom-left, bottom-right);
 # the other three are mirrored from it.
@@ -245,6 +250,9 @@ SCHEMA = {
         # Which part of the main photo shows in its arch: 0–100 % across and down (50 = centre).
         "hero_x": (50, _number(0, 100)),
         "hero_y": (50, _number(0, 100)),
+        # The words' and pictures' entrance (REVEAL_EFFECTS), one after another (in sequence) or together.
+        "reveal_effect": ("fade_up", _choice(REVEAL_EFFECTS)),
+        "reveal_sequence": (True, _bool),
         "gold_corners": (True, _bool),
         "gold_border": (True, _bool),
         "gold_dividers": (True, _bool),
@@ -273,6 +281,10 @@ SCHEMA = {
         # parts gold, white/transparent empty) or gold foil; and its width, in % of the cover's.
         "cover_guest_card_tone": ("original", _choice(GUEST_CARD_TONES)),
         "cover_guest_card_size": (80, _number(40, 100)),
+        # The guest's name: its size in % (with or without a card, apart from the card's size), and on a card
+        # how far it moves up (minus) or down, in % of the card's height.
+        "cover_guest_name_size": (100, _number(50, 160)),
+        "cover_guest_name_y": (0, _number(-30, 30)),
     },
     "audio": {
         "music": ("musicbox", _choice(MUSIC)),
@@ -370,6 +382,7 @@ def default_config(event=None):
         for key, (many, _) in fields.items():
             config[section][key] = [] if many else None
     config["content"]["bank_qrs"] = []
+    config["animation"]["sequence"] = None
     if config["template"] in TEMPLATE_DEFAULTS:
         looks, title, programme = TEMPLATE_DEFAULTS[config["template"]]
         for section, values in looks.items():
@@ -421,12 +434,13 @@ def upgrade(data):
     return data
 
 
-def clean_config(data, files, event=None, bank_qr_ids=frozenset(), legacy_bank_images=frozenset()):
+def clean_config(data, files, event=None, bank_qr_ids=frozenset(), legacy_bank_images=frozenset(), openings=frozenset()):
     """A complete, valid design from submitted `data`. `files`: this invite's uploads, id → kind
     ("image", "audio" or "svg"). Fields left out get their defaults (with `event`, the couple's names
     suggested from its name). `bank_qr_ids`: this invite's protected bank QR codes (BankQr ids);
     `legacy_bank_images`: pictures already in use as bank QR codes before they were protected, which may
-    stay (new codes must be protected ones)."""
+    stay (new codes must be protected ones). `openings`: the library's opening animations (OpeningStyle ids)
+    this design may use."""
     if not isinstance(data, dict):
         raise ValidationError({"draft": "Send the design as an object."})
     data = upgrade(data)
@@ -444,6 +458,12 @@ def clean_config(data, files, event=None, bank_qr_ids=frozenset(), legacy_bank_i
     # One names size used to cover both the card and the cover: an older design keeps its cover names as they were.
     if "cover_names_size" not in (data.get("design") or {}):
         config["design"]["cover_names_size"] = config["design"]["names_size"]
+    # The guest's name on a card used to grow and shrink with the card (its size at the default 80% card
+    # is today's 100%): an older design with a card keeps its name as it was.
+    animation = data.get("animation") or {}
+    if "cover_guest_name_size" not in animation and animation.get("cover_guest_card") is not None:
+        size = round(config["animation"]["cover_guest_card_size"] / 80 * 100 / 5) * 5
+        config["animation"]["cover_guest_name_size"] = min(160, max(50, size))
 
     text = (data.get("content") or {}).get("text") or {}
     if not isinstance(text, dict):
@@ -480,7 +500,25 @@ def clean_config(data, files, event=None, bank_qr_ids=frozenset(), legacy_bank_i
     config["content"]["bank_qrs"] = _bank_qrs(
         (data.get("content") or {}).get("bank_qrs"), files, bank_qr_ids, legacy_bank_images,
     )
+    config["animation"]["sequence"] = _sequence(animation.get("sequence"), config["animation"]["style"], openings)
     return config
+
+
+def _sequence(value, style, openings):
+    """The library opening animation (an OpeningStyle id) a "sequence" opening plays; kept when another style
+    is chosen, so switching back finds it."""
+    if value is not None and (not _is_id(value) or value not in openings):
+        raise ValidationError({"animation.sequence": "Unknown opening animation. Choose another."})
+    if style == "sequence" and value is None:
+        raise ValidationError({"animation.sequence": "Choose an opening animation."})
+    return value
+
+
+def opening_id_in(config):
+    """The library opening animation a design refers to (an OpeningStyle id), or None."""
+    animation = (config or {}).get("animation") if isinstance(config, dict) else None
+    value = animation.get("sequence") if isinstance(animation, dict) else None
+    return value if _is_id(value) else None
 
 
 # Bank QR codes for gifts (content.bank_qrs): at most two, each with an optional label (the bank or the

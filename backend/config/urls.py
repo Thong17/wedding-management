@@ -9,6 +9,7 @@ from accounts.api import ClientDocumentViewSet, ClientViewSet, UserViewSet
 from accounts.views import change_password, health, me
 from events.views import EventViewSet, GuestViewSet, RoleViewSet, permission_catalog
 from gifts.views import GiftDeskFeedView, GiftDeskListView, GiftSyncView, GiftViewSet
+from invites.openings import OpeningDetailView, OpeningFinishView, OpeningFrameView, OpeningLayerView, OpeningListView
 from invites.views import BankQrFileView, BankQrUploadView, InviteAudioView, InviteBankQrLockView, InviteImageView, InviteOrnamentView, InvitePublishView, InviteUnpublishView, InviteView, PublicInviteView
 
 router = DefaultRouter()
@@ -40,6 +41,11 @@ urlpatterns = [
     path("api/events/<int:event_pk>/invite/images/", InviteImageView.as_view(), name="invite-images"),
     path("api/events/<int:event_pk>/invite/audio/", InviteAudioView.as_view(), name="invite-audio"),
     path("api/events/<int:event_pk>/invite/ornaments/", InviteOrnamentView.as_view(), name="invite-ornaments"),
+    path("api/openings/", OpeningListView.as_view(), name="openings"),
+    path("api/openings/<int:pk>/", OpeningDetailView.as_view(), name="opening"),
+    path("api/openings/<int:pk>/frames/<int:n>/", OpeningFrameView.as_view(), name="opening-frame"),
+    path("api/openings/<int:pk>/layers/<str:layer>/", OpeningLayerView.as_view(), name="opening-layer"),
+    path("api/openings/<int:pk>/finish/", OpeningFinishView.as_view(), name="opening-finish"),
     path("api/public/invites/<slug:slug>/", PublicInviteView.as_view(), name="public-invite"),
     path("api/", include(router.urls)),
 ]

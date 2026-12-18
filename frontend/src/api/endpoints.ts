@@ -10,6 +10,7 @@ import type {
   ApiPublicInvite,
   ApiGuest,
   ApiManagedUser,
+  ApiOpening,
   ApiRole,
   ApiUser,
   ClientInput,
@@ -19,6 +20,7 @@ import type {
   GuestInput,
   GuestListResponse,
   ManagedUserInput,
+  OpeningInput,
   ProfileUpdate,
   RoleInput,
   SyncItemPayload,
@@ -211,4 +213,31 @@ export const invitesApi = {
   /** A published invitation, for guests: no login, so not through the signed-in client. */
   public: (slug: string, timeout = 15_000) =>
     axios.get<ApiPublicInvite>(`${API_URL}/public/invites/${encodeURIComponent(slug)}/`, { timeout }).then((r) => r.data),
+}
+
+/**
+ * The platform's library of opening animations. Anyone signed in lists the ready, offered ones (the invite
+ * designer's choices); the platform admin sees all and changes them.
+ */
+export const openingsApi = {
+  list: () => http.get<ApiOpening[]>('/openings/').then((r) => r.data),
+  create: (data: OpeningInput) => http.post<ApiOpening>('/openings/', data).then((r) => r.data),
+  update: (id: number, data: OpeningInput) => http.patch<ApiOpening>(`/openings/${id}/`, data).then((r) => r.data),
+  remove: (id: number) => http.delete(`/openings/${id}/`),
+  /** Frame `n` (0 first), already converted (WebP or JPEG). Sending it again replaces it. */
+  uploadFrame(id: number, n: number, frame: Blob, signal?: AbortSignal) {
+    const form = new FormData()
+    form.append('frame', frame, frame.type === 'image/jpeg' ? `f${n}.jpg` : `f${n}.webp`)
+    return http.put(`/openings/${id}/frames/${n}/`, form, { timeout: 60_000, signal })
+  },
+  /** The end scene's background, left or right decoration. */
+  uploadLayer(id: number, layer: 'background' | 'left' | 'right', image: Blob) {
+    const form = new FormData()
+    const ext = image.type === 'image/png' ? 'png' : image.type === 'image/jpeg' ? 'jpg' : 'webp'
+    form.append('image', image, `${layer}.${ext}`)
+    return http.put<ApiOpening>(`/openings/${id}/layers/${layer}/`, form, { timeout: 60_000 }).then((r) => r.data)
+  },
+  removeLayer: (id: number, layer: 'background' | 'left' | 'right') =>
+    http.delete<ApiOpening>(`/openings/${id}/layers/${layer}/`).then((r) => r.data),
+  finish: (id: number) => http.post<ApiOpening>(`/openings/${id}/finish/`).then((r) => r.data),
 }

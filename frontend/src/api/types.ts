@@ -1,4 +1,4 @@
-import type { BankQrFiles, InviteConfig, InviteImages, InviteOrnaments } from '@/invite/config'
+import type { BankQrFiles, InviteConfig, InviteImages, InviteOpening, InviteOpenings, InviteOrnaments } from '@/invite/config'
 
 import type { GiftMethod, GuestSide } from '@/offline/db'
 
@@ -226,6 +226,8 @@ export interface ApiInvite {
   bank_qrs_locked: boolean
   /** This user is the event's owner: may change locked bank QR codes and turn the lock on or off. */
   can_manage_bank_qrs: boolean
+  /** The library opening animations the draft or the published design use (also ones no longer offered). */
+  openings?: InviteOpenings
 }
 
 /** A published invitation, as guests get it (no login). Date and venue are already filled in. */
@@ -237,6 +239,27 @@ export type ApiPublicInvite = InviteConfig & {
   ornaments?: InviteOrnaments
   /** The event's date and venue, for the card. */
   event?: { date: string; venue: string }
+  /** The library opening animation (style "sequence"), else null (older cached copies may lack it). */
+  opening?: InviteOpening | null
+}
+
+/** An opening animation in the library, as the platform admin manages it. */
+export type ApiOpening = InviteOpening & {
+  /** draft: its frames are still being uploaded; ready: offered in the invite designer (while active). */
+  status: 'draft' | 'ready'
+  active: boolean
+  /** How many invitations (drafts or published) use it; it can't be deleted while any do. */
+  in_use: number
+}
+export interface OpeningInput {
+  name?: string
+  playback?: 'scroll' | 'autoplay'
+  fps?: number
+  scroll_screens?: number
+  frame_count?: number
+  width?: number
+  height?: number
+  active?: boolean
 }
 
 export interface ApiGift {

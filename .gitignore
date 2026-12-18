@@ -4,3 +4,5 @@
 Thumbs.db
 *.tsbuildinfo
 backups/
+# Large design samples (e.g. opening-animation frames), kept out of the repository.
+samples/

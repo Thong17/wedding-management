@@ -12,7 +12,7 @@ const auth = useAuthStore()
 const route = useRoute()
 const { t } = useI18n()
 
-type Icon = 'calendar' | 'building' | 'users' | 'shield' | 'briefcase' | 'sync'
+type Icon = 'calendar' | 'building' | 'users' | 'shield' | 'briefcase' | 'sync' | 'settings'
 interface Item {
   to: string
   label: string
@@ -33,6 +33,8 @@ const items = computed<Item[]>(() => {
       { to: '/clients', label: t('nav.clients'), icon: 'building', match: startsWith('/clients') },
       { to: '/users', label: t('nav.users'), icon: 'users', match: startsWith('/users') },
       roles,
+      // Config: the platform's own settings, such as the library of opening animations for invitations.
+      { to: '/config/openings', label: t('nav.config'), icon: 'settings', match: startsWith('/config') },
       sync,
     ]
   }

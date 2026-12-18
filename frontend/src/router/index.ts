@@ -35,6 +35,8 @@ const router = createRouter({
     { path: '/clients', name: 'clients', component: () => import('@/views/ClientsView.vue'), meta: { crumb: 'crumb.clients', parent: 'events', platformAdmin: true } },
     { path: '/clients/:id(\\d+)', name: 'client', component: () => import('@/views/ClientDetailView.vue'), props: true, meta: { crumb: 'crumb.client', parent: 'clients', platformAdmin: true } },
     { path: '/users', name: 'users', component: () => import('@/views/UsersView.vue'), meta: { crumb: 'crumb.users', parent: 'events', platformAdmin: true } },
+    { path: '/config/openings', name: 'openings', component: () => import('@/views/OpeningsView.vue'), meta: { crumb: 'crumb.openings', parent: 'events', platformAdmin: true } },
+    { path: '/config', redirect: { name: 'openings' } },
     { path: '/customers', name: 'customers', component: () => import('@/views/CustomersView.vue'), meta: { crumb: 'crumb.customers', parent: 'events', clientAdmin: true } },
     { path: '/business', name: 'business', component: () => import('@/views/BusinessProfileView.vue'), meta: { crumb: 'crumb.business', parent: 'events', clientAdmin: true } },
     { path: '/roles', name: 'roles', component: () => import('@/views/RolesView.vue'), meta: { crumb: 'crumb.roles', parent: 'events', managers: true } },

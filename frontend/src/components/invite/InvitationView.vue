@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, provide, ref, watch } from 'vue'
 import { InviteAudio, saveSoundPreference, soundPreference, type SoundSettings } from '@/invite/audio'
-import { viewIn, type BankQrFiles, type OpenBankQr, type InviteConfig, type InviteImages, type InviteLanguage, type InviteOrnaments } from '@/invite/config'
+import { viewIn, type BankQrFiles, type OpenBankQr, type InviteConfig, type InviteImages, type InviteLanguage, type InviteOpenings, type InviteOrnaments } from '@/invite/config'
 import { CUSTOM_DIVIDER, customOrnamentLook, isCustomDesign } from '@/invite/customOrnaments'
 import { FONT_PAIRINGS, loadFonts } from '@/invite/fonts'
 import { inviteLabels } from '@/invite/labels'
@@ -10,6 +10,7 @@ import '@/invite/ornate.css'
 import '@/invite/apple-khmer.css'
 import InviteCard from './InviteCard.vue'
 import InviteCover from './InviteCover.vue'
+import InviteSequence from './InviteSequence.vue'
 import InviteParticles from './InviteParticles.vue'
 import InviteQrDialog from './InviteQrDialog.vue'
 import InviteLightbox from './InviteLightbox.vue'
@@ -37,9 +38,18 @@ const props = withDefaults(
     language?: InviteLanguage | null
     /** The guest's name for the cover, from the link (?guest_name_en=...&guest_name_kh=...). */
     guestName?: { en?: string; km?: string } | null
+    /** Library opening animations by id: the one animation.sequence names plays for style "sequence". */
+    openings?: InviteOpenings | null
   }>(),
-  { bankQrFiles: null, ornaments: null, event: null, startOpen: false, language: null, guestName: null },
+  { bankQrFiles: null, ornaments: null, event: null, startOpen: false, language: null, guestName: null, openings: null },
 )
+// A library opening animation (style "sequence"): its frames instead of the drawn cover, and its end scene
+// behind the invitation. Not known (yet): the drawn cover, opening as "fade".
+const sequence = computed(() => {
+  const animation = props.config.animation
+  return animation.style === 'sequence' && animation.sequence != null ? props.openings?.[String(animation.sequence)] ?? null : null
+})
+const coverStyle = computed(() => (props.config.animation.style === 'sequence' ? 'fade' : props.config.animation.style))
 // The Custom frame design: the organizer's own corner, top ornament and divider (classes and CSS variables).
 const customLook = computed(() => customOrnamentLook(props.config.design, props.ornaments ?? undefined))
 // The Custom design is drawn in gold (Colorful tones have their own coloured pictures): it shows as Plain.
@@ -129,14 +139,21 @@ function open() {
   if (phase.value !== 'cover') return
   aimZoom()
   phase.value = 'opening'
-  revealing.value = true
+  // A library animation plays its frames first: the card rises once they have.
+  if (!sequence.value) revealing.value = true
   if (hasSound.value) {
     const engine = soundEngine() // within the tap
-    engine.playTransition(false, props.config.animation.style)
+    engine.playTransition(false, coverStyle.value)
     engine.startMusic()
   }
 }
 function done() {
+  if (sequence.value) {
+    // The invitation starts at its top, and rises into view now the frames have played.
+    scroll.value?.scrollTo?.({ top: 0 })
+    aimZoom()
+    revealing.value = true
+  }
   phase.value = 'open'
   emit('opened')
 }
@@ -145,7 +162,7 @@ function close() {
   if (phase.value !== 'open') return
   aimZoom()
   phase.value = 'closing'
-  sound?.playTransition(true, props.config.animation.style)
+  sound?.playTransition(true, coverStyle.value)
 }
 const scroll = ref<HTMLElement | null>(null)
 // The programme road animates with this scrolling (InviteRoad).
@@ -187,7 +204,7 @@ defineExpose({ replay, close, phase, language })
       `frames-${config.design.ornate_style}-${config.design.ornate_variant}`,
       `frames-tone-${tone}`,
       ...customLook.classes,
-      { 'fonts-ready': fontsReady },
+      { 'fonts-ready': fontsReady, 'on-scene': !!sequence },
     ]"
     :style="{
       '--paper': config.design.background,
@@ -199,6 +216,12 @@ defineExpose({ replay, close, phase, language })
     }"
     :lang="language"
   >
+    <!-- A library animation's end scene: its background, and its decorations at the left and right edges. -->
+    <div v-if="sequence" class="scene" aria-hidden="true">
+      <img v-if="sequence.background" class="scene-bg" :src="sequence.background" alt="" />
+      <img v-if="sequence.left" class="scene-decor left" :src="sequence.left" alt="" />
+      <img v-if="sequence.right" class="scene-decor right" :src="sequence.right" alt="" />
+    </div>
     <Transition name="particles">
       <div v-if="backgroundParticles" class="ambient" aria-hidden="true">
         <InviteParticles :color="config.design.accent" :count="60" :scale="1.6" :kind="config.design.ornate_style === 'gala' ? 'confetti' : 'glow'" />
@@ -225,8 +248,9 @@ defineExpose({ replay, close, phase, language })
         <InviteService :labels="labels" :style="{ fontFamily: pairing.text }" />
       </div>
     </div>
+    <InviteSequence v-if="sequence && phase !== 'open'" :opening="sequence" :mode="coverMode" :labels="labels" @open="open" @done="done" @closed="closed" />
     <InviteCover
-      v-if="phase !== 'open'"
+      v-else-if="phase !== 'open'"
       :config="config"
       :names="content"
       :guest-name="guestName"
@@ -328,6 +352,16 @@ defineExpose({ replay, close, phase, language })
 @supports (corner-shape: squircle) {
   .invitation { --r-lg: 32px; --r-md: 24px; --r-sm: 14px; }
 }
+
+/* A library animation's end scene, behind the card: the background fills the frame; each decoration keeps
+   the frame's height at its edge, so on a wide screen they stay at the sides. The card is see-through on it. */
+.on-scene { background: #000; }
+.scene { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+.scene-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.scene-decor { position: absolute; top: 0; height: 100%; width: auto; max-width: 60%; object-fit: cover; }
+.scene-decor.left { left: 0; object-position: left center; }
+.scene-decor.right { right: 0; object-position: right center; }
+.on-scene :deep(.invite-card) { background: none; box-shadow: none; }
 
 /* Golden particles behind the card once it is open. */
 .ambient { position: absolute; inset: 0; z-index: 0; pointer-events: none; }

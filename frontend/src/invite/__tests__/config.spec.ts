@@ -9,9 +9,24 @@ describe('invite config', () => {
     expect(withDefaults({}).design.cover_names_size).toBe(100)
   })
 
+  it('keeps the text entrance as before and no library opening in older designs', () => {
+    expect(withDefaults({}).design).toMatchObject({ reveal_effect: 'fade_up', reveal_sequence: true })
+    expect(withDefaults({}).animation.sequence).toBeNull()
+    const chosen = withDefaults({ animation: { style: 'sequence', sequence: 3 }, design: { reveal_effect: 'scale', reveal_sequence: false } } as never)
+    expect([chosen.animation.style, chosen.animation.sequence, chosen.design.reveal_effect, chosen.design.reveal_sequence]).toEqual(['sequence', 3, 'scale', false])
+  })
+
   it('shows the cover guest lines unless turned off (older designs included)', () => {
     expect(withDefaults({}).animation.cover_guest).toBe(true)
     expect(withDefaults({ animation: { cover_guest: false } } as never).animation.cover_guest).toBe(false)
+  })
+
+  it('sizes the guest name on its own, keeping older designs’ names on a card the size they were', () => {
+    expect(withDefaults({}).animation).toMatchObject({ cover_guest_name_size: 100, cover_guest_name_y: 0 })
+    expect(withDefaults({ animation: { cover_guest_card: 4, cover_guest_card_size: 60 } } as never).animation.cover_guest_name_size).toBe(75)
+    expect(withDefaults({ animation: { cover_guest_card: 4 } } as never).animation.cover_guest_name_size).toBe(100)
+    expect(withDefaults({ animation: { cover_guest_card_size: 60 } } as never).animation.cover_guest_name_size).toBe(100)
+    expect(withDefaults({ animation: { cover_guest_card: 4, cover_guest_card_size: 60, cover_guest_name_size: 120 } } as never).animation.cover_guest_name_size).toBe(120)
   })
 
   it('keeps the cover heading as before unless changed, and does not borrow its words from the other language', () => {

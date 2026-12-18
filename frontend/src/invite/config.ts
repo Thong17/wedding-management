@@ -52,7 +52,15 @@ export const STYLE_TONES: Partial<Record<OrnateStyle, readonly OrnateTone[]>> = 
   khmer: ['classic', 'premium'],
 }
 export const STYLES_WITH_VARIANTS = Object.keys(STYLE_TONES) as readonly OrnateStyle[]
-export const OPENING_STYLES = ['gatefold', 'envelope', 'fade'] as const
+/**
+ * The drawn openings, and "sequence": an opening animation from the platform's library (image frames; its id in
+ * animation.sequence, its frames and end scene in the invite's `openings`).
+ */
+export const OPENING_STYLES = ['gatefold', 'envelope', 'fade', 'sequence'] as const
+/** The drawn cover's openings (everything but a library animation). */
+export type CoverOpening = Exclude<OpeningStyle, 'sequence'>
+/** How the words and pictures come in as they scroll into view: fading in while rising (as before), fading in, or growing into place. */
+export const REVEAL_EFFECTS = ['fade_up', 'fade', 'scale'] as const
 /** The guest-name card's tone: its own colours, or painted in the invitation's gold or gold foil. */
 export const GUEST_CARD_TONES = ['original', 'gold', 'foil'] as const
 /** Which corner the Custom design's corner drawing is drawn for; the other three are mirrored from it. */
@@ -76,6 +84,7 @@ export type OrnateStyle = (typeof ORNATE_STYLES)[number]
 export type OrnateVariant = (typeof ORNATE_VARIANTS)[number]
 export type OrnateTone = (typeof ORNATE_TONES)[number]
 export type OpeningStyle = (typeof OPENING_STYLES)[number]
+export type RevealEffect = (typeof REVEAL_EFFECTS)[number]
 export type Emblem = (typeof EMBLEMS)[number]
 export type GuestCardTone = (typeof GUEST_CARD_TONES)[number]
 export type Corner = (typeof CORNERS)[number]
@@ -182,6 +191,9 @@ export interface InviteConfig {
     sparkles: boolean
     /** A large countdown to the wedding, between the date and the programme. */
     countdown: boolean
+    /** The words' and pictures' entrance as they scroll into view, and whether one after another (or together). */
+    reveal_effect: RevealEffect
+    reveal_sequence: boolean
   }
   content: {
     /** The language the invitation opens in; guests can switch. */
@@ -201,6 +213,8 @@ export interface InviteConfig {
   animation: {
     enabled: boolean
     style: OpeningStyle
+    /** The library opening animation for style "sequence" (an id; kept when another style is chosen). */
+    sequence: number | null
     cover_color: string
     emblem: Emblem
     particles: boolean
@@ -211,6 +225,10 @@ export interface InviteConfig {
     cover_guest_card_tone: GuestCardTone
     /** The card's width, in % of the cover's (40–100). */
     cover_guest_card_size: number
+    /** The guest's name size in % (50–160), with or without a card, apart from the card's size. */
+    cover_guest_name_size: number
+    /** On a card: how far the name moves up (minus) or down, in % of the card's height (−30–30). */
+    cover_guest_name_y: number
     cover_image: number | null
     emblem_image: number | null
   }
@@ -260,6 +278,30 @@ export interface OpenBankQr {
 /** Screens the editor can preview on. */
 export type PreviewDevice = 'phone' | 'tablet' | 'desktop'
 
+/**
+ * An opening animation from the platform's library, as a page plays it. `frames_url` has "{n}" where the
+ * frame's number goes (0 first); the end scene's background stays behind the invitation once it has played,
+ * with the decorations at the left and right edges.
+ */
+export interface InviteOpening {
+  id: number
+  name: string
+  /** scroll: the guest's scrolling moves through the frames (both ways); autoplay: a tap plays them at `fps`. */
+  playback: 'scroll' | 'autoplay'
+  fps: number
+  /** Scroll: how many screen heights of scrolling play the whole sequence. */
+  scroll_screens: number
+  frame_count: number
+  width: number
+  height: number
+  frames_url: string | null
+  background: string | null
+  left: string | null
+  right: string | null
+}
+/** Library opening animations by id (as a string key). */
+export type InviteOpenings = Record<string, InviteOpening>
+
 /** Upload id (as a string key) → URL: pictures and the song. */
 export type InviteImages = Record<string, string>
 /** The invite's SVG drawings for the Custom frame design: upload id → SVG markup (cleaned by the server). */
@@ -302,6 +344,8 @@ export function defaultConfig(): InviteConfig {
       gold_dividers: true,
       sparkles: true,
       countdown: true,
+      reveal_effect: 'fade_up',
+      reveal_sequence: true,
     },
     content: {
       language: 'km',
@@ -316,6 +360,7 @@ export function defaultConfig(): InviteConfig {
     animation: {
       enabled: true,
       style: 'gatefold',
+      sequence: null,
       cover_color: '#6e1423',
       emblem: 'monogram',
       particles: true,
@@ -323,11 +368,24 @@ export function defaultConfig(): InviteConfig {
       cover_guest_card: null,
       cover_guest_card_tone: 'original',
       cover_guest_card_size: 80,
+      cover_guest_name_size: 100,
+      cover_guest_name_y: 0,
       cover_image: null,
       emblem_image: null,
     },
     audio: { music: 'musicbox', music_file: null, volume: 60, open_sound: true },
   }
+}
+
+/**
+ * The guest's name size. The name on a card used to grow and shrink with the card (its size at the default
+ * 80% card is today's 100%): an older design with a card keeps its name as it was (as the server does).
+ */
+function guestNameSize(stored: Partial<InviteConfig['animation']> | undefined): number {
+  if (stored?.cover_guest_name_size != null) return stored.cover_guest_name_size
+  if (stored?.cover_guest_card == null) return 100
+  const size = Math.round(((stored.cover_guest_card_size ?? 80) / 80) * 100 / 5) * 5
+  return Math.min(160, Math.max(50, size))
 }
 
 type StoredContent = Partial<InviteConfig['content']> & Partial<InviteText>
@@ -369,7 +427,7 @@ export function withDefaults(config: (Partial<Omit<InviteConfig, 'content'>> & {
       backdrop_number: stored.backdrop_number ?? '',
       backdrop_suffix: stored.backdrop_suffix ?? '',
     },
-    animation: { ...base.animation, ...config.animation },
+    animation: { ...base.animation, ...config.animation, cover_guest_name_size: guestNameSize(config.animation) },
     audio: { ...base.audio, ...config.audio },
   }
 }
