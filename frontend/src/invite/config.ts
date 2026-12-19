@@ -66,6 +66,9 @@ export const GUEST_CARD_TONES = ['original', 'gold', 'foil'] as const
 /** Which corner the Custom design's corner drawing is drawn for; the other three are mirrored from it. */
 export const CORNERS = ['tl', 'tr', 'bl', 'br'] as const
 export const EMBLEMS = ['monogram', 'seal', 'image', 'cake', 'none'] as const
+/** The drifting particles' shapes, any of them mixed; none chosen: glowing sparks, or confetti with the Gala frames. */
+export const PARTICLE_STYLES = ['glow', 'confetti', 'petals', 'stars', 'snow'] as const
+export type ParticleKind = (typeof PARTICLE_STYLES)[number]
 export const LANGUAGES = ['km', 'en'] as const
 /** Background music: tunes the browser plays itself (no files), the organizer's own song, or none. */
 export const MUSIC = ['musicbox', 'harp', 'upload', 'none'] as const
@@ -218,6 +221,20 @@ export interface InviteConfig {
     cover_color: string
     emblem: Emblem
     particles: boolean
+    /** The particles' shapes, mixed (none: the usual sparks, or confetti with the Gala frames). */
+    particle_styles: ParticleKind[]
+    /** The particles' colour, or "" for the default (gold on the cover, the accent behind the open invitation). */
+    particle_color: string
+    /** How many particles, in % of the usual (20–300). */
+    particle_amount: number
+    /** How big, in % of the usual (50–300). */
+    particle_size: number
+    /** On a library animation's end scene: how much the scene behind the see-through card is blurred (0–20 px). */
+    card_blur: number
+    /** The card's wash of colour there, or "" for the invitation's background colour. */
+    card_color: string
+    /** How strong that colour is (0–90 %). */
+    card_opacity: number
     /** The "You are cordially invited / Our honoured guest" lines on the cover (a guest's name can come from the link). */
     cover_guest: boolean
     /** A card (picture or SVG upload) the guest's name is written on, centred, instead of the small ornate frame. */
@@ -364,6 +381,13 @@ export function defaultConfig(): InviteConfig {
       cover_color: '#6e1423',
       emblem: 'monogram',
       particles: true,
+      particle_styles: [],
+      particle_color: '',
+      particle_amount: 100,
+      particle_size: 100,
+      card_blur: 6,
+      card_color: '',
+      card_opacity: 12,
       cover_guest: true,
       cover_guest_card: null,
       cover_guest_card_tone: 'original',
@@ -391,6 +415,25 @@ function guestNameSize(stored: Partial<InviteConfig['animation']> | undefined): 
 type StoredContent = Partial<InviteConfig['content']> & Partial<InviteText>
 
 /** A complete design from a stored or partial one (sections and keys missing from it get defaults). */
+/** The particles' shapes for a design (none chosen: confetti with the Gala frames, else glowing sparks). */
+export function particleKinds(config: InviteConfig): ParticleKind[] {
+  const chosen = config.animation.particle_styles
+  if (chosen?.length) return chosen
+  return [config.design.ornate_style === 'gala' ? 'confetti' : 'glow']
+}
+/** How many particles: `usual`, scaled by the design's amount. */
+export function particleCount(config: InviteConfig, usual: number): number {
+  return Math.max(1, Math.round((usual * (config.animation.particle_amount ?? 100)) / 100))
+}
+/** How big: `usual` (the particles' scale), scaled by the design's size. */
+export function particleScale(config: InviteConfig, usual: number): number {
+  return (usual * (config.animation.particle_size ?? 100)) / 100
+}
+/** The particles' colour: the organizer's, else `fallback`. */
+export function particleColor(config: InviteConfig, fallback: string): string {
+  return config.animation.particle_color || fallback
+}
+
 export function withDefaults(config: (Partial<Omit<InviteConfig, 'content'>> & { content?: StoredContent }) | null | undefined): InviteConfig {
   const base = defaultConfig()
   if (!config) return base

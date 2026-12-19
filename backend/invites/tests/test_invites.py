@@ -636,6 +636,31 @@ class InviteTests(TempBankQrStorage, APITestCase):
                 self.assertEqual(res.status_code, 400)
                 self.assertIn(f"animation.{field}", res.data)
 
+    def test_the_particles_have_shapes_a_colour_an_amount_and_a_size(self):
+        keys = ("particle_styles", "particle_color", "particle_amount", "particle_size")
+        anim = lambda res: tuple(res.data["draft"]["animation"][k] for k in keys)
+        self.assertEqual(anim(self.client.get(self.url)), ([], "", 100, 100))  # the look they always had
+        res = self.save({"animation": {"particle_styles": ["stars", "petals"], "particle_color": "#F4C2D7", "particle_amount": 150, "particle_size": 250}}, revision=0)
+        self.assertEqual(anim(res), (["petals", "stars"], "#f4c2d7", 150, 250))  # in the shapes' own order
+        self.assertEqual(anim(self.save({"animation": {"particle_styles": [], "particle_color": ""}}))[:2], ([], ""))
+        for field, value in (("particle_styles", ["bubbles"]), ("particle_styles", "snow"), ("particle_color", "pink"),
+                             ("particle_amount", 10), ("particle_amount", 400), ("particle_size", 40), ("particle_size", 310)):
+            with self.subTest(field=field, value=value):
+                res = self.save({"animation": {field: value}})
+                self.assertEqual(res.status_code, 400)
+                self.assertIn(f"animation.{field}", res.data)
+
+    def test_the_end_scene_card_has_a_blur_and_a_colour(self):
+        keys = ("card_blur", "card_color", "card_opacity")
+        anim = lambda res: tuple(res.data["draft"]["animation"][k] for k in keys)
+        self.assertEqual(anim(self.client.get(self.url)), (6, "", 12))  # the look it had
+        self.assertEqual(anim(self.save({"animation": {"card_blur": 14, "card_color": "#FFFFFF", "card_opacity": 40}}, revision=0)), (14, "#ffffff", 40))
+        for field, value in (("card_blur", -1), ("card_blur", 21), ("card_color", "white"), ("card_opacity", 95)):
+            with self.subTest(field=field, value=value):
+                res = self.save({"animation": {field: value}})
+                self.assertEqual(res.status_code, 400)
+                self.assertIn(f"animation.{field}", res.data)
+
     def test_the_guest_name_s_size_and_place_on_the_card_are_its_own(self):
         anim = lambda res: (res.data["draft"]["animation"]["cover_guest_name_size"], res.data["draft"]["animation"]["cover_guest_name_y"])
         self.assertEqual(anim(self.client.get(self.url)), (100, 0))

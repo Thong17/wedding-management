@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { InviteAudio, saveSoundPreference, soundPreference, type SoundSettings } from '@/invite/audio'
-import { viewIn, type BankQrFiles, type OpenBankQr, type InviteConfig, type InviteImages, type InviteLanguage, type InviteOpenings, type InviteOrnaments } from '@/invite/config'
+import { particleColor, particleCount, particleKinds, particleScale, viewIn, type BankQrFiles, type OpenBankQr, type InviteConfig, type InviteImages, type InviteLanguage, type InviteOpenings, type InviteOrnaments } from '@/invite/config'
 import { CUSTOM_DIVIDER, customOrnamentLook, isCustomDesign } from '@/invite/customOrnaments'
 import { FONT_PAIRINGS, loadFonts } from '@/invite/fonts'
 import { lastFrame } from '@/invite/frames'
@@ -244,7 +244,16 @@ function replay() {
 const coverMode = computed(() => (phase.value === 'opening' ? 'opening' : phase.value === 'closing' ? 'closing' : 'idle'))
 // Once opened, the golden particles keep drifting behind the card (the cover has its own).
 // They start once the doors are gone, so they don't compete with the opening for frames.
-const backgroundParticles = computed(() => props.config.animation.enabled && props.config.animation.particles && (phase.value === 'open' || phase.value === 'closing'))
+const backgroundParticles = computed(
+  () =>
+    props.config.animation.enabled &&
+    props.config.animation.particles &&
+    // With a library animation, from the start: over its frames, then behind the welcome screen and card.
+    (phase.value === 'open' || phase.value === 'closing' || !!sequence.value),
+)
+// Over a library animation's frames while they play (and come back on close); behind the page once open.
+// The same particles all along (same count and size), so they keep drifting as the frames give way.
+const particlesOver = computed(() => !!sequence.value && phase.value !== 'open')
 // A bank QR code tapped in the card, shown over the whole invitation.
 const bankQr = ref<OpenBankQr | null>(null)
 // A gallery photo tapped in the card, shown full size over everything.
@@ -276,6 +285,9 @@ defineExpose({ replay, close, phase, language })
       '--names-scale': config.design.names_size / 100,
       '--cover-names-scale': config.design.cover_names_size / 100,
       '--invite-h': height ? `${height}px` : undefined,
+      '--scene-card-blur': `${config.animation.card_blur ?? 6}px`,
+      '--scene-card-color': config.animation.card_color || config.design.background,
+      '--scene-card-opacity': `${config.animation.card_opacity ?? 12}%`,
       ...customLook.style,
     }"
     :lang="language"
@@ -291,8 +303,8 @@ defineExpose({ replay, close, phase, language })
       <img v-if="sequence.right" class="scene-decor right" :src="sequence.right" alt="" />
     </div>
     <Transition name="particles">
-      <div v-if="backgroundParticles" class="ambient" aria-hidden="true">
-        <InviteParticles :color="config.design.accent" :count="60" :scale="1.6" :kind="config.design.ornate_style === 'gala' ? 'confetti' : 'glow'" />
+      <div v-if="backgroundParticles" class="ambient" :class="{ over: particlesOver }" aria-hidden="true">
+        <InviteParticles :color="particleColor(config, config.design.accent)" :count="particleCount(config, 60)" :scale="particleScale(config, 1.6)" :kinds="particleKinds(config)" />
       </div>
     </Transition>
     <div ref="scroll" class="scroll" :class="{ holding }" :inert="phase === 'cover' || undefined" @scroll.passive="onPageScroll">
@@ -453,7 +465,14 @@ defineExpose({ replay, close, phase, language })
 .scene-decor { position: absolute; top: 0; height: 100%; width: auto; max-width: 60%; object-fit: cover; }
 .scene-decor.left { left: 0; object-position: left center; }
 .scene-decor.right { right: 0; object-position: right center; }
-.on-scene :deep(.invite-card) { background: none; box-shadow: none; }
+/* On the end scene the card is see-through, the scene blurred behind it and washed with a colour (the
+   organizer's, animation.card_*), so the words stand out from the particles and the frame. */
+.on-scene :deep(.invite-card) {
+  background: color-mix(in srgb, var(--scene-card-color) var(--scene-card-opacity), transparent);
+  box-shadow: none;
+  -webkit-backdrop-filter: blur(var(--scene-card-blur));
+  backdrop-filter: blur(var(--scene-card-blur));
+}
 
 /* The welcome screen fills the invitation's first screen, past the page's padding. */
 .welcome {
@@ -464,6 +483,8 @@ defineExpose({ replay, close, phase, language })
 
 /* Golden particles behind the card once it is open. */
 .ambient { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+/* Over a library animation's frames (z-index 5), under the controls. */
+.ambient.over { z-index: 6; }
 .scroll { z-index: 1; }
 .scroll::-webkit-scrollbar { display: none; }
 .particles-enter-active { transition: opacity 1.6s ease 0.8s; }
@@ -473,7 +494,7 @@ defineExpose({ replay, close, phase, language })
 /* Controls: gold-rimmed buttons in the top corner, over the cover and the card. */
 .controls {
   position: absolute;
-  z-index: 6;
+  z-index: 7;
   top: max(12px, env(safe-area-inset-top));
   right: 12px;
   display: flex;

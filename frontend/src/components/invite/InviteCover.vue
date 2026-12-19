@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { contrastOn, initials, type InviteConfig, type InviteImages, type InviteLanguage, type InviteOrnaments, type InviteText } from '@/invite/config'
+import { contrastOn, initials, particleColor, particleCount, particleKinds, particleScale, type InviteConfig, type InviteImages, type InviteLanguage, type InviteOrnaments, type InviteText } from '@/invite/config'
 import { maskUrl, readDrawing } from '@/invite/customOrnaments'
 import { FONT_PAIRINGS, loadFonts } from '@/invite/fonts'
 import type { InviteLabels } from '@/invite/labels'
@@ -282,7 +282,7 @@ function onKey(e: KeyboardEvent) {
       </div>
     </div>
     <template v-if="!still">
-      <InviteParticles v-if="anim.particles" :color="'#f0d488'" :burst="moving" :kind="config.design.ornate_style === 'gala' ? 'confetti' : 'glow'" />
+      <InviteParticles v-if="anim.particles" :color="particleColor(config, '#f0d488')" :burst="moving" :kinds="particleKinds(config)" :count="particleCount(config, 70)" :scale="particleScale(config, 1)" />
       <p class="hint" :class="{ ready: fontsReady }">{{ labels.tapToOpen }}</p>
     </template>
     <!-- The welcome screen: the invitation continues below. -->

@@ -23,6 +23,7 @@ import {
   CORNERS,
   STYLES_WITH_VARIANTS,
   EMBLEMS,
+  PARTICLE_STYLES,
   FONTS,
   COVER_TITLE_FONTS,
   LANGUAGES,
@@ -427,6 +428,16 @@ const openingChoice = computed({
 // A library animation replaces the drawn cover: its colour, guest lines, picture and emblem don't apply.
 const drawnCover = computed(() => draft.value.animation.style !== 'sequence')
 const revealOptions = computed(() => REVEAL_EFFECTS.map((e) => ({ value: e, label: t(`invite.reveals.${e}`) })))
+// The particles' colour shown in the picker: the organizer's, else the default gold.
+const particleColorShown = computed({
+  get: () => draft.value.animation.particle_color || '#f0d488',
+  set: (value: string) => (draft.value.animation.particle_color = value),
+})
+// The end-scene card's colour shown in the picker: the organizer's, else the invitation's background colour.
+const cardColorShown = computed({
+  get: () => draft.value.animation.card_color || draft.value.design.background,
+  set: (value: string) => (draft.value.animation.card_color = value),
+})
 const emblemOptions = computed(() => EMBLEMS.map((s) => ({ value: s, label: t(`invite.emblems.${s}`) })))
 const languageOptions = computed(() => LANGUAGES.map((l) => ({ value: l, label: t(`invite.languages.${l}`) })))
 // What a blank greeting or title shows, as the placeholder.
@@ -847,7 +858,52 @@ function replaySide() {
               <template v-if="draft.animation.enabled">
                 <label>{{ t('invite.openingStyle') }} <AppSelect v-model="openingChoice" :options="openingOptions" /></label>
                 <p v-if="!drawnCover" class="muted small">{{ t('invite.sequenceHint') }}</p>
+                <!-- A library animation: the see-through card on its end scene. -->
+                <template v-if="!drawnCover">
+                  <label>
+                    {{ t('invite.cardBlur', { n: draft.animation.card_blur }) }}
+                    <input v-model.number="draft.animation.card_blur" type="range" min="0" max="20" step="1" class="volume" />
+                  </label>
+                  <label class="color">
+                    {{ t('invite.cardColor') }}
+                    <span class="row">
+                      <input v-model="cardColorShown" type="color" />
+                      <input v-model.lazy="cardColorShown" class="hex" maxlength="7" />
+                      <button v-if="draft.animation.card_color" type="button" class="btn-small" @click="draft.animation.card_color = ''">{{ t('invite.particleColorDefault') }}</button>
+                    </span>
+                  </label>
+                  <label>
+                    {{ t('invite.cardOpacity', { n: draft.animation.card_opacity }) }}
+                    <input v-model.number="draft.animation.card_opacity" type="range" min="0" max="90" step="2" class="volume" />
+                  </label>
+                </template>
                 <label class="check"><input v-model="draft.animation.particles" type="checkbox" />{{ t('invite.particles') }}</label>
+                <template v-if="draft.animation.particles">
+                  <fieldset class="checks">
+                    <legend>{{ t('invite.particleShapes') }}</legend>
+                    <label v-for="shape in PARTICLE_STYLES" :key="shape" class="check">
+                      <input v-model="draft.animation.particle_styles" type="checkbox" :value="shape" />{{ t(`invite.particleStyles.${shape}`) }}
+                    </label>
+                  </fieldset>
+                  <p v-if="!draft.animation.particle_styles.length" class="muted small">{{ t('invite.particleShapesHint') }}</p>
+                  <label>
+                    {{ t('invite.particleAmount', { n: draft.animation.particle_amount }) }}
+                    <input v-model.number="draft.animation.particle_amount" type="range" min="20" max="300" step="10" class="volume" />
+                  </label>
+                  <label>
+                    {{ t('invite.particleSize', { n: draft.animation.particle_size }) }}
+                    <input v-model.number="draft.animation.particle_size" type="range" min="50" max="300" step="10" class="volume" />
+                  </label>
+                  <label class="color">
+                    {{ t('invite.particleColor') }}
+                    <span class="row">
+                      <input v-model="particleColorShown" type="color" />
+                      <input v-model.lazy="particleColorShown" class="hex" maxlength="7" />
+                      <button v-if="draft.animation.particle_color" type="button" class="btn-small" @click="draft.animation.particle_color = ''">{{ t('invite.particleColorDefault') }}</button>
+                    </span>
+                  </label>
+                  <p v-if="!draft.animation.particle_color" class="muted small">{{ t('invite.particleColorHint') }}</p>
+                </template>
                 <template v-if="drawnCover">
                 <label class="color">
                   {{ t('invite.coverColor') }}

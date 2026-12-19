@@ -58,6 +58,8 @@ GUEST_CARD_TONES = ("original", "gold", "foil")
 # the other three are mirrored from it.
 CORNERS = ("tl", "tr", "bl", "br")
 EMBLEMS = ("seal", "monogram", "image", "cake", "none")  # none: the cover has no emblem
+# The drifting particles' shapes, any of them mixed; none chosen: glowing sparks, or confetti with the Gala frames.
+PARTICLE_STYLES = ("glow", "confetti", "petals", "stars", "snow")
 LANGUAGES = ("km", "en")
 # Background music: tunes the browser plays itself (no files), the organizer's own song, or none.
 MUSIC = ("musicbox", "harp", "upload", "none")
@@ -70,6 +72,11 @@ def _color(value, field):
     if not isinstance(value, str) or not _COLOR.match(value):
         raise ValidationError({field: "Use a color like #7a1f2b."})
     return value.lower()
+
+
+def _optional_color(value, field):
+    """A color, or "" for the default."""
+    return "" if value == "" else _color(value, field)
 
 
 def _choice(options):
@@ -274,6 +281,17 @@ SCHEMA = {
         "cover_color": ("#6e1423", _color),
         "emblem": ("monogram", _choice(EMBLEMS)),
         "particles": (True, _bool),
+        # Their shapes (PARTICLE_STYLES, mixed; none: the usual), colour ("" for the default: gold on the cover,
+        # the accent colour behind the open invitation), how many and how big, in % of the usual.
+        "particle_styles": ([], _choices(PARTICLE_STYLES)),
+        "particle_color": ("", _optional_color),
+        "particle_amount": (100, _number(20, 300)),
+        "particle_size": (100, _number(50, 300)),
+        # On a library animation's end scene the card is see-through: how much the scene behind it is blurred
+        # (px), and its wash of colour ("" for the invitation's background colour) and how strong (%).
+        "card_blur": (6, _number(0, 20)),
+        "card_color": ("", _optional_color),
+        "card_opacity": (12, _number(0, 90)),
         # The "You are cordially invited / Our honoured guest" lines on the cover (the guest's name can come
         # from the link: ?guest_name_en=...&guest_name_kh=...).
         "cover_guest": (True, _bool),

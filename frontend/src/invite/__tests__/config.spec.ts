@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { contrastOn, defaultConfig, initials, viewIn, withDefaults } from '@/invite/config'
+import { contrastOn, defaultConfig, initials, particleColor, particleCount, particleKinds, particleScale, viewIn, withDefaults } from '@/invite/config'
 import { formatInviteDate, formatInviteTime, inviteLabels } from '@/invite/labels'
 
 describe('invite config', () => {
@@ -131,6 +131,27 @@ describe('invite config', () => {
   it('picks readable text on light and dark covers', () => {
     expect(contrastOn('#fbf6ee')).toBe('#2b1418')
     expect(contrastOn('#6e1423')).toBe('#fbf3e4')
+  })
+})
+
+describe('invite particles', () => {
+  it('keeps their old look by default: sparks, or confetti with the Gala frames, as many and as big', () => {
+    const config = withDefaults({})
+    expect(particleKinds(config)).toEqual(['glow'])
+    config.design.ornate_style = 'gala'
+    expect(particleKinds(config)).toEqual(['confetti'])
+    expect(particleColor(config, '#f0d488')).toBe('#f0d488')
+    expect(particleCount(config, 60)).toBe(60)
+    expect(particleScale(config, 1.6)).toBe(1.6)
+  })
+  it('uses the organizer\'s shapes, colour, amount and size', () => {
+    const config = withDefaults({})
+    config.design.ornate_style = 'gala'
+    Object.assign(config.animation, { particle_styles: ['petals', 'stars'], particle_color: '#f4c2d7', particle_amount: 150, particle_size: 200 })
+    expect(particleKinds(config)).toEqual(['petals', 'stars'])
+    expect(particleColor(config, '#f0d488')).toBe('#f4c2d7')
+    expect(particleCount(config, 60)).toBe(90)
+    expect(particleScale(config, 1.6)).toBe(3.2)
   })
 })
 
