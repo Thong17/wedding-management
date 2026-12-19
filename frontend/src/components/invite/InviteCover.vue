@@ -40,6 +40,8 @@ const props = defineProps<{
   shown?: boolean
   /** The welcome screen: show its "scroll for more" cue (once the guest may scroll on). */
   cue?: boolean
+  /** The welcome screen being left for the animation again (scrolling up): its words go, the entrance reversed. */
+  leaving?: boolean
 }>()
 const emit = defineEmits<{ open: []; done: []; closed: [] }>()
 
@@ -178,7 +180,7 @@ function onKey(e: KeyboardEvent) {
     class="cover"
     :class="[
       `style-${style}`,
-      { opening: mode === 'opening', closing: mode === 'closing', still, shown },
+      { opening: mode === 'opening', closing: mode === 'closing', still, shown, leaving: still && leaving },
       still && `welcome-${config.design.reveal_effect}`,
       still && config.design.reveal_sequence === false && 'welcome-together',
     ]"
@@ -748,6 +750,18 @@ function onKey(e: KeyboardEvent) {
 .still.welcome-scale { --welcome-from: scale(0.94); }
 @keyframes welcome-in { from { opacity: 0; transform: var(--welcome-from); } to { opacity: 1; transform: none; } }
 @keyframes welcome-fade { from { opacity: 0; } to { opacity: 1; } }
+/* Leaving (back into the animation): the entrance played backwards, last in first out (WELCOME_OUT_MS). */
+.still.shown.leaving .eyebrow, .still.shown.leaving .names, .still.shown.leaving .guest,
+.still.shown.leaving .seal, .still.shown.leaving .scroll-cue {
+  animation: welcome-out 0.5s cubic-bezier(0.5, 0, 0.75, 0.4) var(--leave-delay, 0ms) both;
+}
+.still.shown.leaving .scroll-cue, .still.shown.leaving .guest { --leave-delay: 0ms; }
+.still.shown.leaving .names { --leave-delay: 100ms; }
+.still.shown.leaving .seal { --leave-delay: 200ms; }
+.still.shown.leaving .eyebrow { --leave-delay: 300ms; }
+.still.welcome-together.shown.leaving > *, .still.welcome-together.shown.leaving .eyebrow, .still.welcome-together.shown.leaving .seal,
+.still.welcome-together.shown.leaving .names, .still.welcome-together.shown.leaving .guest { --leave-delay: 0ms; }
+@keyframes welcome-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: var(--welcome-from); } }
 @media (prefers-reduced-motion: reduce) {
   .still .eyebrow, .still .names, .still .guest, .still .seal, .still .scroll-cue.ready { opacity: 1; animation: none !important; }
 }

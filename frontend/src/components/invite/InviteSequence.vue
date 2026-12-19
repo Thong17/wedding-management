@@ -26,7 +26,8 @@ const props = defineProps<{
   mode: 'idle' | 'opening' | 'closing'
   labels: InviteLabels
 }>()
-const emit = defineEmits<{ open: []; done: []; closed: [] }>()
+// `fading`: the frames start dissolving into the end scene (the page under them can start coming in).
+const emit = defineEmits<{ open: []; fading: []; done: []; closed: [] }>()
 
 const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
 const count = computed(() => Math.max(1, props.opening.frame_count))
@@ -161,8 +162,12 @@ watch(
     cancelAnimationFrame(raf)
     clearTimeout(timer)
     if (mode === 'opening') {
-      if (scrolls.value || reduced) fadeThen(() => emit('done'))
-      else play(true, () => fadeThen(() => emit('done')))
+      const out = () => {
+        emit('fading')
+        fadeThen(() => emit('done'))
+      }
+      if (scrolls.value || reduced) out()
+      else play(true, out)
     } else if (mode === 'closing') {
       // Back over the end scene on the last frame, then the frames run backwards (whatever the playback: a
       // scroll animation ends back at its start, ready to scroll again).
@@ -186,6 +191,40 @@ watch(
   // Also as it appears: the close button brings it back already "closing".
   { immediate: true },
 )
+
+/**
+ * A scroll animation taken back by scrolling up from the welcome screen: it shows again on (nearly) its last
+ * frame, fading in over the end scene, so the guest scrolls it backwards with the same scroll. It stops just
+ * short of its end (BACK_AT), so scrolling down again, however little, opens it again (at 0.995, onScroll).
+ */
+const BACK_AT = 0.99
+// It is called while still hidden (display: none, which can't be scrolled): it waits to be shown, as the
+// page goes back to the cover, before scrolling to its end. On a page opened straight away (the designer's
+// preview) the frames were never played: their last one may not be loaded yet, so it waits for it too.
+let showing = 0
+async function showEnd() {
+  cancelAnimationFrame(raf)
+  clearTimeout(timer)
+  const turn = ++showing
+  opened = false
+  fading.value = true
+  shown = count.value - 1
+  await nextTick()
+  const el = scroller.value
+  for (let i = 0; el && el.clientHeight === 0 && i < 30; i++) await new Promise((r) => requestAnimationFrame(r))
+  if (turn !== showing || disposed) return
+  const room = el ? el.scrollHeight - el.clientHeight : 0
+  if (el) el.scrollTop = Math.floor(room * BACK_AT)
+  await lastFrameReady(1500)
+  if (turn !== showing || disposed || props.mode !== 'idle') return
+  if (el && room > 0) draw(frameAt(el.scrollTop / room, count.value)) // where it is (maybe scrolled meanwhile)
+  requestAnimationFrame(() => (fading.value = false))
+}
+/** Scrolling handed on from the page (a wheel or a touch still aimed at it as the frames come back). */
+function scrollBy(dy: number) {
+  scroller.value?.scrollBy({ top: dy })
+}
+defineExpose({ showEnd, scrollBy })
 
 const hintGone = ref(false)
 function onTap() {

@@ -156,6 +156,45 @@ function done() {
   phase.value = 'open'
   emit('opened')
 }
+/**
+ * Scrolling up from the top of the welcome screen takes the guest back into the library animation: a
+ * scroll animation shows its last frame and scrolls backwards with them; a tap one plays backwards (as close).
+ */
+// First the welcome screen's words leave, their entrance reversed (InviteCover .leaving: 0.5 s, the last of
+// them starting 300 ms in, or all at once), then the frames come back.
+const leaving = ref(false)
+let leaveTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => clearTimeout(leaveTimer))
+function back() {
+  if (!paged.value || holding.value || leaving.value) return
+  const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  const outMs = reduced ? 0 : props.config.design.reveal_sequence === false ? 500 : 800
+  leaving.value = true
+  leaveTimer = setTimeout(() => {
+    leaving.value = false
+    if (!paged.value) return
+    if (sequence.value?.playback !== 'scroll') return close()
+    frames.value?.showEnd()
+    sound?.playTransition(true, coverStyle.value)
+    closed()
+  }, outMs)
+}
+// A library animation's frames dissolving into the end scene: the welcome screen comes in under them at
+// once (its words' entrance with it), a cross-fade rather than one after the other.
+const handover = ref(false)
+watch(phase, (now) => {
+  if (now !== 'opening') handover.value = false
+})
+function framesFading() {
+  if (phase.value !== 'opening') return
+  scroll.value?.scrollTo?.({ top: 0 })
+  handover.value = true
+}
+/** Changed mind while the words were leaving (scrolling down again): they come back, the frames stay away. */
+function stayOnWelcome() {
+  clearTimeout(leaveTimer)
+  leaving.value = false
+}
 /** The close button: the opening plays backwards and the cover comes back. */
 function close() {
   if (phase.value !== 'open') return
@@ -214,18 +253,76 @@ function onPageScroll() {
   if (bottom > box.top + 1) card.value?.revealAbove(box.bottom + (bottom - box.top))
 }
 
-// A mouse wheel turned on and on stays aimed where it started (the frames, hidden once open) until the
-// mouse moves: its scrolling is passed on to the invitation.
+const frames = ref<{ showEnd: () => void; scrollBy: (dy: number) => void } | null>(null)
+const atTop = () => (scroll.value?.scrollTop ?? 0) <= 0
+// Back in a scroll animation, a wheel or touch still aimed at the page (now hidden) scrolls the frames.
+const scrubbing = () => phase.value === 'cover' && sequence.value?.playback === 'scroll'
+
+// A mouse wheel turned on and on stays aimed where it started until the mouse moves: from the frames (hidden
+// once open) it's passed on to the invitation, and from the page (hidden once back in the frames) to them.
 function onWheel(event: WheelEvent) {
   const el = scroll.value
-  if (!el || !paged.value || event.ctrlKey || !(event.target as Element | null)?.closest?.('.sequence')) return
+  if (!el || event.ctrlKey) return
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? el.clientHeight : 1
+  const onFrames = !!(event.target as Element | null)?.closest?.('.sequence')
+  if (scrubbing() && !onFrames) {
+    event.preventDefault()
+    frames.value?.scrollBy(event.deltaY * unit)
+    return
+  }
+  if (!paged.value) return
+  if (leaving.value) {
+    event.preventDefault()
+    if (event.deltaY > 0) stayOnWelcome()
+    return
+  }
+  // Up from the top of the welcome screen: back into the animation.
+  if (event.deltaY < 0 && atTop()) {
+    event.preventDefault()
+    back()
+    return
+  }
+  if (!onFrames) return
   event.preventDefault()
   if (holding.value) return
-  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? el.clientHeight : 1
   el.scrollBy({ top: event.deltaY * unit })
 }
-onMounted(() => root.value?.addEventListener('wheel', onWheel, { passive: false }))
-onBeforeUnmount(() => root.value?.removeEventListener('wheel', onWheel))
+// The same by touch: a finger drawn down from the top of the welcome screen.
+let touchY: number | null = null
+function onTouchStart(event: TouchEvent) {
+  touchY = event.touches.length === 1 ? event.touches[0].clientY : null
+}
+function onTouchMove(event: TouchEvent) {
+  if (touchY === null || event.touches.length !== 1) return
+  const y = event.touches[0].clientY
+  const onFrames = !!(event.target as Element | null)?.closest?.('.sequence')
+  if (scrubbing() && !onFrames) {
+    event.preventDefault()
+    frames.value?.scrollBy(touchY - y)
+    touchY = y
+    return
+  }
+  if (leaving.value && touchY - y > 30) {
+    stayOnWelcome()
+    touchY = y
+    return
+  }
+  if (paged.value && atTop() && y - touchY > 30) {
+    if (event.cancelable) event.preventDefault()
+    back()
+    touchY = y
+  }
+}
+onMounted(() => {
+  root.value?.addEventListener('wheel', onWheel, { passive: false })
+  root.value?.addEventListener('touchstart', onTouchStart, { passive: true })
+  root.value?.addEventListener('touchmove', onTouchMove, { passive: false })
+})
+onBeforeUnmount(() => {
+  root.value?.removeEventListener('wheel', onWheel)
+  root.value?.removeEventListener('touchstart', onTouchStart)
+  root.value?.removeEventListener('touchmove', onTouchMove)
+})
 function closed() {
   revealing.value = false
   phase.value = 'cover'
@@ -307,10 +404,10 @@ defineExpose({ replay, close, phase, language })
         <InviteParticles :color="particleColor(config, config.design.accent)" :count="particleCount(config, 60)" :scale="particleScale(config, 1.6)" :kinds="particleKinds(config)" />
       </div>
     </Transition>
-    <div ref="scroll" class="scroll" :class="{ holding }" :inert="phase === 'cover' || undefined" @scroll.passive="onPageScroll">
+    <div ref="scroll" class="scroll" :class="{ holding: holding || leaving }" :inert="phase === 'cover' || undefined" @scroll.passive="onPageScroll">
       <div
         class="stage"
-        :class="{ revealing, leaving: phase === 'closing' && !sequence, hidden: phase === 'cover' || (!!sequence && phase !== 'open') }"
+        :class="{ revealing, leaving: phase === 'closing' && !sequence, hidden: phase === 'cover' || (!!sequence && phase !== 'open' && !handover) }"
         :style="{ transformOrigin: zoomOrigin }" @animationend.self="revealing = false">
         <!-- A library animation ends on a welcome screen (the cover's words), the invitation below it. -->
         <InviteCover
@@ -318,8 +415,9 @@ defineExpose({ replay, close, phase, language })
           ref="welcome"
           class="welcome"
           still
-          :shown="phase === 'open'"
+          :shown="phase === 'open' || handover"
           :cue="welcomeReady"
+          :leaving="leaving"
           :config="config"
           :names="content"
           :guest-name="guestName"
@@ -349,7 +447,7 @@ defineExpose({ replay, close, phase, language })
     </div>
     <!-- Kept (hidden) once open: a mouse wheel turned on and on stays aimed at where it started (the frames),
          so its scrolling still arrives here and is passed on to the invitation (onWheel). -->
-    <InviteSequence v-if="sequence" v-show="phase !== 'open'" :key="replays" :opening="sequence" :mode="coverMode" :labels="labels" @open="open" @done="done" @closed="closed" />
+    <InviteSequence v-if="sequence" ref="frames" v-show="phase !== 'open'" :key="replays" :opening="sequence" :mode="coverMode" :labels="labels" @open="open" @fading="framesFading" @done="done" @closed="closed" />
     <InviteCover
       v-if="!sequence && phase !== 'open'"
       :config="config"
