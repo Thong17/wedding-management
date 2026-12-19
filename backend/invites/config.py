@@ -47,9 +47,10 @@ ORNATE_VARIANTS = ("a", "b", "c", "d", "custom")
 # rainbow pastels). Gala and Khmer traditional: classic (flat gold) or premium (gold foil, a second inner rule
 # and a soft glow). The Custom SVG design also has "original": its drawings in their own colours, not gold.
 ORNATE_TONES = ("plain", "colorful", "classic", "premium", "original")
-# "sequence": an opening animation from the platform's library (invites.models.OpeningStyle, its id in
-# animation.sequence), played from image frames instead of the drawn cover.
-OPENING_STYLES = ("gatefold", "envelope", "fade", "sequence")
+# How the drawn cover opens (animation.enabled: whether there is one). An intro animation from the platform's
+# library (invites.models.OpeningStyle, its id in animation.intro) is separate: it plays first, before the
+# cover (or, with no cover, the invitation).
+OPENING_STYLES = ("gatefold", "envelope", "fade")
 # How the invitation's words and pictures come in as they scroll into view: fading in, fading in while
 # rising a little (as before), or growing slightly into place.
 REVEAL_EFFECTS = ("fade_up", "fade", "scale")
@@ -276,6 +277,7 @@ SCHEMA = {
         "backdrop_suffix": ("", _text(4)),
     },
     "animation": {
+        # The drawn cover that opens (its style, colour, guest lines, picture and emblem below).
         "enabled": (True, _bool),
         "style": ("gatefold", _choice(OPENING_STYLES)),
         "cover_color": ("#6e1423", _color),
@@ -287,7 +289,7 @@ SCHEMA = {
         "particle_color": ("", _optional_color),
         "particle_amount": (100, _number(20, 300)),
         "particle_size": (100, _number(50, 300)),
-        # On a library animation's end scene the card is see-through: how much the scene behind it is blurred
+        # On an intro animation's end scene the card is see-through: how much the scene behind it is blurred
         # (px), and its wash of colour ("" for the invitation's background colour) and how strong (%).
         "card_blur": (6, _number(0, 20)),
         "card_color": ("", _optional_color),
@@ -314,8 +316,12 @@ SCHEMA = {
 FILE_FIELDS = {
     "content": {"hero_photo": (False, "image"), "gallery": (True, "image")},
     # cover_guest_card: a card picture (PNG, JPEG, WebP) or SVG drawing the guest's name is written on, on the
-    # closed cover, in place of the small ornate frame.
-    "animation": {"cover_image": (False, "image"), "emblem_image": (False, "image"), "cover_guest_card": (False, ("image", "svg"))},
+    # closed cover, in place of the small ornate frame. cover_decor: a see-through picture (PNG or WebP, checked
+    # in the designer) drawn in front of the cover's words.
+    "animation": {
+        "cover_image": (False, "image"), "cover_decor": (False, "image"), "emblem_image": (False, "image"),
+        "cover_guest_card": (False, ("image", "svg")),
+    },
     "audio": {"music_file": (False, "audio")},
     # The Custom design's own drawings (InviteImage kind "svg"): a top-left corner (mirrored for the others),
     # the ornament on the frames' top edge, and the divider between sections.
@@ -400,7 +406,7 @@ def default_config(event=None):
         for key, (many, _) in fields.items():
             config[section][key] = [] if many else None
     config["content"]["bank_qrs"] = []
-    config["animation"]["sequence"] = None
+    config["animation"]["intro"] = None
     if config["template"] in TEMPLATE_DEFAULTS:
         looks, title, programme = TEMPLATE_DEFAULTS[config["template"]]
         for section, values in looks.items():
@@ -426,9 +432,11 @@ def _split_names(name):
 def upgrade(data):
     """An older design in today's shape: version 1's words (directly in `content`, one language) moved
     into `content.text`; before version 3, "programme" in the ornate areas also meant its moments; before
-    version 4, "names" also meant the countdown's boxes."""
+    version 4, "names" also meant the countdown's boxes. A library animation used to be an opening style
+    ("sequence", its id in animation.sequence) played instead of the cover: now it is the intro, with no cover."""
     if not isinstance(data, dict):
         return data
+    data = _intro_from_sequence(data)
     content = data.get("content")
     if isinstance(content, dict) and "text" not in content and any(key in content for key in TEXT_FIELDS):
         language = content.get("language") if content.get("language") in LANGUAGES else LANGUAGES[0]
@@ -450,6 +458,22 @@ def upgrade(data):
             data = {**data, "design": {**design, "ornate_frames": areas}}
         data = {**data, "version": VERSION}
     return data
+
+
+def _intro_from_sequence(data):
+    """Before the intro animation was its own field (see upgrade); kept in step with migration 0007."""
+    animation = data.get("animation")
+    if not isinstance(animation, dict) or ("sequence" not in animation and animation.get("style") != "sequence"):
+        return data
+    animation = dict(animation)
+    old = animation.pop("sequence", None)
+    if animation.get("style") == "sequence":
+        animation["style"] = "gatefold"
+        # Its id (an older page may also send an empty intro); with the opening off it never played.
+        given = old if old is not None else animation.get("intro")
+        animation["intro"] = given if animation.get("enabled", True) else None
+        animation["enabled"] = False
+    return {**data, "animation": animation}
 
 
 def clean_config(data, files, event=None, bank_qr_ids=frozenset(), legacy_bank_images=frozenset(), openings=frozenset()):
@@ -518,24 +542,21 @@ def clean_config(data, files, event=None, bank_qr_ids=frozenset(), legacy_bank_i
     config["content"]["bank_qrs"] = _bank_qrs(
         (data.get("content") or {}).get("bank_qrs"), files, bank_qr_ids, legacy_bank_images,
     )
-    config["animation"]["sequence"] = _sequence(animation.get("sequence"), config["animation"]["style"], openings)
+    config["animation"]["intro"] = _intro(animation.get("intro"), openings)
     return config
 
 
-def _sequence(value, style, openings):
-    """The library opening animation (an OpeningStyle id) a "sequence" opening plays; kept when another style
-    is chosen, so switching back finds it."""
+def _intro(value, openings):
+    """The intro animation from the library (an OpeningStyle id), or None."""
     if value is not None and (not _is_id(value) or value not in openings):
-        raise ValidationError({"animation.sequence": "Unknown opening animation. Choose another."})
-    if style == "sequence" and value is None:
-        raise ValidationError({"animation.sequence": "Choose an opening animation."})
+        raise ValidationError({"animation.intro": "Unknown intro animation. Choose another."})
     return value
 
 
 def opening_id_in(config):
-    """The library opening animation a design refers to (an OpeningStyle id), or None."""
-    animation = (config or {}).get("animation") if isinstance(config, dict) else None
-    value = animation.get("sequence") if isinstance(animation, dict) else None
+    """The intro animation a design plays (an OpeningStyle id), or None."""
+    animation = upgrade(config).get("animation") if isinstance(config, dict) else None
+    value = animation.get("intro") if isinstance(animation, dict) else None
     return value if _is_id(value) else None
 
 

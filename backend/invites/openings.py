@@ -71,7 +71,7 @@ def opening_payload(request, style, admin=False):
 
 
 def _invites_using(style):
-    return EInvite.objects.filter(Q(draft__animation__sequence=style.id) | Q(published__animation__sequence=style.id))
+    return EInvite.objects.filter(Q(draft__animation__intro=style.id) | Q(published__animation__intro=style.id))
 
 
 def usable_opening_ids(*configs):

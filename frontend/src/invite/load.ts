@@ -80,11 +80,12 @@ export function firstAssets(invite: ApiPublicInvite): { fonts: () => Promise<voi
   const url = (id: number | null) => (id != null ? invite.images[String(id)] : undefined)
   const images = [
     config.animation.enabled ? url(config.animation.cover_image) : undefined,
+    config.animation.enabled ? url(config.animation.cover_decor) : undefined,
     config.animation.enabled && config.animation.emblem === 'image' ? url(config.animation.emblem_image) : undefined,
     url(config.content.hero_photo),
-    // A library opening animation: its first frame (the rest load as it plays) and its end scene: the last
-    // frame behind the invitation and the overlay in front of it.
-    ...(config.animation.enabled && config.animation.style === 'sequence' && invite.opening
+    // An intro animation: its first frame (the rest load as it plays) and its end scene: the last frame behind
+    // the invitation and the overlay in front of it.
+    ...(config.animation.intro != null && invite.opening
       ? [invite.opening.frames_url ? frameUrl(invite.opening.frames_url, 0) : undefined, lastFrame(invite.opening) ?? undefined, invite.opening.background ?? undefined]
       : []),
   ].filter((u): u is string => !!u)

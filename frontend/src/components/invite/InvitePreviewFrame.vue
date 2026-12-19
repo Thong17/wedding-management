@@ -29,6 +29,24 @@ onMounted(() => {
 })
 onBeforeUnmount(() => observer?.disconnect())
 
+// The mouse wheel over the screen scrolls only what is in it (the invitation, the intro's frames), never the
+// page around it: where nothing inside can scroll that way (the cover, an end reached), it does nothing.
+const screen = ref<HTMLElement | null>(null)
+function canScroll(from: Element | null, dy: number): boolean {
+  for (let el = from; el && el !== screen.value; el = el.parentElement) {
+    const { overflowY } = getComputedStyle(el)
+    if (overflowY !== 'auto' && overflowY !== 'scroll') continue
+    if (dy > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0) return true
+  }
+  return false
+}
+function onWheel(event: WheelEvent) {
+  if (event.ctrlKey || event.defaultPrevented) return
+  if (!canScroll(event.target as Element | null, event.deltaY)) event.preventDefault()
+}
+onMounted(() => screen.value?.addEventListener('wheel', onWheel, { passive: false }))
+onBeforeUnmount(() => screen.value?.removeEventListener('wheel', onWheel))
+
 const size = computed(() => SIZES[props.device])
 const scale = computed(() => {
   const [w, h] = size.value
@@ -45,7 +63,7 @@ const scale = computed(() => {
       :class="`device-${device}`"
       :style="{ width: `${size[0]}px`, height: `${size[1]}px`, transform: `scale(${scale})` }"
     >
-      <div class="screen"><slot /></div>
+      <div ref="screen" class="screen"><slot /></div>
     </div>
   </div>
 </template>

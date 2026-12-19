@@ -39,20 +39,21 @@ const props = withDefaults(
     language?: InviteLanguage | null
     /** The guest's name for the cover, from the link (?guest_name_en=...&guest_name_kh=...). */
     guestName?: { en?: string; km?: string } | null
-    /** Library opening animations by id: the one animation.sequence names plays for style "sequence". */
+    /** Library animations by id: the one animation.intro names plays first. */
     openings?: InviteOpenings | null
   }>(),
   { bankQrFiles: null, ornaments: null, event: null, startOpen: false, language: null, guestName: null, openings: null },
 )
-// A library opening animation (style "sequence"): its frames instead of the drawn cover, and its end scene
-// behind the invitation. Not known (yet): the drawn cover, opening as "fade".
-const sequence = computed(() => {
-  const animation = props.config.animation
-  return animation.style === 'sequence' && animation.sequence != null ? props.openings?.[String(animation.sequence)] ?? null : null
+// The intro animation from the library: its frames play first (before the cover, or the invitation), and its
+// end scene stays behind the invitation. Not known (yet): no intro.
+const intro = computed(() => {
+  const id = props.config.animation.intro
+  return id != null ? props.openings?.[String(id)] ?? null : null
 })
+// The drawn cover that opens (animation.enabled), after the intro if there is one.
+const hasCover = computed(() => props.config.animation.enabled)
 // The end scene keeps the animation's last frame behind the invitation.
-const sceneBg = computed(() => (sequence.value ? lastFrame(sequence.value) : null))
-const coverStyle = computed(() => (props.config.animation.style === 'sequence' ? 'fade' : props.config.animation.style))
+const sceneBg = computed(() => (intro.value ? lastFrame(intro.value) : null))
 // The Custom frame design: the organizer's own corner, top ornament and divider (classes and CSS variables).
 const customLook = computed(() => customOrnamentLook(props.config.design, props.ornaments ?? undefined))
 // The Custom design is drawn in gold (Colorful tones have their own coloured pictures): it shows as Plain.
@@ -62,8 +63,15 @@ const tone = computed(() =>
 provide(CUSTOM_DIVIDER, computed(() => customLook.value.classes.includes('frames-custom-divider')))
 const emit = defineEmits<{ opened: []; closed: [] }>()
 
-type Phase = 'cover' | 'opening' | 'open' | 'closing'
-const phase = ref<Phase>(props.startOpen || !props.config.animation.enabled ? 'open' : 'cover')
+/**
+ * intro: the intro's frames (scrolled through, or waiting for a tap); intro-out: they play on and dissolve;
+ * intro-back: they come back and play backwards. cover → opening → open → closing → cover: the drawn cover.
+ */
+type Phase = 'intro' | 'intro-out' | 'intro-back' | 'cover' | 'opening' | 'open' | 'closing'
+const firstPhase = (): Phase => (intro.value ? 'intro' : hasCover.value ? 'cover' : 'open')
+const phase = ref<Phase>(props.startOpen ? 'open' : firstPhase())
+const introShown = computed(() => phase.value === 'intro' || phase.value === 'intro-out' || phase.value === 'intro-back')
+const coverShown = computed(() => phase.value === 'cover' || phase.value === 'opening' || phase.value === 'closing')
 // The invitation rises into view only when it is revealed by the opening, not when shown directly.
 const revealing = ref(false)
 
@@ -124,13 +132,15 @@ watch(
   { immediate: true },
 )
 
-// Turning the opening off (in the editor) shows the invitation straight away.
-watch(
-  () => props.config.animation.enabled,
-  (on) => {
-    if (!on) phase.value = 'open'
-  },
-)
+// Turning the cover or the intro off (in the editor) moves on to what is left.
+watch([hasCover, intro], () => {
+  if (!intro.value && introShown.value) phase.value = hasCover.value ? 'cover' : 'open'
+  if (!hasCover.value && coverShown.value) phase.value = 'open'
+})
+watch(phase, (now, was) => {
+  if (now === 'open') emit('opened')
+  else if ((was === 'open' || was === 'closing' || was === 'intro-back') && (now === 'cover' || now === 'intro')) emit('closed')
+})
 
 /** The card zooms about a point a little above the middle of what is on screen (it is much taller). */
 const zoomOrigin = ref('50% 40vh')
@@ -138,128 +148,117 @@ function aimZoom() {
   const el = scroll.value
   if (el) zoomOrigin.value = '50% ' + Math.round(el.scrollTop + el.clientHeight * 0.45) + 'px'
 }
+/** The cover tapped: it opens (its style's animation), the invitation rising out of it. */
 function open() {
   if (phase.value !== 'cover') return
   aimZoom()
   phase.value = 'opening'
-  // A library animation plays its frames first; then the page fades in on its welcome screen (no rise).
-  if (!sequence.value) revealing.value = true
+  revealing.value = true
   if (hasSound.value) {
     const engine = soundEngine() // within the tap
-    engine.playTransition(false, coverStyle.value)
+    engine.playTransition(false, props.config.animation.style)
     engine.startMusic()
   }
 }
-function done() {
-  // A library animation: the page starts at its top, on the welcome screen.
-  if (sequence.value) scroll.value?.scrollTo?.({ top: 0 })
-  phase.value = 'open'
-  emit('opened')
+function coverDone() {
+  if (phase.value === 'opening') phase.value = 'open'
 }
-/**
- * Scrolling up from the top of the welcome screen takes the guest back into the library animation: a
- * scroll animation shows its last frame and scrolls backwards with them; a tap one plays backwards (as close).
- */
-// First the welcome screen's words leave, their entrance reversed (InviteCover .leaving: 0.5 s, the last of
-// them starting 300 ms in, or all at once), then the frames come back.
-const leaving = ref(false)
-let leaveTimer: ReturnType<typeof setTimeout> | undefined
-onBeforeUnmount(() => clearTimeout(leaveTimer))
-function back() {
-  if (!paged.value || holding.value || leaving.value) return
-  const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
-  const outMs = reduced ? 0 : props.config.design.reveal_sequence === false ? 500 : 800
-  leaving.value = true
-  leaveTimer = setTimeout(() => {
-    leaving.value = false
-    if (!paged.value) return
-    if (sequence.value?.playback !== 'scroll') return close()
-    frames.value?.showEnd()
-    sound?.playTransition(true, coverStyle.value)
-    closed()
-  }, outMs)
+/** The close button: the cover closes again over the invitation, or (no cover) the intro comes back. */
+function close() {
+  if (phase.value !== 'open') return
+  if (hasCover.value) {
+    aimZoom()
+    phase.value = 'closing'
+    sound?.playTransition(true, props.config.animation.style)
+  } else if (intro.value) {
+    phase.value = 'intro-back'
+    sound?.playTransition(true, 'fade')
+  }
 }
-// A library animation's frames dissolving into the end scene: the welcome screen comes in under them at
-// once (its words' entrance with it), a cross-fade rather than one after the other.
+function coverClosed() {
+  if (phase.value !== 'closing') return
+  revealing.value = false
+  phase.value = 'cover'
+  scroll.value?.scrollTo?.({ top: 0 })
+}
+
+/** The intro's frames reached their end (scrolled through, or tapped): they play on and dissolve. */
+function introStart() {
+  if (phase.value !== 'intro') return
+  phase.value = 'intro-out'
+  if (hasSound.value) {
+    const engine = soundEngine() // within the tap, for a tap-to-play intro
+    if (!hasCover.value) engine.playTransition(false, 'fade')
+    engine.startMusic()
+  }
+}
+// As the frames dissolve, what follows comes in under them at once (a cross-fade): the cover is already
+// there; with no cover, the invitation.
 const handover = ref(false)
 watch(phase, (now) => {
-  if (now !== 'opening') handover.value = false
+  if (now !== 'intro-out') handover.value = false
 })
-function framesFading() {
-  if (phase.value !== 'opening') return
+function introFading() {
+  if (phase.value !== 'intro-out' || hasCover.value) return
   scroll.value?.scrollTo?.({ top: 0 })
   handover.value = true
 }
-/** Changed mind while the words were leaving (scrolling down again): they come back, the frames stay away. */
-function stayOnWelcome() {
-  clearTimeout(leaveTimer)
-  leaving.value = false
+function introDone() {
+  if (phase.value !== 'intro-out') return
+  settle()
+  if (hasCover.value) phase.value = 'cover'
+  else {
+    scroll.value?.scrollTo?.({ top: 0 })
+    phase.value = 'open'
+  }
 }
-/** The close button: the opening plays backwards and the cover comes back. */
-function close() {
-  if (phase.value !== 'open') return
-  aimZoom()
-  phase.value = 'closing'
-  sound?.playTransition(true, coverStyle.value)
+function introClosed() {
+  if (phase.value !== 'intro-back') return
+  revealing.value = false
+  phase.value = 'intro'
+  scroll.value?.scrollTo?.({ top: 0 })
 }
+
+// Just after the intro, for SETTLE_MS, a scroll carrying on past its end neither scrolls the invitation away
+// (.holding) nor, turned back, takes the guest straight back into the intro.
+const SETTLE_MS = 1000
+const settling = ref(false)
+let settleTimer: ReturnType<typeof setTimeout> | undefined
+function settle() {
+  clearTimeout(settleTimer)
+  settling.value = true
+  settleTimer = setTimeout(() => (settling.value = false), SETTLE_MS)
+}
+onBeforeUnmount(() => clearTimeout(settleTimer))
+const holding = computed(() => settling.value && phase.value === 'open')
+
+/**
+ * Scrolling up on the cover, or at the top of the invitation when there is no cover, takes the guest back
+ * into the intro: a scroll intro shows (nearly) its last frame and scrolls backwards with them; a tap one
+ * plays backwards.
+ */
+const atTop = () => (scroll.value?.scrollTop ?? 0) <= 0
+const canGoBack = () => !!intro.value && !settling.value && (phase.value === 'cover' || (phase.value === 'open' && !hasCover.value && atTop()))
+function back() {
+  if (!canGoBack()) return
+  if (!hasCover.value) sound?.playTransition(true, 'fade')
+  if (intro.value?.playback === 'scroll') {
+    frames.value?.showEnd()
+    revealing.value = false
+    phase.value = 'intro'
+  } else phase.value = 'intro-back'
+}
+
 const scroll = ref<HTMLElement | null>(null)
 // The programme road animates with this scrolling (InviteRoad).
 provide(INVITE_SCROLLER, scroll)
-// The invitation's own height (--invite-h): the welcome screen of a library animation fills it.
 const root = ref<HTMLElement | null>(null)
-const height = ref<number | null>(null)
-let resizes: ResizeObserver | null = null
-onMounted(() => {
-  const measure = () => root.value && (height.value = root.value.clientHeight)
-  measure()
-  if (typeof ResizeObserver !== 'undefined' && root.value) {
-    resizes = new ResizeObserver(measure)
-    resizes.observe(root.value)
-  }
-})
-onBeforeUnmount(() => resizes?.disconnect())
-
-// After a library animation: the welcome screen, then the invitation below it (the page's own scrolling).
-const welcome = ref<{ $el: HTMLElement } | null>(null)
-const card = ref<{ revealAbove: (y: number) => void } | null>(null)
-// The welcome screen stays put for WELCOME_HOLD_MS after the frames end: the page doesn't scroll meanwhile
-// (.holding), so a scroll carrying on past the frames can't skip it; then the "scroll for more" cue shows
-// and the page scrolls.
-const WELCOME_HOLD_MS = 1000
-const welcomeReady = ref(false)
-let welcomeTimer: ReturnType<typeof setTimeout> | undefined
-watch(
-  [phase, sequence],
-  ([now, seq]) => {
-    clearTimeout(welcomeTimer)
-    welcomeReady.value = false
-    if (now !== 'open' || !seq) return
-    welcomeTimer = setTimeout(() => (welcomeReady.value = true), WELCOME_HOLD_MS)
-  },
-  { immediate: true },
-)
-onBeforeUnmount(() => clearTimeout(welcomeTimer))
-const paged = computed(() => !!sequence.value && phase.value === 'open')
-const holding = computed(() => paged.value && !welcomeReady.value)
-
-// Leaving the welcome screen: what will be on screen once it has scrolled away starts coming in now, with
-// the scroll, rather than in waves after it.
-function onPageScroll() {
-  const el = scroll.value
-  const screen = welcome.value?.$el
-  if (!paged.value || !el || !screen) return
-  const bottom = screen.getBoundingClientRect().bottom
-  const box = el.getBoundingClientRect()
-  if (bottom > box.top + 1) card.value?.revealAbove(box.bottom + (bottom - box.top))
-}
-
 const frames = ref<{ showEnd: () => void; scrollBy: (dy: number) => void } | null>(null)
-const atTop = () => (scroll.value?.scrollTop ?? 0) <= 0
-// Back in a scroll animation, a wheel or touch still aimed at the page (now hidden) scrolls the frames.
-const scrubbing = () => phase.value === 'cover' && sequence.value?.playback === 'scroll'
+// Back in a scroll intro, a wheel or touch still aimed at the page or cover (now under the frames) scrolls them.
+const scrubbing = () => phase.value === 'intro' && intro.value?.playback === 'scroll'
 
 // A mouse wheel turned on and on stays aimed where it started until the mouse moves: from the frames (hidden
-// once open) it's passed on to the invitation, and from the page (hidden once back in the frames) to them.
+// once open) it's passed on to the invitation, and from the page or cover (under the frames again) to them.
 function onWheel(event: WheelEvent) {
   const el = scroll.value
   if (!el || event.ctrlKey) return
@@ -270,24 +269,16 @@ function onWheel(event: WheelEvent) {
     frames.value?.scrollBy(event.deltaY * unit)
     return
   }
-  if (!paged.value) return
-  if (leaving.value) {
-    event.preventDefault()
-    if (event.deltaY > 0) stayOnWelcome()
-    return
-  }
-  // Up from the top of the welcome screen: back into the animation.
-  if (event.deltaY < 0 && atTop()) {
+  if (event.deltaY < 0 && canGoBack()) {
     event.preventDefault()
     back()
     return
   }
-  if (!onFrames) return
+  if (phase.value !== 'open' || !onFrames) return
   event.preventDefault()
-  if (holding.value) return
-  el.scrollBy({ top: event.deltaY * unit })
+  if (!holding.value) el.scrollBy({ top: event.deltaY * unit })
 }
-// The same by touch: a finger drawn down from the top of the welcome screen.
+// The same by touch: a finger drawn down on the cover, or from the top of the invitation.
 let touchY: number | null = null
 function onTouchStart(event: TouchEvent) {
   touchY = event.touches.length === 1 ? event.touches[0].clientY : null
@@ -302,12 +293,7 @@ function onTouchMove(event: TouchEvent) {
     touchY = y
     return
   }
-  if (leaving.value && touchY - y > 30) {
-    stayOnWelcome()
-    touchY = y
-    return
-  }
-  if (paged.value && atTop() && y - touchY > 30) {
+  if (y - touchY > 30 && canGoBack()) {
     if (event.cancelable) event.preventDefault()
     back()
     touchY = y
@@ -323,34 +309,27 @@ onBeforeUnmount(() => {
   root.value?.removeEventListener('touchstart', onTouchStart)
   root.value?.removeEventListener('touchmove', onTouchMove)
 })
-function closed() {
-  revealing.value = false
-  phase.value = 'cover'
-  scroll.value?.scrollTo?.({ top: 0 })
-  emit('closed')
-}
-/** Back to the cover at once, to watch the opening again. */
+/** Back to the start at once (the intro, else the cover), to watch it again. */
 // Each replay starts the frames afresh (they stay mounted once open).
 const replays = ref(0)
 function replay() {
   replays.value++
   revealing.value = false
-  phase.value = props.config.animation.enabled ? 'cover' : 'open'
+  handover.value = false
+  phase.value = firstPhase()
   scroll.value?.scrollTo?.({ top: 0 })
 }
 const coverMode = computed(() => (phase.value === 'opening' ? 'opening' : phase.value === 'closing' ? 'closing' : 'idle'))
-// Once opened, the golden particles keep drifting behind the card (the cover has its own).
-// They start once the doors are gone, so they don't compete with the opening for frames.
+const introMode = computed(() => (phase.value === 'intro-out' ? 'opening' : phase.value === 'intro-back' ? 'closing' : 'idle'))
+// The particles behind the open invitation (the cover has its own). With an intro, from the start: over its
+// frames, then behind the cover and the invitation, the same ones all along (same count and size), so they
+// keep drifting as the frames give way. Without, once the cover has opened (not competing with it for frames).
 const backgroundParticles = computed(
   () =>
-    props.config.animation.enabled &&
     props.config.animation.particles &&
-    // With a library animation, from the start: over its frames, then behind the welcome screen and card.
-    (phase.value === 'open' || phase.value === 'closing' || !!sequence.value),
+    (!!intro.value || (hasCover.value && (phase.value === 'open' || phase.value === 'closing'))),
 )
-// Over a library animation's frames while they play (and come back on close); behind the page once open.
-// The same particles all along (same count and size), so they keep drifting as the frames give way.
-const particlesOver = computed(() => !!sequence.value && phase.value !== 'open')
+const particlesOver = computed(() => !!intro.value && introShown.value)
 // A bank QR code tapped in the card, shown over the whole invitation.
 const bankQr = ref<OpenBankQr | null>(null)
 // A gallery photo tapped in the card, shown full size over everything.
@@ -373,7 +352,7 @@ defineExpose({ replay, close, phase, language })
       `frames-${config.design.ornate_style}-${config.design.ornate_variant}`,
       `frames-tone-${tone}`,
       ...customLook.classes,
-      { 'fonts-ready': fontsReady, 'on-scene': !!sequence },
+      { 'fonts-ready': fontsReady, 'on-scene': !!intro },
     ]"
     :style="{
       '--paper': config.design.background,
@@ -381,7 +360,6 @@ defineExpose({ replay, close, phase, language })
       '--gold': config.design.accent,
       '--names-scale': config.design.names_size / 100,
       '--cover-names-scale': config.design.cover_names_size / 100,
-      '--invite-h': height ? `${height}px` : undefined,
       '--scene-card-blur': `${config.animation.card_blur ?? 6}px`,
       '--scene-card-color': config.animation.card_color || config.design.background,
       '--scene-card-opacity': `${config.animation.card_opacity ?? 12}%`,
@@ -389,47 +367,29 @@ defineExpose({ replay, close, phase, language })
     }"
     :lang="language"
   >
-    <!-- A library animation's end scene: its last frame behind the invitation; its overlay (see-through in the
+    <!-- The intro animation's end scene: its last frame behind the invitation; its overlay (see-through in the
          middle) and its decorations at the left and right edges in front of it (the words scroll under them). -->
-    <div v-if="sequence" class="scene" aria-hidden="true">
+    <div v-if="intro" class="scene" aria-hidden="true">
       <img v-if="sceneBg" class="scene-bg" :src="sceneBg" alt="" />
     </div>
-    <div v-if="sequence && (sequence.background || sequence.left || sequence.right)" class="scene scene-front" aria-hidden="true">
-      <img v-if="sequence.background" class="scene-bg" :src="sequence.background" alt="" />
-      <img v-if="sequence.left" class="scene-decor left" :src="sequence.left" alt="" />
-      <img v-if="sequence.right" class="scene-decor right" :src="sequence.right" alt="" />
+    <div v-if="intro && (intro.background || intro.left || intro.right)" class="scene scene-front" aria-hidden="true">
+      <img v-if="intro.background" class="scene-bg" :src="intro.background" alt="" />
+      <img v-if="intro.left" class="scene-decor left" :src="intro.left" alt="" />
+      <img v-if="intro.right" class="scene-decor right" :src="intro.right" alt="" />
     </div>
     <Transition name="particles">
       <div v-if="backgroundParticles" class="ambient" :class="{ over: particlesOver }" aria-hidden="true">
         <InviteParticles :color="particleColor(config, config.design.accent)" :count="particleCount(config, 60)" :scale="particleScale(config, 1.6)" :kinds="particleKinds(config)" />
       </div>
     </Transition>
-    <div ref="scroll" class="scroll" :class="{ holding: holding || leaving }" :inert="phase === 'cover' || undefined" @scroll.passive="onPageScroll">
+    <!-- Under the intro and the cover the invitation is hidden (and inert); it shows as the cover opens, or
+         (no cover) as the intro's frames dissolve. -->
+    <div ref="scroll" class="scroll" :class="{ holding }" :inert="!(phase === 'open' || phase === 'opening' || phase === 'closing') || undefined">
       <div
         class="stage"
-        :class="{ revealing, leaving: phase === 'closing' && !sequence, hidden: phase === 'cover' || (!!sequence && phase !== 'open' && !handover) }"
+        :class="{ revealing, leaving: phase === 'closing', hidden: !(phase === 'open' || phase === 'opening' || phase === 'closing' || handover) }"
         :style="{ transformOrigin: zoomOrigin }" @animationend.self="revealing = false">
-        <!-- A library animation ends on a welcome screen (the cover's words), the invitation below it. -->
-        <InviteCover
-          v-if="sequence"
-          ref="welcome"
-          class="welcome"
-          still
-          :shown="phase === 'open' || handover"
-          :cue="welcomeReady"
-          :leaving="leaving"
-          :config="config"
-          :names="content"
-          :guest-name="guestName"
-          :images="images"
-          :ornaments="ornaments"
-          :labels="labels"
-          :names-font="pairing.names"
-          :fonts-ready="fontsReady"
-          mode="idle"
-        />
         <InviteCard
-          ref="card"
           :config="config"
           :content="content"
           :images="images"
@@ -437,7 +397,7 @@ defineExpose({ replay, close, phase, language })
           :labels="labels"
           :names-font="pairing.names"
           :text-font="pairing.text"
-          :active="phase !== 'cover'"
+          :active="phase === 'open' || phase === 'opening' || phase === 'closing' || handover"
           :settled="phase === 'open'"
           @open-qr="bankQr = $event"
           @open-photo="openPhoto"
@@ -445,11 +405,9 @@ defineExpose({ replay, close, phase, language })
         <InviteService :labels="labels" :style="{ fontFamily: pairing.text }" />
       </div>
     </div>
-    <!-- Kept (hidden) once open: a mouse wheel turned on and on stays aimed at where it started (the frames),
-         so its scrolling still arrives here and is passed on to the invitation (onWheel). -->
-    <InviteSequence v-if="sequence" ref="frames" v-show="phase !== 'open'" :key="replays" :opening="sequence" :mode="coverMode" :labels="labels" @open="open" @fading="framesFading" @done="done" @closed="closed" />
+    <!-- The drawn cover, under the intro's frames while they play (so it is simply there as they dissolve). -->
     <InviteCover
-      v-if="!sequence && phase !== 'open'"
+      v-if="hasCover && phase !== 'open'"
       :config="config"
       :names="content"
       :guest-name="guestName"
@@ -460,9 +418,13 @@ defineExpose({ replay, close, phase, language })
       :fonts-ready="fontsReady"
       :mode="coverMode"
       @open="open"
-      @done="done"
-      @closed="closed"
+      @done="coverDone"
+      @closed="coverClosed"
     />
+    <!-- The intro's frames, over everything but the controls. Kept (hidden) once past: a mouse wheel turned on
+         and on stays aimed at where it started (the frames), so its scrolling still arrives here and is passed
+         on (onWheel). -->
+    <InviteSequence v-if="intro" ref="frames" v-show="introShown" :key="replays" :opening="intro" :mode="introMode" :labels="labels" @open="introStart" @fading="introFading" @done="introDone" @closed="introClosed" />
     <!-- Top right, over the cover and the card: language, sound, and (once open) close. -->
     <div class="controls">
       <button type="button" class="control lang" :aria-label="labels.switchLanguage" :title="labels.switchLanguage" @click="switchLanguage">
@@ -488,7 +450,7 @@ defineExpose({ replay, close, phase, language })
         </svg>
       </button>
       <Transition name="close-btn">
-        <button v-if="phase === 'open' && config.animation.enabled" type="button" class="control close" :aria-label="labels.close" :title="labels.close" @click="close">
+        <button v-if="phase === 'open' && (hasCover || intro)" type="button" class="control close" :aria-label="labels.close" :title="labels.close" @click="close">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
         </button>
       </Transition>
@@ -553,7 +515,7 @@ defineExpose({ replay, close, phase, language })
   .invitation { --r-lg: 32px; --r-md: 24px; --r-sm: 14px; }
 }
 
-/* A library animation's end scene: the last frame fills the frame behind the card (see-through on it). In
+/* The intro animation's end scene: the last frame fills the frame behind the card (see-through on it). In
    front of the card (above .scroll) but under the animation's frames and the controls: the overlay fills the
    frame too, and each decoration keeps the frame's height at its edge, so on a wide screen they stay at the sides. */
 .on-scene { background: #000; }
@@ -572,16 +534,12 @@ defineExpose({ replay, close, phase, language })
   backdrop-filter: blur(var(--scene-card-blur));
 }
 
-/* The welcome screen fills the invitation's first screen, past the page's padding. */
-.welcome {
-  margin: calc(-1 * clamp(16px, 5cqi, 56px)) calc(-1 * clamp(12px, 4cqi, 48px)) clamp(16px, 5cqi, 56px);
-}
-/* The welcome screen holding: no scrolling yet. */
+/* Just after the intro: no scrolling yet (SETTLE_MS). */
 .scroll.holding { overflow-y: hidden; }
 
 /* Golden particles behind the card once it is open. */
 .ambient { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
-/* Over a library animation's frames (z-index 5), under the controls. */
+/* Over the intro's frames (z-index 5), under the controls. */
 .ambient.over { z-index: 6; }
 .scroll { z-index: 1; }
 .scroll::-webkit-scrollbar { display: none; }

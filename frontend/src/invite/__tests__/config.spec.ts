@@ -9,11 +9,22 @@ describe('invite config', () => {
     expect(withDefaults({}).design.cover_names_size).toBe(100)
   })
 
-  it('keeps the text entrance as before and no library opening in older designs', () => {
+  it('keeps the text entrance as before and no intro animation in older designs', () => {
     expect(withDefaults({}).design).toMatchObject({ reveal_effect: 'fade_up', reveal_sequence: true })
-    expect(withDefaults({}).animation.sequence).toBeNull()
-    const chosen = withDefaults({ animation: { style: 'sequence', sequence: 3 }, design: { reveal_effect: 'scale', reveal_sequence: false } } as never)
-    expect([chosen.animation.style, chosen.animation.sequence, chosen.design.reveal_effect, chosen.design.reveal_sequence]).toEqual(['sequence', 3, 'scale', false])
+    expect(withDefaults({}).animation.intro).toBeNull()
+    const chosen = withDefaults({ animation: { style: 'envelope', intro: 3 }, design: { reveal_effect: 'scale', reveal_sequence: false } } as never)
+    expect([chosen.animation.style, chosen.animation.intro, chosen.animation.enabled, chosen.design.reveal_effect, chosen.design.reveal_sequence]).toEqual(['envelope', 3, true, 'scale', false])
+  })
+
+  it('makes an old library opening style the intro animation, with no cover', () => {
+    const old = withDefaults({ animation: { enabled: true, style: 'sequence', sequence: 3 } } as never).animation
+    expect([old.style, old.enabled, old.intro, 'sequence' in old]).toEqual(['gatefold', false, 3, false])
+    // Turned off, it never played: still nothing.
+    const off = withDefaults({ animation: { enabled: false, style: 'sequence', sequence: 3 } } as never).animation
+    expect([off.enabled, off.intro]).toEqual([false, null])
+    // Another style kept the id only for switching back: no intro.
+    const kept = withDefaults({ animation: { style: 'fade', sequence: 3 } } as never).animation
+    expect([kept.style, kept.enabled, kept.intro, 'sequence' in kept]).toEqual(['fade', true, null, false])
   })
 
   it('shows the cover guest lines unless turned off (older designs included)', () => {

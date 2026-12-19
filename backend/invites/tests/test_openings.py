@@ -11,7 +11,7 @@ from rest_framework.test import APITestCase
 from accounts.models import Profile
 from events.models import Event
 from events.tests.factories import make_client, make_client_admin, make_user
-from invites.models import OpeningStyle
+from invites.models import EInvite, OpeningStyle
 from invites.tests.storage import TempBankQrStorage
 
 WEBP = base64.b64decode("UklGRjgAAABXRUJQVlA4ICwAAACQAQCdASoCAAIAAgA0JaACdLoAA5gA/vmTb/+QH/+QH/+QH/8gP+IXeyAwAA==")
@@ -137,14 +137,20 @@ class OpeningTests(TempBankQrStorage, APITestCase):
         self.assertIsNone(self.client.get(reverse("opening", args=[pk])).data["background"])
         self.assertEqual(self.layer(pk, "left", WEBP, "l.webp").status_code, 200)
 
-    def test_an_invitation_opens_with_a_library_animation(self):
+    def test_an_invitation_plays_an_intro_animation_before_its_cover(self):
         pk = self.ready()
         draft_only = self.create().data["id"]
-        self.assertIn("animation.sequence", self.save_invite({"style": "sequence", "sequence": None}).data)
-        self.assertIn("animation.sequence", self.save_invite({"style": "sequence", "sequence": draft_only}).data)
-        self.assertIn("animation.sequence", self.save_invite({"style": "sequence", "sequence": 9999}).data)
-        res = self.save_invite({"style": "sequence", "sequence": pk})
+        # No longer a style: a design sent in the old shape (an older page) becomes the intro, with no cover.
+        old = self.save_invite({"style": "sequence", "sequence": pk}).data["draft"]["animation"]
+        self.assertEqual((old["intro"], old["enabled"], old["style"]), (pk, False, "gatefold"))
+        self.assertIn("animation.intro", self.save_invite({"intro": draft_only}).data)
+        self.assertIn("animation.intro", self.save_invite({"intro": 9999}).data)
+        self.assertIn("animation.intro", self.save_invite({"intro": "1"}).data)
+        # The intro and the drawn cover together.
+        res = self.save_invite({"intro": pk, "enabled": True, "style": "envelope"})
         self.assertEqual(res.status_code, 200)
+        animation = res.data["draft"]["animation"]
+        self.assertEqual((animation["intro"], animation["enabled"], animation["style"]), (pk, True, "envelope"))
         self.assertEqual(res.data["openings"][str(pk)]["frame_count"], 2)
         self.client.force_authenticate(self.owner)
         revision = self.client.get(self.invite_url).data["revision"]
@@ -159,9 +165,38 @@ class OpeningTests(TempBankQrStorage, APITestCase):
         self.client.patch(reverse("opening", args=[pk]), {"active": False}, format="json")
         self.assertEqual(self.client.get(reverse("opening", args=[pk])).data["in_use"], 1)
         self.assertEqual(self.client.delete(reverse("opening", args=[pk])).status_code, 400)
-        self.assertEqual(self.save_invite({"style": "sequence", "sequence": pk}).status_code, 200)
+        self.assertEqual(self.save_invite({"intro": pk}).status_code, 200)
+        # No intro: the public page has none.
+        self.assertIsNone(self.save_invite({"intro": None}).data["draft"]["animation"]["intro"])
         self.client.force_authenticate(None)
         self.assertEqual(self.client.get(reverse("public-invite", args=[slug])).data["opening"]["id"], pk)
+
+    def test_an_old_sequence_opening_becomes_the_intro_with_no_cover(self):
+        pk = self.ready()
+        self.save_invite({})  # the invite comes into being
+        invite = EInvite.objects.get(event=self.event)
+        old = {**invite.draft, "animation": {**invite.draft["animation"], "style": "sequence", "sequence": pk, "enabled": True}}
+        old["animation"].pop("intro", None)
+        invite.draft = invite.published = old
+        invite.save()
+        self.client.force_authenticate(self.owner)
+        animation = self.client.get(self.invite_url).data["draft"]["animation"]
+        self.assertEqual((animation["intro"], animation["enabled"], animation["style"]), (pk, False, "gatefold"))
+        self.assertNotIn("sequence", animation)
+        # Still counted as in use (by the stored design's old shape too), so it can't be deleted.
+        self.client.force_authenticate(self.admin)
+        from invites.openings import usable_opening_ids
+        self.assertIn(pk, usable_opening_ids(old))
+        # An old design with its opening turned off had no animation at all: still none.
+        off = {**old, "animation": {**old["animation"], "enabled": False}}
+        from invites.config import upgrade
+        self.assertEqual((upgrade(off)["animation"]["intro"], upgrade(off)["animation"]["enabled"]), (None, False))
+        # The migration rewrites stored designs the same way.
+        import importlib
+        migration = importlib.import_module("invites.migrations.0007_intro_animation")
+        rewritten, changed = migration.intro_from_sequence(old)
+        self.assertTrue(changed)
+        self.assertEqual(rewritten["animation"], upgrade(old)["animation"])
 
     def test_an_unused_animation_is_deleted_with_its_files(self):
         pk = self.ready()

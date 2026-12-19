@@ -31,17 +31,6 @@ const props = defineProps<{
   namesFont: string
   fontsReady: boolean
   mode: 'idle' | 'opening' | 'closing'
-  /**
-   * Its words only, standing still in the page: the welcome screen a library opening animation ends on (over
-   * its end scene, the invitation below it). No cover colour, frame or tap to open; they come in with the
-   * invitation's text entrance (design.reveal_effect) once `shown`.
-   */
-  still?: boolean
-  shown?: boolean
-  /** The welcome screen: show its "scroll for more" cue (once the guest may scroll on). */
-  cue?: boolean
-  /** The welcome screen being left for the animation again (scrolling up): its words go, the entrance reversed. */
-  leaving?: boolean
 }>()
 const emit = defineEmits<{ open: []; done: []; closed: [] }>()
 
@@ -83,11 +72,9 @@ watch(
   },
   { immediate: true },
 )
-// A library animation ("sequence") plays in InviteSequence; should the cover show meanwhile (its frames not
-// known yet), it opens as "fade".
-const opening = computed(() => (anim.value.style === 'sequence' ? 'fade' : anim.value.style))
-const style = computed(() => (props.still ? 'still' : reduced ? 'reduced' : opening.value))
+const style = computed(() => (reduced ? 'reduced' : anim.value.style))
 const coverImage = computed(() => (anim.value.cover_image != null ? props.images[String(anim.value.cover_image)] : null))
+const coverDecor = computed(() => (anim.value.cover_decor != null ? props.images[String(anim.value.cover_decor)] ?? null : null))
 // The organizer's own card for the guest's name (a picture or SVG), and how much a long name shrinks to fit it.
 const guestCard = computed(() => (anim.value.cover_guest_card != null ? props.images[String(anim.value.cover_guest_card)] ?? null : null))
 // The card as a drawing (an SVG, or a picture wrapped in one): shown in its own colours or as a gold mask.
@@ -132,7 +119,7 @@ watch(
   (mode) => {
     clearTimeout(timer)
     if (mode === 'idle') return
-    const ms = reduced ? 450 : (mode === 'opening' ? OPEN_DURATION : CLOSE_DURATION)[opening.value]
+    const ms = reduced ? 450 : (mode === 'opening' ? OPEN_DURATION : CLOSE_DURATION)[anim.value.style]
     timer = setTimeout(() => (mode === 'opening' ? emit('done') : emit('closed')), ms)
   },
   { immediate: true },
@@ -178,33 +165,29 @@ function onKey(e: KeyboardEvent) {
   <div
     ref="root"
     class="cover"
-    :class="[
-      `style-${style}`,
-      { opening: mode === 'opening', closing: mode === 'closing', still, shown, leaving: still && leaving },
-      still && `welcome-${config.design.reveal_effect}`,
-      still && config.design.reveal_sequence === false && 'welcome-together',
-    ]"
+    :class="[`style-${style}`, { opening: mode === 'opening', closing: mode === 'closing' }]"
     :style="{
       '--flap-tip': flapTip != null ? `${flapTip}px` : undefined,
-      '--cover': still ? config.design.background : anim.cover_color,
-      '--ink': still ? config.design.text_color : ink,
+      '--cover': anim.cover_color,
+      '--ink': ink,
       '--gold': config.design.accent,
     }"
-    v-bind="still ? {} : { role: 'button', tabindex: 0, 'aria-label': labels.tapToOpen }"
-    @click="!still && !moving && emit('open')"
-    @keydown="!still && onKey($event)"
+    role="button"
+    tabindex="0"
+    :aria-label="labels.tapToOpen"
+    @click="!moving && emit('open')"
+    @keydown="onKey"
   >
     <div v-for="leaf in leaves" :key="leaf" class="leaf" :class="`leaf-${leaf}`">
       <!-- The same face in every leaf; each gatefold door shows its half of it. -->
       <div class="panel">
       <div class="face">
-        <template v-if="!still">
-          <div class="texture" />
-          <img v-if="coverImage" class="cover-image" :src="coverImage" alt="" />
-        </template>
+        <div class="texture" />
+        <img v-if="coverImage" class="cover-image" :src="coverImage" alt="" />
         <!-- The cover's frame, with the corner and top ornaments of the invitation's frame style (ornate.css);
-             the corners sit as far from the border as on the card (design.ornate_spacing). -->
-        <div v-if="!still" class="frame" :style="{ '--ornate-spacing': config.design.ornate_spacing }"><span class="ornate-corners" /><span class="ornate-top" /></div>
+             the corners sit as far from the border as on the card (design.ornate_spacing). Not with the
+             organizer's own cover picture or decoration. -->
+        <div v-if="!coverImage && !coverDecor" class="frame" :style="{ '--ornate-spacing': config.design.ornate_spacing }"><span class="ornate-corners" /><span class="ornate-top" /></div>
         <!-- Envelope: the flap, under the seal that closes it. -->
         <div v-if="style === 'envelope'" class="flap" />
         <div class="center">
@@ -242,6 +225,8 @@ function onKey(e: KeyboardEvent) {
             <p v-else class="guest-title invite-frame invite-ornate">{{ guestLine }}</p>
           </div>
         </div>
+        <!-- The organizer's decoration, in front of the words (its transparent parts show them). -->
+        <img v-if="coverDecor" class="cover-decor" :src="coverDecor" alt="" />
       </div>
         <!-- Gatefold: the front darkens as the door turns away from the light. -->
         <div v-if="leaf !== 'whole'" class="door-shade" />
@@ -283,15 +268,8 @@ function onKey(e: KeyboardEvent) {
         <p v-else class="guest-title invite-frame invite-ornate">{{ guestLine }}</p>
       </div>
     </div>
-    <template v-if="!still">
-      <InviteParticles v-if="anim.particles" :color="particleColor(config, '#f0d488')" :burst="moving" :kinds="particleKinds(config)" :count="particleCount(config, 70)" :scale="particleScale(config, 1)" />
-      <p class="hint" :class="{ ready: fontsReady }">{{ labels.tapToOpen }}</p>
-    </template>
-    <!-- The welcome screen: the invitation continues below. -->
-    <p v-else class="scroll-cue" :class="{ ready: cue }" aria-hidden="true">
-      <span>{{ labels.scrollForMore }}</span>
-      <svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" /></svg>
-    </p>
+    <InviteParticles v-if="anim.particles" :color="particleColor(config, '#f0d488')" :burst="moving" :kinds="particleKinds(config)" :count="particleCount(config, 70)" :scale="particleScale(config, 1)" />
+    <p class="hint" :class="{ ready: fontsReady }">{{ labels.tapToOpen }}</p>
   </div>
 </template>
 
@@ -382,14 +360,10 @@ function onKey(e: KeyboardEvent) {
     radial-gradient(ellipse at 50% 120%, rgb(0 0 0 / 0.45), transparent 60%),
     repeating-radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--ink) 2%, transparent) 0 2px, transparent 2px 9px);
 }
+/* The organizer's own cover picture, behind the words; and their decoration (see-through), in front of them,
+   taps going through it to the cover. */
 .cover-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.cover-image + .frame::before {
-  content: '';
-  position: absolute;
-  inset: -28px;
-  background: linear-gradient(to bottom, rgb(0 0 0 / 0.15), rgb(0 0 0 / 0.45));
-  z-index: -1;
-}
+.cover-decor { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 4; pointer-events: none; }
 .frame {
   position: absolute;
   inset: clamp(14px, 4%, 28px);
@@ -703,66 +677,5 @@ function onKey(e: KeyboardEvent) {
 
 @media (prefers-reduced-motion: reduce) {
   .seal, .hint { animation: none; }
-}
-
-/* The welcome screen (still): the cover's words in the page, over a library animation's end scene, the
-   invitation's height (--invite-h, set by InvitationView); nothing of the cover itself. Its words come in
-   with the invitation's text entrance once shown: one after another, or (welcome-together) all at once. */
-.cover.still {
-  position: relative;
-  inset: auto;
-  z-index: auto;
-  height: var(--invite-h, 100vh);
-  cursor: auto;
-  perspective: none;
-}
-.still .face { background: none; }
-.still .eyebrow, .still .names, .still .guest, .still .scroll-cue { text-shadow: 0 2px 14px rgb(0 0 0 / 0.45); }
-.scroll-cue {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: max(18px, env(safe-area-inset-bottom));
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  font-size: 0.85rem;
-  letter-spacing: 0.08em;
-  color: color-mix(in srgb, var(--ink) 80%, transparent);
-}
-.scroll-cue svg { width: 22px; height: 22px; fill: none; stroke: var(--gold); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; animation: cue-bob 1.8s ease-in-out infinite; }
-@keyframes cue-bob { 50% { transform: translateY(5px); } }
-.still .eyebrow, .still .names, .still .guest, .still .scroll-cue, .still .seal { opacity: 0; }
-.still.shown .eyebrow, .still.shown .names, .still.shown .guest, .still.shown .scroll-cue.ready {
-  animation: welcome-in 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) var(--welcome-delay, 0ms) both;
-}
-.still.shown .seal { animation: welcome-fade 0.9s ease var(--welcome-delay, 0ms) both, seal-breathe 3.2s ease-in-out 1s infinite; }
-.still.shown .eyebrow { --welcome-delay: 150ms; }
-.still.shown .seal { --welcome-delay: 300ms; }
-.still.shown .names { --welcome-delay: 450ms; }
-.still.shown .guest { --welcome-delay: 650ms; }
-.still.welcome-together.shown > * { --welcome-delay: 0ms; }
-.still.welcome-together.shown .eyebrow, .still.welcome-together.shown .seal, .still.welcome-together.shown .names, .still.welcome-together.shown .guest { --welcome-delay: 150ms; }
-.still { --welcome-from: translateY(18px); }
-.still.welcome-fade { --welcome-from: none; }
-.still.welcome-scale { --welcome-from: scale(0.94); }
-@keyframes welcome-in { from { opacity: 0; transform: var(--welcome-from); } to { opacity: 1; transform: none; } }
-@keyframes welcome-fade { from { opacity: 0; } to { opacity: 1; } }
-/* Leaving (back into the animation): the entrance played backwards, last in first out (WELCOME_OUT_MS). */
-.still.shown.leaving .eyebrow, .still.shown.leaving .names, .still.shown.leaving .guest,
-.still.shown.leaving .seal, .still.shown.leaving .scroll-cue {
-  animation: welcome-out 0.5s cubic-bezier(0.5, 0, 0.75, 0.4) var(--leave-delay, 0ms) both;
-}
-.still.shown.leaving .scroll-cue, .still.shown.leaving .guest { --leave-delay: 0ms; }
-.still.shown.leaving .names { --leave-delay: 100ms; }
-.still.shown.leaving .seal { --leave-delay: 200ms; }
-.still.shown.leaving .eyebrow { --leave-delay: 300ms; }
-.still.welcome-together.shown.leaving > *, .still.welcome-together.shown.leaving .eyebrow, .still.welcome-together.shown.leaving .seal,
-.still.welcome-together.shown.leaving .names, .still.welcome-together.shown.leaving .guest { --leave-delay: 0ms; }
-@keyframes welcome-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: var(--welcome-from); } }
-@media (prefers-reduced-motion: reduce) {
-  .still .eyebrow, .still .names, .still .guest, .still .seal, .still .scroll-cue.ready { opacity: 1; animation: none !important; }
 }
 </style>

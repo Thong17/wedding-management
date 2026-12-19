@@ -216,8 +216,9 @@ watch(() => [form.value.playback, form.value.scroll_screens, form.value.fps], re
 const previewConfig = computed(() => {
   const config = fillDefaults(null)
   if (style.value) {
-    config.animation.style = 'sequence'
-    config.animation.sequence = style.value.id
+    // The intro, then the invitation (no cover).
+    config.animation.intro = style.value.id
+    config.animation.enabled = false
   }
   config.design.background = '#0c1a33'
   config.design.text_color = '#f3e6c4'

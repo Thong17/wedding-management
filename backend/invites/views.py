@@ -483,8 +483,8 @@ class PublicInviteView(APIView):
             "images": _image_urls(request, invite, file_ids_in(config)),
             "bank_qr_files": _bank_qr_files(request, invite, bank_qr_ids_in(config)),
             "ornaments": _ornaments(invite, file_ids_in(config)),
-            # A library opening animation (style "sequence"): its frames and end scene, else null.
-            "opening": openings_for(request, config).get(str(config["animation"].get("sequence"))) if config["animation"].get("style") == "sequence" else None,
+            # The intro animation from the library: its frames and end scene, else null.
+            "opening": openings_for(request, config).get(str(config["animation"].get("intro"))),
         })
         # Browsers may reuse it briefly (the page's early request and the app's share one download) and
         # show a stale copy while fetching a fresh one; a republish reaches guests within a minute.

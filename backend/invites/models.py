@@ -124,7 +124,7 @@ class OpeningStyle(models.Model):
     optional left and right decorations) that stays behind the invitation once it has played.
 
     Made by the platform admin (Config → Opening animations), chosen in any event's invite designer
-    (animation.style "sequence", animation.sequence = its id). The frames are files only, no rows:
+    (as its intro animation: animation.intro = its id). The frames are files only, no rows:
     `openings/<uuid>/f<n>.<ext>` for n in 0..frame_count-1, on the public storage. They're fixed once the
     style is ready (a new sequence is a new style), so browsers may keep them.
     """

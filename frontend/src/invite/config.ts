@@ -53,12 +53,10 @@ export const STYLE_TONES: Partial<Record<OrnateStyle, readonly OrnateTone[]>> = 
 }
 export const STYLES_WITH_VARIANTS = Object.keys(STYLE_TONES) as readonly OrnateStyle[]
 /**
- * The drawn openings, and "sequence": an opening animation from the platform's library (image frames; its id in
- * animation.sequence, its frames and end scene in the invite's `openings`).
+ * How the drawn cover opens. An intro animation from the platform's library (image frames; its id in
+ * animation.intro, its frames and end scene in the invite's `openings`) is separate: it plays first.
  */
-export const OPENING_STYLES = ['gatefold', 'envelope', 'fade', 'sequence'] as const
-/** The drawn cover's openings (everything but a library animation). */
-export type CoverOpening = Exclude<OpeningStyle, 'sequence'>
+export const OPENING_STYLES = ['gatefold', 'envelope', 'fade'] as const
 /** How the words and pictures come in as they scroll into view: fading in while rising (as before), fading in, or growing into place. */
 export const REVEAL_EFFECTS = ['fade_up', 'fade', 'scale'] as const
 /** The guest-name card's tone: its own colours, or painted in the invitation's gold or gold foil. */
@@ -214,10 +212,11 @@ export interface InviteConfig {
     backdrop_suffix: string
   }
   animation: {
+    /** Whether there is a drawn cover that opens (its style, colour, guest lines, picture and emblem). */
     enabled: boolean
     style: OpeningStyle
-    /** The library opening animation for style "sequence" (an id; kept when another style is chosen). */
-    sequence: number | null
+    /** The intro animation from the library (an id), played before the cover (or the invitation), or null. */
+    intro: number | null
     cover_color: string
     emblem: Emblem
     particles: boolean
@@ -247,6 +246,8 @@ export interface InviteConfig {
     /** On a card: how far the name moves up (minus) or down, in % of the card's height (−30–30). */
     cover_guest_name_y: number
     cover_image: number | null
+    /** A see-through picture (PNG or WebP) drawn in front of the cover's words, or null. */
+    cover_decor: number | null
     emblem_image: number | null
   }
   audio: {
@@ -377,7 +378,8 @@ export function defaultConfig(): InviteConfig {
     animation: {
       enabled: true,
       style: 'gatefold',
-      sequence: null,
+      intro: null,
+      cover_decor: null,
       cover_color: '#6e1423',
       emblem: 'monogram',
       particles: true,
@@ -470,9 +472,22 @@ export function withDefaults(config: (Partial<Omit<InviteConfig, 'content'>> & {
       backdrop_number: stored.backdrop_number ?? '',
       backdrop_suffix: stored.backdrop_suffix ?? '',
     },
-    animation: { ...base.animation, ...config.animation, cover_guest_name_size: guestNameSize(config.animation) },
+    animation: introFromSequence({ ...base.animation, ...config.animation, cover_guest_name_size: guestNameSize(config.animation) }),
     audio: { ...base.audio, ...config.audio },
   }
+}
+
+/**
+ * A library animation used to be an opening style ("sequence", its id in animation.sequence) played instead of
+ * the cover: now it is the intro, with no cover (as the server's upgrade does).
+ */
+function introFromSequence(animation: InviteConfig['animation']): InviteConfig['animation'] {
+  const old = animation as Omit<InviteConfig['animation'], 'style'> & { style: string; sequence?: number | null }
+  if (!('sequence' in old) && old.style !== 'sequence') return animation
+  const { sequence, ...rest } = old
+  if (old.style !== 'sequence') return rest as InviteConfig['animation']
+  const intro = old.enabled ? (sequence ?? old.intro ?? null) : null
+  return { ...rest, style: 'gatefold', enabled: false, intro } as InviteConfig['animation']
 }
 
 /**

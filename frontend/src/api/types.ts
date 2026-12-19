@@ -239,7 +239,7 @@ export type ApiPublicInvite = InviteConfig & {
   ornaments?: InviteOrnaments
   /** The event's date and venue, for the card. */
   event?: { date: string; venue: string }
-  /** The library opening animation (style "sequence"), else null (older cached copies may lack it). */
+  /** The intro animation from the library (animation.intro), else null (older cached copies may lack it). */
   opening?: InviteOpening | null
 }
 

@@ -24,7 +24,7 @@ const fromQuery = (key: string) => {
 }
 const guestName = computed(() => ({ en: fromQuery('guest_name_en'), km: fromQuery('guest_name_kh') }))
 const config = computed(() => (invite.value ? fillDefaults(invite.value) : null))
-// The library opening animation it plays (style "sequence"), by id as InvitationView takes it.
+// The intro animation it plays (animation.intro), by id as InvitationView takes it.
 const openings = computed(() => (invite.value?.opening ? { [String(invite.value.opening.id)]: invite.value.opening } : null))
 // Before the invitation arrives (and on the not-found page) there is no invite language: use the browser's.
 const fallbackLabels = inviteLabels(navigator.language?.startsWith('km') ? 'km' : 'en')
@@ -38,7 +38,8 @@ const opened = ref(false)
 // while loading and on the cover, the invitation's background once open.
 const barColor = computed(() => {
   if (state.value === 'missing' || state.value === 'error') return PLACEHOLDER_RED
-  if (state.value === 'ready' && config.value) return opened.value ? config.value.design.background : config.value.animation.cover_color
+  // No cover (an intro, or nothing, before the invitation): its background colour all along.
+  if (state.value === 'ready' && config.value) return opened.value || !config.value.animation.enabled ? config.value.design.background : config.value.animation.cover_color
   return coverColor.value ?? BOOT_NEUTRAL
 })
 watchEffect(() => paintBrowser(barColor.value))

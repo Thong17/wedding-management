@@ -650,6 +650,14 @@ class InviteTests(TempBankQrStorage, APITestCase):
                 self.assertEqual(res.status_code, 400)
                 self.assertIn(f"animation.{field}", res.data)
 
+    def test_the_cover_has_a_decoration_in_front_of_its_words(self):
+        self.assertIsNone(self.client.get(self.url).data["draft"]["animation"]["cover_decor"])
+        pk = self.upload().data["id"]
+        res = self.save({"animation": {"cover_decor": pk}}, revision=0)
+        self.assertEqual(res.data["draft"]["animation"]["cover_decor"], pk)
+        self.assertIn(str(pk), res.data["images"])
+        self.assertIn("animation.cover_decor", self.save({"animation": {"cover_decor": 9999}}).data)
+
     def test_the_end_scene_card_has_a_blur_and_a_colour(self):
         keys = ("card_blur", "card_color", "card_opacity")
         anim = lambda res: tuple(res.data["draft"]["animation"][k] for k in keys)

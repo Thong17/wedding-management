@@ -48,6 +48,7 @@ import {
   type ProgrammePart,
   type PreviewDevice,
 } from '@/invite/config'
+import { convertPicture } from '@/invite/frames'
 import { inviteLabels } from '@/invite/labels'
 import { copyText } from '@/utils/clipboard'
 import { confirmDialog } from '@/utils/confirmDialog'
@@ -204,7 +205,7 @@ async function copyLink() {
 
 // Pictures: shrunk in the browser first, then uploaded; the design refers to them by id.
 const uploading = ref<string | null>(null)
-type UploadKind = 'hero' | 'gallery' | 'cover' | 'emblem' | 'bank0' | 'bank1'
+type UploadKind = 'hero' | 'gallery' | 'cover' | 'decor' | 'emblem' | 'bank0' | 'bank1'
 // Logos and bank QR codes stay sharp PNGs (a blurred QR code would not scan); photos become JPEGs.
 const SHRINK: Partial<Record<UploadKind, Parameters<typeof resizeImage>[1]>> = {
   emblem: { maxSide: 600, type: 'image/png' },
@@ -216,15 +217,28 @@ async function upload(file: File, kind: UploadKind) {
   uploading.value = kind
   try {
     if (kind === 'bank0' || kind === 'bank1') return await uploadBankQr(file, Number(kind.slice(4)))
-    const blob = await resizeImage(file, SHRINK[kind] ?? { maxSide: 2000 }).catch(() => {
-      throw new Error(t('invite.unreadable'))
-    })
+    // The cover decoration is drawn over the words: kept see-through (WebP or PNG), and refused if it isn't.
+    const blob =
+      kind === 'decor'
+        ? await convertPicture(file, { alpha: true }).then(
+            ({ blob, transparent }) => {
+              if (!transparent) throw new Error(t('invite.coverDecorOpaque'))
+              return blob
+            },
+            () => {
+              throw new Error(t('invite.unreadable'))
+            },
+          )
+        : await resizeImage(file, SHRINK[kind] ?? { maxSide: 2000 }).catch(() => {
+            throw new Error(t('invite.unreadable'))
+          })
     const { id, url } = await invitesApi.uploadImage(props.event.id, blob)
     images.value = { ...images.value, [String(id)]: url }
     const c = draft.value
     if (kind === 'hero') c.content.hero_photo = id
     else if (kind === 'gallery') c.content.gallery = [...c.content.gallery, id]
     else if (kind === 'cover') c.animation.cover_image = id
+    else if (kind === 'decor') c.animation.cover_decor = id
     else {
       c.animation.emblem_image = id
       c.animation.emblem = 'image'
@@ -411,22 +425,17 @@ const ornateVariantOptions = computed(() =>
   })),
 )
 const routeOptions = computed(() => ROUTE_STYLES.map((s) => ({ value: s, label: t(`invite.routes.${s}`) })))
-// The drawn openings, then the library's animations ("seq:<id>"): choosing one sets style "sequence" and its id.
-const openingOptions = computed(() => [
-  ...OPENING_STYLES.filter((s) => s !== 'sequence').map((s) => ({ value: s, label: t(`invite.openings.${s}`) })),
-  ...Object.values(openings.value).map((o) => ({ value: `seq:${o.id}`, label: t('invite.openings.sequence', { name: o.name }) })),
+const openingOptions = computed(() => OPENING_STYLES.map((s) => ({ value: s, label: t(`invite.openings.${s}`) })))
+// The intro animation: none, or one of the library's (by id, as the select takes strings).
+const introOptions = computed(() => [
+  { value: 'none', label: t('invite.introNone') },
+  ...Object.values(openings.value).map((o) => ({ value: String(o.id), label: o.name })),
 ])
-const openingChoice = computed({
-  get: () => (draft.value.animation.style === 'sequence' ? `seq:${draft.value.animation.sequence}` : draft.value.animation.style),
-  set: (value: string) => {
-    if (value.startsWith('seq:')) {
-      draft.value.animation.style = 'sequence'
-      draft.value.animation.sequence = Number(value.slice(4))
-    } else draft.value.animation.style = value as InviteConfig['animation']['style']
-  },
+const introChoice = computed({
+  get: () => (draft.value.animation.intro == null ? 'none' : String(draft.value.animation.intro)),
+  set: (value: string) => (draft.value.animation.intro = value === 'none' ? null : Number(value)),
 })
-// A library animation replaces the drawn cover: its colour, guest lines, picture and emblem don't apply.
-const drawnCover = computed(() => draft.value.animation.style !== 'sequence')
+const hasIntro = computed(() => draft.value.animation.intro != null)
 const revealOptions = computed(() => REVEAL_EFFECTS.map((e) => ({ value: e, label: t(`invite.reveals.${e}`) })))
 // The particles' colour shown in the picker: the organizer's, else the default gold.
 const particleColorShown = computed({
@@ -854,12 +863,11 @@ function replaySide() {
           <details class="section card" open>
             <summary><AppIcon name="gift" :size="16" />{{ t('invite.opening') }}</summary>
             <div class="stack">
-              <label class="check"><input v-model="draft.animation.enabled" type="checkbox" />{{ t('invite.openingOn') }}</label>
-              <template v-if="draft.animation.enabled">
-                <label>{{ t('invite.openingStyle') }} <AppSelect v-model="openingChoice" :options="openingOptions" /></label>
-                <p v-if="!drawnCover" class="muted small">{{ t('invite.sequenceHint') }}</p>
-                <!-- A library animation: the see-through card on its end scene. -->
-                <template v-if="!drawnCover">
+              <!-- The intro animation from the library: it plays first, before the cover (or the invitation). -->
+              <label>{{ t('invite.introAnimation') }} <AppSelect v-model="introChoice" :options="introOptions" /></label>
+              <template v-if="hasIntro">
+                <p class="muted small">{{ t('invite.introHint') }}</p>
+                <!-- The see-through card on its end scene. -->
                   <label>
                     {{ t('invite.cardBlur', { n: draft.animation.card_blur }) }}
                     <input v-model.number="draft.animation.card_blur" type="range" min="0" max="20" step="1" class="volume" />
@@ -876,35 +884,11 @@ function replaySide() {
                     {{ t('invite.cardOpacity', { n: draft.animation.card_opacity }) }}
                     <input v-model.number="draft.animation.card_opacity" type="range" min="0" max="90" step="2" class="volume" />
                   </label>
-                </template>
-                <label class="check"><input v-model="draft.animation.particles" type="checkbox" />{{ t('invite.particles') }}</label>
-                <template v-if="draft.animation.particles">
-                  <fieldset class="checks">
-                    <legend>{{ t('invite.particleShapes') }}</legend>
-                    <label v-for="shape in PARTICLE_STYLES" :key="shape" class="check">
-                      <input v-model="draft.animation.particle_styles" type="checkbox" :value="shape" />{{ t(`invite.particleStyles.${shape}`) }}
-                    </label>
-                  </fieldset>
-                  <p v-if="!draft.animation.particle_styles.length" class="muted small">{{ t('invite.particleShapesHint') }}</p>
-                  <label>
-                    {{ t('invite.particleAmount', { n: draft.animation.particle_amount }) }}
-                    <input v-model.number="draft.animation.particle_amount" type="range" min="20" max="300" step="10" class="volume" />
-                  </label>
-                  <label>
-                    {{ t('invite.particleSize', { n: draft.animation.particle_size }) }}
-                    <input v-model.number="draft.animation.particle_size" type="range" min="50" max="300" step="10" class="volume" />
-                  </label>
-                  <label class="color">
-                    {{ t('invite.particleColor') }}
-                    <span class="row">
-                      <input v-model="particleColorShown" type="color" />
-                      <input v-model.lazy="particleColorShown" class="hex" maxlength="7" />
-                      <button v-if="draft.animation.particle_color" type="button" class="btn-small" @click="draft.animation.particle_color = ''">{{ t('invite.particleColorDefault') }}</button>
-                    </span>
-                  </label>
-                  <p v-if="!draft.animation.particle_color" class="muted small">{{ t('invite.particleColorHint') }}</p>
-                </template>
-                <template v-if="drawnCover">
+              </template>
+              <!-- The drawn cover that opens, and everything on it. -->
+              <label class="check"><input v-model="draft.animation.enabled" type="checkbox" />{{ t('invite.openingOn') }}</label>
+              <template v-if="draft.animation.enabled">
+                <label>{{ t('invite.openingStyle') }} <AppSelect v-model="draft.animation.style" :options="openingOptions" /></label>
                 <label class="color">
                   {{ t('invite.coverColor') }}
                   <span class="row"><input v-model="draft.animation.cover_color" type="color" /><input v-model.lazy="draft.animation.cover_color" class="hex" maxlength="7" /></span>
@@ -945,7 +929,16 @@ function replaySide() {
                   @pick="upload($event, 'cover')"
                   @clear="draft.animation.cover_image = null"
                 />
-                </template>
+                <InviteImagePicker
+                  :label="t('invite.coverDecor')"
+                  :url="imageUrl(draft.animation.cover_decor)"
+                  :busy="uploading === 'decor'"
+                  accept="image/png,image/webp"
+                  contain
+                  @pick="upload($event, 'decor')"
+                  @clear="draft.animation.cover_decor = null"
+                />
+                <p class="muted small">{{ t('invite.coverDecorHint') }}</p>
                 <label>{{ t('invite.emblem') }} <AppSelect v-model="draft.animation.emblem" :options="emblemOptions" /></label>
                 <InviteImagePicker
                   v-if="draft.animation.emblem === 'image'"
@@ -956,6 +949,36 @@ function replaySide() {
                   @pick="upload($event, 'emblem')"
                   @clear="draft.animation.emblem_image = null"
                 />
+              </template>
+              <!-- The particles: on the cover and over the intro, then behind the open invitation. -->
+              <template v-if="draft.animation.enabled || hasIntro">
+                <label class="check"><input v-model="draft.animation.particles" type="checkbox" />{{ t('invite.particles') }}</label>
+                <template v-if="draft.animation.particles">
+                  <fieldset class="checks">
+                    <legend>{{ t('invite.particleShapes') }}</legend>
+                    <label v-for="shape in PARTICLE_STYLES" :key="shape" class="check">
+                      <input v-model="draft.animation.particle_styles" type="checkbox" :value="shape" />{{ t(`invite.particleStyles.${shape}`) }}
+                    </label>
+                  </fieldset>
+                  <p v-if="!draft.animation.particle_styles.length" class="muted small">{{ t('invite.particleShapesHint') }}</p>
+                  <label>
+                    {{ t('invite.particleAmount', { n: draft.animation.particle_amount }) }}
+                    <input v-model.number="draft.animation.particle_amount" type="range" min="20" max="300" step="10" class="volume" />
+                  </label>
+                  <label>
+                    {{ t('invite.particleSize', { n: draft.animation.particle_size }) }}
+                    <input v-model.number="draft.animation.particle_size" type="range" min="50" max="300" step="10" class="volume" />
+                  </label>
+                  <label class="color">
+                    {{ t('invite.particleColor') }}
+                    <span class="row">
+                      <input v-model="particleColorShown" type="color" />
+                      <input v-model.lazy="particleColorShown" class="hex" maxlength="7" />
+                      <button v-if="draft.animation.particle_color" type="button" class="btn-small" @click="draft.animation.particle_color = ''">{{ t('invite.particleColorDefault') }}</button>
+                    </span>
+                  </label>
+                  <p v-if="!draft.animation.particle_color" class="muted small">{{ t('invite.particleColorHint') }}</p>
+                </template>
               </template>
               <!-- How the words and pictures come in as guests scroll (with or without an opening). -->
               <label>{{ t('invite.revealEffect') }} <AppSelect v-model="draft.design.reveal_effect" :options="revealOptions" /></label>
