@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, provide, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { InviteAudio, saveSoundPreference, soundPreference, type SoundSettings } from '@/invite/audio'
 import { viewIn, type BankQrFiles, type OpenBankQr, type InviteConfig, type InviteImages, type InviteLanguage, type InviteOpenings, type InviteOrnaments } from '@/invite/config'
 import { CUSTOM_DIVIDER, customOrnamentLook, isCustomDesign } from '@/invite/customOrnaments'
 import { FONT_PAIRINGS, loadFonts } from '@/invite/fonts'
+import { lastFrame } from '@/invite/frames'
 import { inviteLabels } from '@/invite/labels'
 import { INVITE_SCROLLER } from '@/invite/road'
 import '@/invite/ornate.css'
@@ -49,6 +50,8 @@ const sequence = computed(() => {
   const animation = props.config.animation
   return animation.style === 'sequence' && animation.sequence != null ? props.openings?.[String(animation.sequence)] ?? null : null
 })
+// The end scene keeps the animation's last frame behind the invitation.
+const sceneBg = computed(() => (sequence.value ? lastFrame(sequence.value) : null))
 const coverStyle = computed(() => (props.config.animation.style === 'sequence' ? 'fade' : props.config.animation.style))
 // The Custom frame design: the organizer's own corner, top ornament and divider (classes and CSS variables).
 const customLook = computed(() => customOrnamentLook(props.config.design, props.ornaments ?? undefined))
@@ -139,7 +142,7 @@ function open() {
   if (phase.value !== 'cover') return
   aimZoom()
   phase.value = 'opening'
-  // A library animation plays its frames first: the card rises once they have.
+  // A library animation plays its frames first; then the page fades in on its welcome screen (no rise).
   if (!sequence.value) revealing.value = true
   if (hasSound.value) {
     const engine = soundEngine() // within the tap
@@ -148,12 +151,8 @@ function open() {
   }
 }
 function done() {
-  if (sequence.value) {
-    // The invitation starts at its top, and rises into view now the frames have played.
-    scroll.value?.scrollTo?.({ top: 0 })
-    aimZoom()
-    revealing.value = true
-  }
+  // A library animation: the page starts at its top, on the welcome screen.
+  if (sequence.value) scroll.value?.scrollTo?.({ top: 0 })
   phase.value = 'open'
   emit('opened')
 }
@@ -167,6 +166,66 @@ function close() {
 const scroll = ref<HTMLElement | null>(null)
 // The programme road animates with this scrolling (InviteRoad).
 provide(INVITE_SCROLLER, scroll)
+// The invitation's own height (--invite-h): the welcome screen of a library animation fills it.
+const root = ref<HTMLElement | null>(null)
+const height = ref<number | null>(null)
+let resizes: ResizeObserver | null = null
+onMounted(() => {
+  const measure = () => root.value && (height.value = root.value.clientHeight)
+  measure()
+  if (typeof ResizeObserver !== 'undefined' && root.value) {
+    resizes = new ResizeObserver(measure)
+    resizes.observe(root.value)
+  }
+})
+onBeforeUnmount(() => resizes?.disconnect())
+
+// After a library animation: the welcome screen, then the invitation below it (the page's own scrolling).
+const welcome = ref<{ $el: HTMLElement } | null>(null)
+const card = ref<{ revealAbove: (y: number) => void } | null>(null)
+// The welcome screen stays put for WELCOME_HOLD_MS after the frames end: the page doesn't scroll meanwhile
+// (.holding), so a scroll carrying on past the frames can't skip it; then the "scroll for more" cue shows
+// and the page scrolls.
+const WELCOME_HOLD_MS = 1000
+const welcomeReady = ref(false)
+let welcomeTimer: ReturnType<typeof setTimeout> | undefined
+watch(
+  [phase, sequence],
+  ([now, seq]) => {
+    clearTimeout(welcomeTimer)
+    welcomeReady.value = false
+    if (now !== 'open' || !seq) return
+    welcomeTimer = setTimeout(() => (welcomeReady.value = true), WELCOME_HOLD_MS)
+  },
+  { immediate: true },
+)
+onBeforeUnmount(() => clearTimeout(welcomeTimer))
+const paged = computed(() => !!sequence.value && phase.value === 'open')
+const holding = computed(() => paged.value && !welcomeReady.value)
+
+// Leaving the welcome screen: what will be on screen once it has scrolled away starts coming in now, with
+// the scroll, rather than in waves after it.
+function onPageScroll() {
+  const el = scroll.value
+  const screen = welcome.value?.$el
+  if (!paged.value || !el || !screen) return
+  const bottom = screen.getBoundingClientRect().bottom
+  const box = el.getBoundingClientRect()
+  if (bottom > box.top + 1) card.value?.revealAbove(box.bottom + (bottom - box.top))
+}
+
+// A mouse wheel turned on and on stays aimed where it started (the frames, hidden once open) until the
+// mouse moves: its scrolling is passed on to the invitation.
+function onWheel(event: WheelEvent) {
+  const el = scroll.value
+  if (!el || !paged.value || event.ctrlKey || !(event.target as Element | null)?.closest?.('.sequence')) return
+  event.preventDefault()
+  if (holding.value) return
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? el.clientHeight : 1
+  el.scrollBy({ top: event.deltaY * unit })
+}
+onMounted(() => root.value?.addEventListener('wheel', onWheel, { passive: false }))
+onBeforeUnmount(() => root.value?.removeEventListener('wheel', onWheel))
 function closed() {
   revealing.value = false
   phase.value = 'cover'
@@ -174,7 +233,10 @@ function closed() {
   emit('closed')
 }
 /** Back to the cover at once, to watch the opening again. */
+// Each replay starts the frames afresh (they stay mounted once open).
+const replays = ref(0)
 function replay() {
+  replays.value++
   revealing.value = false
   phase.value = props.config.animation.enabled ? 'cover' : 'open'
   scroll.value?.scrollTo?.({ top: 0 })
@@ -197,6 +259,7 @@ defineExpose({ replay, close, phase, language })
 
 <template>
   <div
+    ref="root"
     class="invitation"
     :class="[
       `card-${config.design.card_style}`,
@@ -212,12 +275,17 @@ defineExpose({ replay, close, phase, language })
       '--gold': config.design.accent,
       '--names-scale': config.design.names_size / 100,
       '--cover-names-scale': config.design.cover_names_size / 100,
+      '--invite-h': height ? `${height}px` : undefined,
       ...customLook.style,
     }"
     :lang="language"
   >
-    <!-- A library animation's end scene: its background, and its decorations at the left and right edges. -->
+    <!-- A library animation's end scene: its last frame behind the invitation; its overlay (see-through in the
+         middle) and its decorations at the left and right edges in front of it (the words scroll under them). -->
     <div v-if="sequence" class="scene" aria-hidden="true">
+      <img v-if="sceneBg" class="scene-bg" :src="sceneBg" alt="" />
+    </div>
+    <div v-if="sequence && (sequence.background || sequence.left || sequence.right)" class="scene scene-front" aria-hidden="true">
       <img v-if="sequence.background" class="scene-bg" :src="sequence.background" alt="" />
       <img v-if="sequence.left" class="scene-decor left" :src="sequence.left" alt="" />
       <img v-if="sequence.right" class="scene-decor right" :src="sequence.right" alt="" />
@@ -227,12 +295,31 @@ defineExpose({ replay, close, phase, language })
         <InviteParticles :color="config.design.accent" :count="60" :scale="1.6" :kind="config.design.ornate_style === 'gala' ? 'confetti' : 'glow'" />
       </div>
     </Transition>
-    <div ref="scroll" class="scroll" :inert="phase === 'cover' || undefined">
+    <div ref="scroll" class="scroll" :class="{ holding }" :inert="phase === 'cover' || undefined" @scroll.passive="onPageScroll">
       <div
         class="stage"
-        :class="{ revealing, leaving: phase === 'closing', hidden: phase === 'cover' }"
+        :class="{ revealing, leaving: phase === 'closing' && !sequence, hidden: phase === 'cover' || (!!sequence && phase !== 'open') }"
         :style="{ transformOrigin: zoomOrigin }" @animationend.self="revealing = false">
+        <!-- A library animation ends on a welcome screen (the cover's words), the invitation below it. -->
+        <InviteCover
+          v-if="sequence"
+          ref="welcome"
+          class="welcome"
+          still
+          :shown="phase === 'open'"
+          :cue="welcomeReady"
+          :config="config"
+          :names="content"
+          :guest-name="guestName"
+          :images="images"
+          :ornaments="ornaments"
+          :labels="labels"
+          :names-font="pairing.names"
+          :fonts-ready="fontsReady"
+          mode="idle"
+        />
         <InviteCard
+          ref="card"
           :config="config"
           :content="content"
           :images="images"
@@ -248,9 +335,11 @@ defineExpose({ replay, close, phase, language })
         <InviteService :labels="labels" :style="{ fontFamily: pairing.text }" />
       </div>
     </div>
-    <InviteSequence v-if="sequence && phase !== 'open'" :opening="sequence" :mode="coverMode" :labels="labels" @open="open" @done="done" @closed="closed" />
+    <!-- Kept (hidden) once open: a mouse wheel turned on and on stays aimed at where it started (the frames),
+         so its scrolling still arrives here and is passed on to the invitation (onWheel). -->
+    <InviteSequence v-if="sequence" v-show="phase !== 'open'" :key="replays" :opening="sequence" :mode="coverMode" :labels="labels" @open="open" @done="done" @closed="closed" />
     <InviteCover
-      v-else-if="phase !== 'open'"
+      v-if="!sequence && phase !== 'open'"
       :config="config"
       :names="content"
       :guest-name="guestName"
@@ -325,6 +414,7 @@ defineExpose({ replay, close, phase, language })
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+  scrollbar-width: none; /* scrolls by touch, wheel and keys, without a bar */
   padding: clamp(16px, 5cqi, 56px) clamp(12px, 4cqi, 48px) clamp(32px, 8cqi, 80px);
 }
 .stage { opacity: 0; transition: opacity 0.5s ease; }
@@ -353,19 +443,29 @@ defineExpose({ replay, close, phase, language })
   .invitation { --r-lg: 32px; --r-md: 24px; --r-sm: 14px; }
 }
 
-/* A library animation's end scene, behind the card: the background fills the frame; each decoration keeps
-   the frame's height at its edge, so on a wide screen they stay at the sides. The card is see-through on it. */
+/* A library animation's end scene: the last frame fills the frame behind the card (see-through on it). In
+   front of the card (above .scroll) but under the animation's frames and the controls: the overlay fills the
+   frame too, and each decoration keeps the frame's height at its edge, so on a wide screen they stay at the sides. */
 .on-scene { background: #000; }
 .scene { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+.scene-front { z-index: 2; }
 .scene-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .scene-decor { position: absolute; top: 0; height: 100%; width: auto; max-width: 60%; object-fit: cover; }
 .scene-decor.left { left: 0; object-position: left center; }
 .scene-decor.right { right: 0; object-position: right center; }
 .on-scene :deep(.invite-card) { background: none; box-shadow: none; }
 
+/* The welcome screen fills the invitation's first screen, past the page's padding. */
+.welcome {
+  margin: calc(-1 * clamp(16px, 5cqi, 56px)) calc(-1 * clamp(12px, 4cqi, 48px)) clamp(16px, 5cqi, 56px);
+}
+/* The welcome screen holding: no scrolling yet. */
+.scroll.holding { overflow-y: hidden; }
+
 /* Golden particles behind the card once it is open. */
 .ambient { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
 .scroll { z-index: 1; }
+.scroll::-webkit-scrollbar { display: none; }
 .particles-enter-active { transition: opacity 1.6s ease 0.8s; }
 .particles-leave-active { transition: opacity 0.6s ease; }
 .particles-enter-from, .particles-leave-to { opacity: 0; }

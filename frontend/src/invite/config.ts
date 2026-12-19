@@ -65,7 +65,7 @@ export const REVEAL_EFFECTS = ['fade_up', 'fade', 'scale'] as const
 export const GUEST_CARD_TONES = ['original', 'gold', 'foil'] as const
 /** Which corner the Custom design's corner drawing is drawn for; the other three are mirrored from it. */
 export const CORNERS = ['tl', 'tr', 'bl', 'br'] as const
-export const EMBLEMS = ['monogram', 'seal', 'image', 'cake'] as const
+export const EMBLEMS = ['monogram', 'seal', 'image', 'cake', 'none'] as const
 export const LANGUAGES = ['km', 'en'] as const
 /** Background music: tunes the browser plays itself (no files), the organizer's own song, or none. */
 export const MUSIC = ['musicbox', 'harp', 'upload', 'none'] as const

@@ -115,13 +115,12 @@ class OpeningTests(TempBankQrStorage, APITestCase):
         style = OpeningStyle.objects.get(pk=pk)
         self.assertEqual(sorted(os.listdir(os.path.join(MEDIA, style.folder))), ["f0.webp"])
 
-    def test_finishing_needs_every_frame_and_a_background(self):
+    def test_finishing_needs_every_frame_and_the_end_scene_is_optional(self):
         pk = self.create(frames=2).data["id"]
         self.frame(pk, 0)
         finish = lambda: self.client.post(reverse("opening-finish", args=[pk]))
         self.assertIn("frames", finish().data)
         self.frame(pk, 1)
-        self.assertIn("background", finish().data)
         self.assertEqual(self.layer(pk, "nowhere").status_code, 400)
         self.assertEqual(self.layer(pk, "background", JPEG, "b.jpg").status_code, 200)
         self.assertEqual(self.layer(pk, "background").status_code, 200)  # replaced: the old file goes
@@ -133,7 +132,9 @@ class OpeningTests(TempBankQrStorage, APITestCase):
         self.assertEqual(self.frame(pk, 0).status_code, 400)
         self.assertEqual(self.client.patch(reverse("opening", args=[pk]), {"frame_count": 5}, format="json").status_code, 400)
         self.assertEqual(self.client.patch(reverse("opening", args=[pk]), {"name": "Blue curtain", "fps": 24}, format="json").status_code, 200)
-        self.assertEqual(self.client.delete(reverse("opening-layer", args=[pk, "background"])).status_code, 400)
+        # The background may go too: the end scene then keeps the last frame.
+        self.assertEqual(self.client.delete(reverse("opening-layer", args=[pk, "background"])).status_code, 200)
+        self.assertIsNone(self.client.get(reverse("opening", args=[pk])).data["background"])
         self.assertEqual(self.layer(pk, "left", WEBP, "l.webp").status_code, 200)
 
     def test_an_invitation_opens_with_a_library_animation(self):

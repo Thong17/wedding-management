@@ -9,6 +9,7 @@ const LABELS = {
   km: {
     tapToOpen: 'ចុចដើម្បីបើកលិខិតអញ្ជើញ',
     scrollToOpen: 'អូសចុះដើម្បីបើកលិខិតអញ្ជើញ',
+    scrollForMore: 'អូសចុះក្រោម',
     invitation: 'សិរីមង្គលអាពាហ៍ពិពាហ៍',
     defaultTitle: 'សិរីមង្គលអាពាហ៍ពិពាហ៍',
     greetingTitle: 'សូមគោរពអញ្ចើញ',
@@ -65,6 +66,7 @@ const LABELS = {
   en: {
     tapToOpen: 'Tap to open the invitation',
     scrollToOpen: 'Scroll down to open the invitation',
+    scrollForMore: 'Scroll down',
     invitation: 'Wedding invitation',
     defaultTitle: 'The Wedding Celebration',
     greetingTitle: 'You are cordially invited',

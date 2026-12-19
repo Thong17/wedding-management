@@ -28,6 +28,17 @@ export function frameUrl(template: string, n: number): string {
   return template.replace('{n}', String(n))
 }
 
+/** The animation's last frame (where it stops): the end scene behind the invitation. */
+export function lastFrame(opening: { frames_url: string | null; frame_count: number }): string | null {
+  return opening.frames_url && opening.frame_count > 0 ? frameUrl(opening.frames_url, opening.frame_count - 1) : null
+}
+
+/** Whether a picture has see-through parts (any pixel less than opaque; every 4th pixel is looked at). */
+export function hasTransparency(pixels: Uint8ClampedArray): boolean {
+  for (let i = 3; i < pixels.length; i += 16) if (pixels[i] < 250) return true
+  return false
+}
+
 /** The size a picture is kept at: its own, or shrunk so its longest side is `maxSide`. */
 export function fitWithin(width: number, height: number, maxSide = FRAME_MAX_SIDE): { width: number; height: number } {
   const scale = Math.min(1, maxSide / Math.max(width, height))
@@ -55,7 +66,7 @@ async function canMakeWebp(): Promise<boolean> {
 export async function convertPicture(
   file: Blob,
   { alpha = false, as }: { alpha?: boolean; as?: string } = {},
-): Promise<{ blob: Blob; width: number; height: number }> {
+): Promise<{ blob: Blob; width: number; height: number; transparent: boolean }> {
   const bitmap = await createImageBitmap(file)
   const size = fitWithin(bitmap.width, bitmap.height)
   const canvas = document.createElement('canvas')
@@ -65,11 +76,12 @@ export async function convertPicture(
   ctx.imageSmoothingQuality = 'high'
   ctx.drawImage(bitmap, 0, 0, size.width, size.height)
   bitmap.close()
+  const transparent = alpha && hasTransparency(ctx.getImageData(0, 0, size.width, size.height).data)
   const type = as ?? ((await canMakeWebp()) ? 'image/webp' : alpha ? 'image/png' : 'image/jpeg')
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, FRAME_QUALITY))
   canvas.width = canvas.height = 0 // let the browser drop the pixels now
   if (!blob) throw new Error('unreadable image')
-  return { blob, ...size }
+  return { blob, ...size, transparent }
 }
 
 /**

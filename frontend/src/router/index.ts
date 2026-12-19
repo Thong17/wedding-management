@@ -35,8 +35,11 @@ const router = createRouter({
     { path: '/clients', name: 'clients', component: () => import('@/views/ClientsView.vue'), meta: { crumb: 'crumb.clients', parent: 'events', platformAdmin: true } },
     { path: '/clients/:id(\\d+)', name: 'client', component: () => import('@/views/ClientDetailView.vue'), props: true, meta: { crumb: 'crumb.client', parent: 'clients', platformAdmin: true } },
     { path: '/users', name: 'users', component: () => import('@/views/UsersView.vue'), meta: { crumb: 'crumb.users', parent: 'events', platformAdmin: true } },
-    { path: '/config/openings', name: 'openings', component: () => import('@/views/OpeningsView.vue'), meta: { crumb: 'crumb.openings', parent: 'events', platformAdmin: true } },
-    { path: '/config', redirect: { name: 'openings' } },
+    // Config: the platform's own settings, a tab each (?tab=openings).
+    { path: '/config', name: 'config', component: () => import('@/views/ConfigView.vue'), meta: { crumb: 'crumb.config', parent: 'events', platformAdmin: true } },
+    { path: '/config/openings', redirect: { name: 'config', query: { tab: 'openings' } } },
+    // One opening animation, or a new one ("new"): its own page with a live preview.
+    { path: '/config/openings/:openingId(new|\\d+)', name: 'opening', component: () => import('@/views/OpeningEditorView.vue'), props: true, meta: { crumb: 'crumb.opening', parent: 'config', platformAdmin: true } },
     { path: '/customers', name: 'customers', component: () => import('@/views/CustomersView.vue'), meta: { crumb: 'crumb.customers', parent: 'events', clientAdmin: true } },
     { path: '/business', name: 'business', component: () => import('@/views/BusinessProfileView.vue'), meta: { crumb: 'crumb.business', parent: 'events', clientAdmin: true } },
     { path: '/roles', name: 'roles', component: () => import('@/views/RolesView.vue'), meta: { crumb: 'crumb.roles', parent: 'events', managers: true } },

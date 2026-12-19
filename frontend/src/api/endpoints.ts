@@ -221,6 +221,7 @@ export const invitesApi = {
  */
 export const openingsApi = {
   list: () => http.get<ApiOpening[]>('/openings/').then((r) => r.data),
+  get: (id: number) => http.get<ApiOpening>(`/openings/${id}/`).then((r) => r.data),
   create: (data: OpeningInput) => http.post<ApiOpening>('/openings/', data).then((r) => r.data),
   update: (id: number, data: OpeningInput) => http.patch<ApiOpening>(`/openings/${id}/`, data).then((r) => r.data),
   remove: (id: number) => http.delete(`/openings/${id}/`),

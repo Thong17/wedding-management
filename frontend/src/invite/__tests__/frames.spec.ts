@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { eachLimited, fitWithin, frameAt, frameUrl, framesInOrder, naturalCompare } from '@/invite/frames'
+import { eachLimited, fitWithin, frameAt, frameUrl, hasTransparency, lastFrame, framesInOrder, naturalCompare } from '@/invite/frames'
 
 describe('opening animation frames', () => {
   it('puts exported frames in reading order', () => {
@@ -45,5 +45,20 @@ describe('opening animation frames', () => {
       }),
     ).rejects.toThrow('offline')
     expect(started.length).toBeLessThan(10)
+  })
+})
+
+describe('lastFrame', () => {
+  it('is the last frame of the sequence', () => {
+    expect(lastFrame({ frames_url: '/media/openings/x/f{n}.webp', frame_count: 121 })).toBe('/media/openings/x/f120.webp')
+    expect(lastFrame({ frames_url: null, frame_count: 0 })).toBeNull()
+  })
+})
+
+describe('hasTransparency', () => {
+  const pixels = (alphas: number[]) => new Uint8ClampedArray(alphas.flatMap((a) => [0, 0, 0, a, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255]))
+  it('finds see-through parts', () => {
+    expect(hasTransparency(pixels([255, 255, 0]))).toBe(true)
+    expect(hasTransparency(pixels([255, 255, 255]))).toBe(false)
   })
 })

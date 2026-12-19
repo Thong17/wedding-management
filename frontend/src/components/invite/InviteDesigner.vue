@@ -889,6 +889,7 @@ function replaySide() {
                   @pick="upload($event, 'cover')"
                   @clear="draft.animation.cover_image = null"
                 />
+                </template>
                 <label>{{ t('invite.emblem') }} <AppSelect v-model="draft.animation.emblem" :options="emblemOptions" /></label>
                 <InviteImagePicker
                   v-if="draft.animation.emblem === 'image'"
@@ -899,7 +900,6 @@ function replaySide() {
                   @pick="upload($event, 'emblem')"
                   @clear="draft.animation.emblem_image = null"
                 />
-                </template>
               </template>
               <!-- How the words and pictures come in as guests scroll (with or without an opening). -->
               <label>{{ t('invite.revealEffect') }} <AppSelect v-model="draft.design.reveal_effect" :options="revealOptions" /></label>

@@ -34,7 +34,7 @@ const items = computed<Item[]>(() => {
       { to: '/users', label: t('nav.users'), icon: 'users', match: startsWith('/users') },
       roles,
       // Config: the platform's own settings, such as the library of opening animations for invitations.
-      { to: '/config/openings', label: t('nav.config'), icon: 'settings', match: startsWith('/config') },
+      { to: '/config', label: t('nav.config'), icon: 'settings', match: startsWith('/config') },
       sync,
     ]
   }

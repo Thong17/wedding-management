@@ -1,3 +1,8 @@
+<script lang="ts">
+/** Frames loaded on this page, by address: kept across the player coming and going (see loadMore). */
+const FRAMES = new Map<string, HTMLImageElement>()
+</script>
+
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { InviteOpening } from '@/invite/config'
@@ -27,7 +32,9 @@ const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduce
 const count = computed(() => Math.max(1, props.opening.frame_count))
 const scrolls = computed(() => props.opening.playback === 'scroll')
 
-// The frames, loaded in order, a few at a time; `ready[n]` once decoded.
+// The frames, loaded in order, a few at a time; `ready[n]` once decoded. Loaded frames are kept for the page
+// (FRAMES), so the player coming back (the close button) has them at once, rather than drawing each one as it
+// arrives, which would show the sequence playing forwards before it plays back.
 const frames: HTMLImageElement[] = []
 const ready: boolean[] = []
 let loading = 0
@@ -38,8 +45,17 @@ function loadMore() {
   if (!template) return
   while (!disposed && loading < 6 && nextToLoad < count.value) {
     const n = nextToLoad++
-    const img = new Image()
+    const url = frameUrl(template, n)
+    const kept = FRAMES.get(url)
+    if (kept?.complete) {
+      // Loaded before (or failed before: then it stays missing, and the nearest earlier frame shows).
+      frames[n] = kept
+      ready[n] = kept.naturalWidth > 0
+      continue
+    }
+    const img = kept ?? new Image()
     img.decoding = 'async'
+    FRAMES.set(url, img)
     frames[n] = img
     loading++
     const settle = (ok: boolean) => {
@@ -50,8 +66,16 @@ function loadMore() {
     }
     img.onload = () => (img.decode ? img.decode().then(() => settle(true), () => settle(true)) : settle(true))
     img.onerror = () => settle(false)
-    img.src = frameUrl(template, n)
+    if (!kept) img.src = url
   }
+}
+/** Resolves once the last frame is loaded (or after `ms`, so closing never waits forever). */
+function lastFrameReady(ms = 3000): Promise<void> {
+  const until = performance.now() + ms
+  return new Promise((resolve) => {
+    const check = () => (ready[count.value - 1] || disposed || performance.now() > until ? resolve() : setTimeout(check, 40))
+    check()
+  })
 }
 
 const canvas = ref<HTMLCanvasElement | null>(null)
@@ -91,7 +115,7 @@ const scroller = ref<HTMLElement | null>(null)
 let opened = false
 function onScroll() {
   const el = scroller.value
-  if (!el || props.mode === 'opening') return
+  if (!el || props.mode !== 'idle') return
   const room = el.scrollHeight - el.clientHeight
   const progress = room > 0 ? el.scrollTop / room : 1
   draw(frameAt(progress, count.value))
@@ -106,10 +130,10 @@ function onScroll() {
 
 // Autoplay: frames in time with the clock (skipping some on a slow phone rather than slowing down).
 let raf = 0
-function play(forward: boolean, then: () => void) {
+function play(forward: boolean, then: () => void, most = Infinity) {
   cancelAnimationFrame(raf)
   const start = performance.now()
-  const duration = (count.value / Math.max(1, props.opening.fps)) * 1000
+  const duration = Math.min(most, (count.value / Math.max(1, props.opening.fps)) * 1000)
   const step = (now: number) => {
     const t = Math.min(1, (now - start) / duration)
     draw(frameAt(forward ? t : 1 - t, count.value))
@@ -123,6 +147,8 @@ function play(forward: boolean, then: () => void) {
 const fading = ref(false)
 let timer: ReturnType<typeof setTimeout> | undefined
 const FADE_MS = 600
+// Closing plays the frames back at their speed, but in at most this long.
+const CLOSE_MOST_MS = 2500
 function fadeThen(then: () => void) {
   fading.value = true
   clearTimeout(timer)
@@ -138,19 +164,21 @@ watch(
       if (scrolls.value || reduced) fadeThen(() => emit('done'))
       else play(true, () => fadeThen(() => emit('done')))
     } else if (mode === 'closing') {
-      // Back over the end scene, on the last frame, then (autoplay) the frames run backwards.
-      draw(count.value - 1)
+      // Back over the end scene on the last frame, then the frames run backwards (whatever the playback: a
+      // scroll animation ends back at its start, ready to scroll again).
       fading.value = true
+      await lastFrameReady()
+      if (props.mode !== 'closing') return
+      draw(count.value - 1)
       await nextTick()
       requestAnimationFrame(() => (fading.value = false))
-      timer = setTimeout(() => {
-        if (scrolls.value || reduced) {
-          const el = scroller.value
-          if (el) el.scrollTop = el.scrollHeight
-          opened = true
-          emit('closed')
-        } else play(false, () => emit('closed'))
-      }, reduced ? 0 : FADE_MS)
+      const back = () => {
+        const el = scroller.value
+        if (el) el.scrollTop = 0
+        opened = false
+        emit('closed')
+      }
+      timer = setTimeout(() => (reduced ? (draw(0), back()) : play(false, back, CLOSE_MOST_MS)), reduced ? 0 : FADE_MS)
     } else {
       fading.value = false
     }
@@ -195,7 +223,6 @@ onBeforeUnmount(() => {
   cancelAnimationFrame(raf)
   clearTimeout(timer)
   resizes?.disconnect()
-  for (const img of frames) if (img) img.src = ''
 })
 </script>
 
@@ -240,6 +267,7 @@ onBeforeUnmount(() => {
   overscroll-behavior: contain;
   scrollbar-width: none;
 }
+.scroller::-webkit-scrollbar { display: none; }
 .scroller::-webkit-scrollbar { display: none; }
 /* The scrolling room: the frame's own screen plus `--screens` more, through which the frames play. */
 .track { position: relative; height: calc(100% * (1 + var(--screens))); }

@@ -144,6 +144,19 @@ const vReveal: Directive<HTMLElement, number | undefined> = {
 }
 watch(() => props.active, startRevealing, { immediate: true })
 onBeforeUnmount(() => observer?.disconnect())
+/**
+ * Start the entrance now of every part not shown yet whose top is above `y` (a viewport position): the page
+ * is about to glide there, so they come in with the glide, in their usual order, rather than after it.
+ */
+function revealAbove(y: number) {
+  for (const el of [...pending]) {
+    if (el.getBoundingClientRect().top >= y) continue
+    show(el)
+    observer?.unobserve(el)
+    pending.delete(el)
+  }
+}
+defineExpose({ revealAbove })
 </script>
 
 <template>

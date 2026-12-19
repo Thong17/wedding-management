@@ -218,7 +218,8 @@ class OpeningFrameView(APIView):
 
 class OpeningLayerView(APIView):
     """PUT multipart {"image"} → set the end scene's background, left or right decoration (WebP, PNG or JPEG,
-    up to 5 MB; transparency kept). DELETE → remove it (the background is needed, so only until finished)."""
+    up to 5 MB; transparency kept). DELETE → remove it. All three are optional: without a background, the
+    end scene shows the animation's last frame."""
 
     parser_classes = [MultiPartParser]
 
@@ -243,8 +244,6 @@ class OpeningLayerView(APIView):
     @transaction.atomic
     def delete(self, request, pk, layer):
         style = self._style(request, pk, layer)
-        if layer == "background" and style.status == OpeningStyle.Status.READY:
-            raise ValidationError({"image": "A finished animation needs its background. Upload another instead."})
         file = getattr(style, LAYERS[layer])
         if file:
             file.delete(save=False)
@@ -253,7 +252,7 @@ class OpeningLayerView(APIView):
 
 
 class OpeningFinishView(APIView):
-    """POST → a draft with every frame and a background becomes ready (offered in the invite designer)."""
+    """POST → a draft with every frame becomes ready (offered in the invite designer)."""
 
     @transaction.atomic
     def post(self, request, pk):
@@ -269,8 +268,6 @@ class OpeningFinishView(APIView):
         missing = [n for n in range(style.frame_count) if not style.frame_ext or f"f{n}.{style.frame_ext}" not in have]
         if missing:
             raise ValidationError({"frames": f"{len(missing)} frame(s) are missing, the first is number {missing[0]}. Upload them again."})
-        if not style.background:
-            raise ValidationError({"background": "Upload the end scene's background."})
         style.status = OpeningStyle.Status.READY
         style.save()
         return Response(opening_payload(request, style, admin=True))

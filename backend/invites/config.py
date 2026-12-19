@@ -57,7 +57,7 @@ GUEST_CARD_TONES = ("original", "gold", "foil")
 # Which corner the Custom design's corner drawing is drawn for (top-left, top-right, bottom-left, bottom-right);
 # the other three are mirrored from it.
 CORNERS = ("tl", "tr", "bl", "br")
-EMBLEMS = ("seal", "monogram", "image", "cake")
+EMBLEMS = ("seal", "monogram", "image", "cake", "none")  # none: the cover has no emblem
 LANGUAGES = ("km", "en")
 # Background music: tunes the browser plays itself (no files), the organizer's own song, or none.
 MUSIC = ("musicbox", "harp", "upload", "none")
