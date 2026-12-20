@@ -30,6 +30,8 @@ const props = defineProps<{
   namesFont: string
   fontsReady: boolean
   mode: 'idle' | 'opening' | 'closing'
+  /** Whether it can be seen (false while an intro's frames still cover it): its decoration fades in once it is. */
+  shown?: boolean
 }>()
 const emit = defineEmits<{ open: []; done: []; closed: [] }>()
 
@@ -74,6 +76,9 @@ watch(
 const style = computed(() => (reduced ? 'reduced' : anim.value.style))
 const coverImage = computed(() => (anim.value.cover_image != null ? props.images[String(anim.value.cover_image)] : null))
 const coverDecor = computed(() => (anim.value.cover_decor != null ? props.images[String(anim.value.cover_decor)] ?? null : null))
+// The decoration fades in once it has loaded (a new one chosen in the editor fades in again).
+const decorLoaded = ref(false)
+watch(coverDecor, () => (decorLoaded.value = false))
 // The organizer's own card for the guest's name (a picture or SVG), and how much a long name shrinks to fit it.
 const guestCard = computed(() => (anim.value.cover_guest_card != null ? props.images[String(anim.value.cover_guest_card)] ?? null : null))
 // The card as a drawing (an SVG, or a picture wrapped in one): shown in its own colours or as a gold mask.
@@ -225,7 +230,7 @@ function onKey(e: KeyboardEvent) {
           </div>
         </div>
         <!-- The organizer's decoration, in front of the words (its transparent parts show them). -->
-        <img v-if="coverDecor" class="cover-decor" :src="coverDecor" alt="" />
+        <img v-if="coverDecor" class="cover-decor" :class="{ loaded: decorLoaded && shown !== false, handed: mode !== 'idle' }" :src="coverDecor" alt="" @load="decorLoaded = true" />
       </div>
         <!-- Gatefold: the front darkens as the door turns away from the light. -->
         <div v-if="leaf !== 'whole'" class="door-shade" />
@@ -361,7 +366,19 @@ function onKey(e: KeyboardEvent) {
 /* The organizer's own cover picture, behind the words; and their decoration (see-through), in front of them,
    taps going through it to the cover. */
 .cover-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.cover-decor { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 4; pointer-events: none; }
+.cover-decor {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 4; pointer-events: none;
+  opacity: 0;
+  transform: scale(1.03);
+  transition: opacity 1.4s ease 0.2s, transform 1.8s cubic-bezier(0.2, 0.7, 0.2, 1) 0.2s;
+}
+.cover-decor.loaded { opacity: 1; transform: none; }
+/* Opening or closing: the invitation's copy of it, in the same place, stays in front instead (it doesn't
+   leave with the cover). Hidden at once, its fade left as it was. */
+.cover-decor.handed { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) {
+  .cover-decor { transform: none; transition: opacity 0.4s ease; }
+}
 .frame {
   position: absolute;
   inset: clamp(14px, 4%, 28px);

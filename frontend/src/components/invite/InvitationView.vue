@@ -52,6 +52,12 @@ const intro = computed(() => {
 })
 // The drawn cover that opens (animation.enabled), after the intro if there is one.
 const hasCover = computed(() => props.config.animation.enabled)
+// The cover's decoration, kept in front of the invitation once the cover opens.
+const coverDecor = computed(() => {
+  const id = props.config.animation.cover_decor
+  const shown = phase.value === 'opening' || phase.value === 'open' || phase.value === 'closing'
+  return hasCover.value && shown && id != null ? props.images[String(id)] ?? null : null
+})
 // The end scene keeps the animation's last frame behind the invitation.
 const sceneBg = computed(() => (intro.value ? lastFrame(intro.value) : null))
 // The Custom frame design: the organizer's own corner, top ornament and divider (classes and CSS variables).
@@ -206,11 +212,8 @@ function introFading() {
 function introDone() {
   if (phase.value !== 'intro-out') return
   settle()
-  if (hasCover.value) phase.value = 'cover'
-  else {
-    scroll.value?.scrollTo?.({ top: 0 })
-    phase.value = 'open'
-  }
+  // (No cover: the invitation was put at its top as the frames began to dissolve, and can't scroll since.)
+  phase.value = hasCover.value ? 'cover' : 'open'
 }
 function introClosed() {
   if (phase.value !== 'intro-back') return
@@ -231,6 +234,7 @@ function settle() {
 }
 onBeforeUnmount(() => clearTimeout(settleTimer))
 const holding = computed(() => settling.value && phase.value === 'open')
+const shownInvitation = computed(() => phase.value === 'open' || phase.value === 'opening' || phase.value === 'closing')
 
 /**
  * Scrolling up on the cover, or at the top of the invitation when there is no cover, takes the guest back
@@ -380,7 +384,9 @@ defineExpose({ replay, close, phase, language })
     </Transition>
     <!-- Under the intro and the cover the invitation is hidden (and inert); it shows as the cover opens, or
          (no cover) as the intro's frames dissolve. -->
-    <div ref="scroll" class="scroll" :class="{ holding }" :inert="!(phase === 'open' || phase === 'opening' || phase === 'closing') || undefined">
+    <!-- Not scrollable while hidden (a finger that drew the intro back and then on again would otherwise pan
+         it under the frames, to be put back at its top as they dissolve: a jump), nor while it holds. -->
+    <div ref="scroll" class="scroll" :class="{ holding: holding || !shownInvitation }" :inert="!shownInvitation || undefined">
       <div
         class="stage"
         :class="{ revealing, leaving: phase === 'closing', hidden: !(phase === 'open' || phase === 'opening' || phase === 'closing' || handover) }"
@@ -413,10 +419,14 @@ defineExpose({ replay, close, phase, language })
       :names-font="pairing.names"
       :fonts-ready="fontsReady"
       :mode="coverMode"
+      :shown="phase !== 'intro' && phase !== 'intro-back'"
       @open="open"
       @done="coverDone"
       @closed="coverClosed"
     />
+    <!-- The cover's decoration stays in front of the open invitation (the words scroll under it): it takes over
+         from the cover's own as it starts to open, in the same place, and hands back as it closes again. -->
+    <img v-if="coverDecor" class="cover-decor-front" :src="coverDecor" alt="" aria-hidden="true" />
     <!-- The intro's frames, over everything but the controls. Kept (hidden) once past: a mouse wheel turned on
          and on stays aimed at where it started (the frames), so its scrolling still arrives here and is passed
          on (onWheel). -->
@@ -518,6 +528,9 @@ defineExpose({ replay, close, phase, language })
 .scene { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
 .scene-front { z-index: 2; }
 .scene-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* The cover's decoration over the open invitation: like the cover (z-index 5), after it, so above it as it
+   opens; under the intro's frames, the particles in front and the controls. */
+.cover-decor-front { position: absolute; inset: 0; z-index: 5; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .scene-decor { position: absolute; top: 0; height: 100%; width: auto; max-width: 60%; object-fit: cover; }
 .scene-decor.left { left: 0; object-position: left center; }
 .scene-decor.right { right: 0; object-position: right center; }
