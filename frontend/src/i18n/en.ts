@@ -914,7 +914,7 @@ export default {
     cardColor: "Card color",
     cardOpacity: "Card color strength: {n}%",
     particleColorDefault: "Default",
-    particleColorHint: "Default: gold on the cover, the accent color behind the open invitation.",
+    particleColorHint: "Default: the invitation's accent color.",
     coverImage: "Cover image (optional)",
     emblem: "Emblem",
     emblemImage: "Emblem / logo",

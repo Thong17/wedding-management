@@ -321,15 +321,11 @@ function replay() {
 }
 const coverMode = computed(() => (phase.value === 'opening' ? 'opening' : phase.value === 'closing' ? 'closing' : 'idle'))
 const introMode = computed(() => (phase.value === 'intro-out' ? 'opening' : phase.value === 'intro-back' ? 'closing' : 'idle'))
-// The particles behind the open invitation (the cover has its own). With an intro, from the start: over its
-// frames, then behind the cover and the invitation, the same ones all along (same count and size), so they
-// keep drifting as the frames give way. Without, once the cover has opened (not competing with it for frames).
-const backgroundParticles = computed(
-  () =>
-    props.config.animation.particles &&
-    (!!intro.value || (hasCover.value && (phase.value === 'open' || phase.value === 'closing'))),
-)
-const particlesOver = computed(() => !!intro.value && introShown.value)
+// The particles: one set from the start, so they never start again as one part gives way to the next. In
+// front of the intro's frames and of the cover, behind the open invitation; drifting steadily all along (a
+// burst as the cover opens would send them all racing off and a new wave in, which looks like a restart).
+const backgroundParticles = computed(() => props.config.animation.particles && (!!intro.value || hasCover.value))
+const particlesOver = computed(() => introShown.value || coverShown.value)
 // A bank QR code tapped in the card, shown over the whole invitation.
 const bankQr = ref<OpenBankQr | null>(null)
 // A gallery photo tapped in the card, shown full size over everything.

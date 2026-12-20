@@ -26,6 +26,7 @@ const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduce
 let width = 0
 let height = 0
 let energy = 1 // eases toward 1 (calm) or 3.5 (burst)
+let sets = 0
 
 // Confetti, petals and snow fall from the top; sparks and stars rise from the bottom.
 const falls = (kind: ParticleKind) => kind === 'confetti' || kind === 'petals' || kind === 'snow'
@@ -53,18 +54,28 @@ function spawn(anywhere: boolean, kind: ParticleKind): Spark {
   }
 }
 
-function resize() {
+/** The canvas at its box's size; the particles already there keep their places (in proportion). */
+function fit() {
   const el = canvas.value
   if (!el) return
   const dpr = Math.min(window.devicePixelRatio || 1, 2)
-  width = el.clientWidth
-  height = el.clientHeight
+  const [w, h] = [el.clientWidth, el.clientHeight]
+  if (w === width && h === height && el.width === Math.max(1, Math.round(w * dpr))) return
+  if (width && height) for (const s of sparks) Object.assign(s, { x: (s.x / width) * w, y: (s.y / height) * h })
+  width = w
+  height = h
   el.width = Math.max(1, Math.round(width * dpr))
   el.height = Math.max(1, Math.round(height * dpr))
   el.getContext('2d')?.setTransform(dpr, 0, 0, dpr, 0, 0)
+  if (reduced) draw()
+}
+/** A new set of particles (at first, and when how many, how big or which shapes change). */
+function resize() {
+  fit()
   const n = reduced ? Math.min(14, props.count) : props.count
   const kinds = props.kinds.length ? props.kinds : (['glow'] as ParticleKind[])
   sparks = Array.from({ length: n }, (_, i) => spawn(true, kinds[i % kinds.length]))
+  if (canvas.value) canvas.value.dataset.sets = String(++sets) // how many sets so far (for tests and debugging)
   if (reduced) draw()
 }
 
@@ -191,7 +202,7 @@ function hexA(hex: string, alpha: number) {
 onMounted(() => {
   resize()
   if (typeof ResizeObserver !== 'undefined' && canvas.value) {
-    resizeObserver = new ResizeObserver(resize)
+    resizeObserver = new ResizeObserver(fit) // a size change (a phone's bars sliding away) keeps them
     resizeObserver.observe(canvas.value)
   }
   if (typeof IntersectionObserver !== 'undefined' && canvas.value) {
@@ -200,7 +211,9 @@ onMounted(() => {
   }
   if (!reduced) loop()
 })
-watch(() => [props.count, props.scale, props.kinds.join()], resize)
+// Spawned afresh only when how many, how big or which shapes really change: compared as one string (a new
+// array each time would differ on every redraw of the page, which passes a new `kinds` list each time).
+watch(() => `${props.count}|${props.scale}|${props.kinds.join()}`, resize)
 onBeforeUnmount(() => {
   cancelAnimationFrame(frame)
   observer?.disconnect()

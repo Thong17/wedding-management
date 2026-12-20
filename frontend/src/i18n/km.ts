@@ -912,7 +912,7 @@ const km: typeof en = {
     cardColor: "ពណ៌កាត",
     cardOpacity: "កម្រិតពណ៌កាត៖ {n}%",
     particleColorDefault: "លំនាំដើម",
-    particleColorHint: "លំនាំដើម៖ ពណ៌មាសលើគម្រប ពណ៌សង្កត់ពីក្រោយលិខិតដែលបើក។",
+    particleColorHint: "លំនាំដើម៖ ពណ៌សង្កត់របស់លិខិតអញ្ជើញ។",
     coverImage: "រូបភាពគម្រប (ជម្រើស)",
     emblem: "និមិត្តសញ្ញា",
     emblemImage: "និមិត្តសញ្ញា / ឡូហ្គោ",

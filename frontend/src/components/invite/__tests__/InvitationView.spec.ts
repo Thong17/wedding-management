@@ -253,14 +253,17 @@ describe('InvitationView', () => {
     expect(wrapper.get('.invite-card').text()).toContain('Sokha')
   })
 
-  it('closes with the opening played backwards, and keeps particles behind the card while open', async () => {
+  it('closes with the opening played backwards, and keeps the same particles over the cover, then behind the card', async () => {
     const wrapper = mount(InvitationView, { props: { config: config(), images: {}, event } })
     await flushPromises()
-    expect(wrapper.find('.ambient').exists()).toBe(false) // the cover has its own
+    expect(wrapper.find('.cover canvas').exists()).toBe(false) // no particles of its own
+    const particles = wrapper.get('.ambient').element
+    expect(wrapper.get('.ambient').classes()).toContain('over')
     await wrapper.get('.cover').trigger('click')
     vi.advanceTimersByTime(2600)
     await nextTick()
-    expect(wrapper.find('.ambient').exists()).toBe(true)
+    expect(wrapper.get('.ambient').element).toBe(particles) // the same ones, not started again
+    expect(wrapper.get('.ambient').classes()).not.toContain('over')
 
     await wrapper.get('button.close').trigger('click')
     expect(wrapper.get('.cover').classes()).toContain('closing')

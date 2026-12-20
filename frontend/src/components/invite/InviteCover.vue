@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { contrastOn, initials, particleColor, particleCount, particleKinds, particleScale, type InviteConfig, type InviteImages, type InviteLanguage, type InviteOrnaments, type InviteText } from '@/invite/config'
+import { contrastOn, initials, type InviteConfig, type InviteImages, type InviteLanguage, type InviteOrnaments, type InviteText } from '@/invite/config'
 import { maskUrl, readDrawing } from '@/invite/customOrnaments'
 import { FONT_PAIRINGS, loadFonts } from '@/invite/fonts'
 import type { InviteLabels } from '@/invite/labels'
 import InviteBackdropNumber from './InviteBackdropNumber.vue'
 import InviteEmblem from './InviteEmblem.vue'
-import InviteParticles from './InviteParticles.vue'
 
 /**
  * The invitation's cover, and the opening animation that takes it away. Tapping (or Enter / Space)
@@ -268,7 +267,6 @@ function onKey(e: KeyboardEvent) {
         <p v-else class="guest-title invite-frame invite-ornate">{{ guestLine }}</p>
       </div>
     </div>
-    <InviteParticles v-if="anim.particles" :color="particleColor(config, '#f0d488')" :burst="moving" :kinds="particleKinds(config)" :count="particleCount(config, 70)" :scale="particleScale(config, 1)" />
     <p class="hint" :class="{ ready: fontsReady }">{{ labels.tapToOpen }}</p>
   </div>
 </template>

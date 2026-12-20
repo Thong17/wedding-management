@@ -437,9 +437,9 @@ const introChoice = computed({
 })
 const hasIntro = computed(() => draft.value.animation.intro != null)
 const revealOptions = computed(() => REVEAL_EFFECTS.map((e) => ({ value: e, label: t(`invite.reveals.${e}`) })))
-// The particles' colour shown in the picker: the organizer's, else the default gold.
+// The particles' colour shown in the picker: the organizer's, else the invitation's accent colour.
 const particleColorShown = computed({
-  get: () => draft.value.animation.particle_color || '#f0d488',
+  get: () => draft.value.animation.particle_color || draft.value.design.accent,
   set: (value: string) => (draft.value.animation.particle_color = value),
 })
 // The end-scene card's colour shown in the picker: the organizer's, else the invitation's background colour.
