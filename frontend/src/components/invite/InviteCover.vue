@@ -190,8 +190,9 @@ function onKey(e: KeyboardEvent) {
         <img v-if="coverImage" class="cover-image" :src="coverImage" alt="" />
         <!-- The cover's frame, with the corner and top ornaments of the invitation's frame style (ornate.css);
              the corners sit as far from the border as on the card (design.ornate_spacing). Not with the
-             organizer's own cover picture or decoration. -->
-        <div v-if="!coverImage && !coverDecor" class="frame" :style="{ '--ornate-spacing': config.design.ornate_spacing }"><span class="ornate-corners" /><span class="ornate-top" /></div>
+             organizer's own decoration, nor with their cover picture unless asked (cover_frame; then with a
+             shade over the picture). -->
+        <div v-if="(!coverImage || anim.cover_frame) && !coverDecor" class="frame" :class="{ shaded: !!coverImage }" :style="{ '--ornate-spacing': config.design.ornate_spacing }"><span class="ornate-corners" /><span class="ornate-top" /></div>
         <!-- Envelope: the flap, under the seal that closes it. -->
         <div v-if="style === 'envelope'" class="flap" />
         <div class="center">
@@ -366,6 +367,13 @@ function onKey(e: KeyboardEvent) {
 /* The organizer's own cover picture, behind the words; and their decoration (see-through), in front of them,
    taps going through it to the cover. */
 .cover-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.frame.shaded::before {
+  content: '';
+  position: absolute;
+  inset: -28px;
+  background: linear-gradient(to bottom, rgb(0 0 0 / 0.15), rgb(0 0 0 / 0.45));
+  z-index: -1;
+}
 .cover-decor {
   position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 4; pointer-events: none;
   opacity: 0;

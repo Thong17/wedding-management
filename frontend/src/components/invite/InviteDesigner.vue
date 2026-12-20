@@ -929,6 +929,9 @@ function replaySide() {
                   @pick="upload($event, 'cover')"
                   @clear="draft.animation.cover_image = null"
                 />
+                <label v-if="draft.animation.cover_image != null && draft.animation.cover_decor == null" class="check">
+                  <input v-model="draft.animation.cover_frame" type="checkbox" />{{ t('invite.coverFrame') }}
+                </label>
                 <InviteImagePicker
                   :label="t('invite.coverDecor')"
                   :url="imageUrl(draft.animation.cover_decor)"
@@ -1034,7 +1037,7 @@ function replaySide() {
               </AppTooltip>
             </div>
             <AppTooltip :text="t('invite.replay')">
-              <button type="button" class="btn-icon" :aria-label="t('invite.replay')" :disabled="!draft.animation.enabled" @click="replaySide"><AppIcon name="replay" :size="16" /></button>
+              <button type="button" class="btn-icon" :aria-label="t('invite.replay')" :disabled="!draft.animation.enabled && !hasIntro" @click="replaySide"><AppIcon name="replay" :size="16" /></button>
             </AppTooltip>
           </div>
           <div class="preview-area">

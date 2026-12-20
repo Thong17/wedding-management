@@ -294,6 +294,9 @@ SCHEMA = {
         "card_blur": (6, _number(0, 20)),
         "card_color": ("", _optional_color),
         "card_opacity": (12, _number(0, 90)),
+        # With the organizer's cover picture: the cover's frame (border and ornaments) and a dark shade over the
+        # picture too, as there used to be on every cover picture (an older design keeps them, see clean_config).
+        "cover_frame": (False, _bool),
         # The "You are cordially invited / Our honoured guest" lines on the cover (the guest's name can come
         # from the link: ?guest_name_en=...&guest_name_kh=...).
         "cover_guest": (True, _bool),
@@ -503,6 +506,9 @@ def clean_config(data, files, event=None, bank_qr_ids=frozenset(), legacy_bank_i
     # The guest's name on a card used to grow and shrink with the card (its size at the default 80% card
     # is today's 100%): an older design with a card keeps its name as it was.
     animation = data.get("animation") or {}
+    # The cover's frame and shade used to be over every cover picture: an older design keeps them.
+    if "cover_frame" not in animation:
+        config["animation"]["cover_frame"] = True
     if "cover_guest_name_size" not in animation and animation.get("cover_guest_card") is not None:
         size = round(config["animation"]["cover_guest_card_size"] / 80 * 100 / 5) * 5
         config["animation"]["cover_guest_name_size"] = min(160, max(50, size))

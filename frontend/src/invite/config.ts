@@ -234,6 +234,8 @@ export interface InviteConfig {
     card_color: string
     /** How strong that colour is (0–90 %). */
     card_opacity: number
+    /** With a cover picture: the cover's frame and a dark shade over the picture too (older designs: yes). */
+    cover_frame: boolean
     /** The "You are cordially invited / Our honoured guest" lines on the cover (a guest's name can come from the link). */
     cover_guest: boolean
     /** A card (picture or SVG upload) the guest's name is written on, centred, instead of the small ornate frame. */
@@ -390,6 +392,7 @@ export function defaultConfig(): InviteConfig {
       card_blur: 6,
       card_color: '',
       card_opacity: 12,
+      cover_frame: false,
       cover_guest: true,
       cover_guest_card: null,
       cover_guest_card_tone: 'original',
@@ -472,7 +475,13 @@ export function withDefaults(config: (Partial<Omit<InviteConfig, 'content'>> & {
       backdrop_number: stored.backdrop_number ?? '',
       backdrop_suffix: stored.backdrop_suffix ?? '',
     },
-    animation: introFromSequence({ ...base.animation, ...config.animation, cover_guest_name_size: guestNameSize(config.animation) }),
+    animation: introFromSequence({
+      ...base.animation,
+      ...config.animation,
+      cover_guest_name_size: guestNameSize(config.animation),
+      // The cover's frame and shade used to be over every cover picture: an older design keeps them.
+      cover_frame: config.animation?.cover_frame ?? true,
+    }),
     audio: { ...base.audio, ...config.audio },
   }
 }

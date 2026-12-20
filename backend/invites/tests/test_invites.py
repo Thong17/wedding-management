@@ -658,6 +658,13 @@ class InviteTests(TempBankQrStorage, APITestCase):
         self.assertIn(str(pk), res.data["images"])
         self.assertIn("animation.cover_decor", self.save({"animation": {"cover_decor": 9999}}).data)
 
+    def test_an_older_design_keeps_the_frame_and_shade_over_its_cover_picture(self):
+        frame = lambda res: res.data["draft"]["animation"]["cover_frame"]
+        self.assertFalse(frame(self.client.get(self.url)))  # a new design: the picture as it is
+        self.assertTrue(frame(self.save({"animation": {"style": "envelope"}}, revision=0)))  # saved before the setting
+        self.assertFalse(frame(self.save({"animation": {"cover_frame": False}})))
+        self.assertTrue(frame(self.save({"animation": {"cover_frame": True}})))
+
     def test_the_end_scene_card_has_a_blur_and_a_colour(self):
         keys = ("card_blur", "card_color", "card_opacity")
         anim = lambda res: tuple(res.data["draft"]["animation"][k] for k in keys)

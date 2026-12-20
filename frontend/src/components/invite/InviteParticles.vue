@@ -55,23 +55,35 @@ function spawn(anywhere: boolean, kind: ParticleKind): Spark {
 }
 
 /** The canvas at its box's size; the particles already there keep their places (in proportion). */
-function fit() {
+/**
+ * The canvas at its size, the particles moved with it. Its first real size (it may have had none at first,
+ * hidden or not laid out yet) brings a new set spread over it, rather than all of them at its corner: true then.
+ */
+function fit(): boolean {
   const el = canvas.value
-  if (!el) return
+  if (!el) return false
   const dpr = Math.min(window.devicePixelRatio || 1, 2)
   const [w, h] = [el.clientWidth, el.clientHeight]
-  if (w === width && h === height && el.width === Math.max(1, Math.round(w * dpr))) return
-  if (width && height) for (const s of sparks) Object.assign(s, { x: (s.x / width) * w, y: (s.y / height) * h })
+  if (w === width && h === height && el.width === Math.max(1, Math.round(w * dpr))) return false
+  const hadSize = !!(width && height)
+  if (hadSize) for (const s of sparks) Object.assign(s, { x: (s.x / width) * w, y: (s.y / height) * h })
   width = w
   height = h
   el.width = Math.max(1, Math.round(width * dpr))
   el.height = Math.max(1, Math.round(height * dpr))
   el.getContext('2d')?.setTransform(dpr, 0, 0, dpr, 0, 0)
+  if (!hadSize && width && height) {
+    newSet()
+    return true
+  }
   if (reduced) draw()
+  return false
 }
 /** A new set of particles (at first, and when how many, how big or which shapes change). */
 function resize() {
-  fit()
+  if (!fit()) newSet()
+}
+function newSet() {
   const n = reduced ? Math.min(14, props.count) : props.count
   const kinds = props.kinds.length ? props.kinds : (['glow'] as ParticleKind[])
   sparks = Array.from({ length: n }, (_, i) => spawn(true, kinds[i % kinds.length]))
@@ -202,7 +214,7 @@ function hexA(hex: string, alpha: number) {
 onMounted(() => {
   resize()
   if (typeof ResizeObserver !== 'undefined' && canvas.value) {
-    resizeObserver = new ResizeObserver(fit) // a size change (a phone's bars sliding away) keeps them
+    resizeObserver = new ResizeObserver(() => fit()) // a size change (a phone's bars sliding away) keeps them
     resizeObserver.observe(canvas.value)
   }
   if (typeof IntersectionObserver !== 'undefined' && canvas.value) {

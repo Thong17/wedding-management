@@ -263,9 +263,18 @@ const scrubbing = () => phase.value === 'intro' && intro.value?.playback === 'sc
 
 // A mouse wheel turned on and on stays aimed where it started until the mouse moves: from the frames (hidden
 // once open) it's passed on to the invitation, and from the page or cover (under the frames again) to them.
+// A scroll that brought the invitation up to its top doesn't carry on into the intro (a flick's momentum, a
+// wheel still turning): going back takes a fresh turn of the wheel (after a pause of WHEEL_GAP_MS) or a finger
+// drawn down from the top.
+const WHEEL_GAP_MS = 250
+let lastWheel = -Infinity
+let wheelScrolled = false
 function onWheel(event: WheelEvent) {
   const el = scroll.value
   if (!el || event.ctrlKey) return
+  if (event.timeStamp - lastWheel > WHEEL_GAP_MS) wheelScrolled = false
+  lastWheel = event.timeStamp
+  if (phase.value === 'open' && !atTop()) wheelScrolled = true
   const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? el.clientHeight : 1
   const onFrames = !!(event.target as Element | null)?.closest?.('.sequence')
   if (scrubbing() && !onFrames) {
@@ -273,7 +282,7 @@ function onWheel(event: WheelEvent) {
     frames.value?.scrollBy(event.deltaY * unit)
     return
   }
-  if (event.deltaY < 0 && canGoBack()) {
+  if (event.deltaY < 0 && canGoBack() && !wheelScrolled) {
     event.preventDefault()
     back()
     return
@@ -284,8 +293,10 @@ function onWheel(event: WheelEvent) {
 }
 // The same by touch: a finger drawn down on the cover, or from the top of the invitation.
 let touchY: number | null = null
+let touchFromTop = false
 function onTouchStart(event: TouchEvent) {
   touchY = event.touches.length === 1 ? event.touches[0].clientY : null
+  touchFromTop = atTop()
 }
 function onTouchMove(event: TouchEvent) {
   if (touchY === null || event.touches.length !== 1) return
@@ -297,6 +308,9 @@ function onTouchMove(event: TouchEvent) {
     touchY = y
     return
   }
+  // Only a finger put down with the invitation already at its top (one that scrolled it up there doesn't
+  // carry on into the intro).
+  if (phase.value === 'open' && !touchFromTop) return
   if (y - touchY > 30 && canGoBack()) {
     if (event.cancelable) event.preventDefault()
     back()

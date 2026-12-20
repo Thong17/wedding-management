@@ -16,6 +16,12 @@ describe('invite config', () => {
     expect([chosen.animation.style, chosen.animation.intro, chosen.animation.enabled, chosen.design.reveal_effect, chosen.design.reveal_sequence]).toEqual(['envelope', 3, true, 'scale', false])
   })
 
+  it('keeps the frame and shade over an older design’s cover picture, not a new one’s', () => {
+    expect(defaultConfig().animation.cover_frame).toBe(false)
+    expect(withDefaults({ animation: { style: 'envelope' } } as never).animation.cover_frame).toBe(true)
+    expect(withDefaults({ animation: { cover_frame: false } } as never).animation.cover_frame).toBe(false)
+  })
+
   it('makes an old library opening style the intro animation, with no cover', () => {
     const old = withDefaults({ animation: { enabled: true, style: 'sequence', sequence: 3 } } as never).animation
     expect([old.style, old.enabled, old.intro, 'sequence' in old]).toEqual(['gatefold', false, 3, false])

@@ -956,6 +956,7 @@ export default {
     },
     introAnimation: "Intro animation",
     coverDecor: "Cover decoration (optional)",
+    coverFrame: 'Frame and shade over the cover picture',
     coverDecorHint: "A PNG or WebP with a transparent middle, drawn in front of the cover's words (a frame, flowers, lights), and it stays in front of the invitation once open. Taps go through it.",
     coverDecorOpaque: "This picture has no transparent part, so it would hide the cover's words. Choose a PNG or WebP that is see-through in the middle.",
     introNone: "None",

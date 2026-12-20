@@ -1,6 +1,24 @@
 <script lang="ts">
 /** Frames loaded on this page, by address: kept across the player coming and going (see loadMore). */
 const FRAMES = new Map<string, HTMLImageElement>()
+/** Each frame's one load, shared by every player on the page (two can show at once: the designer's side
+ * preview and its full-screen Preview), each told when it is done (true if it loaded). */
+const LOADS = new Map<string, Promise<boolean>>()
+function loadFrame(url: string): Promise<boolean> {
+  let load = LOADS.get(url)
+  if (!load) {
+    const img = new Image()
+    img.decoding = 'async'
+    FRAMES.set(url, img)
+    load = new Promise<boolean>((resolve) => {
+      img.onload = () => (img.decode ? img.decode().then(() => resolve(true), () => resolve(true)) : resolve(true))
+      img.onerror = () => resolve(false)
+    })
+    img.src = url
+    LOADS.set(url, load)
+  }
+  return load
+}
 </script>
 
 <script setup lang="ts">
@@ -41,9 +59,12 @@ const ready: boolean[] = []
 let loading = 0
 let nextToLoad = 0
 let disposed = false
+// Bumped when the designer switches to another animation: loads still coming in for the old one are ignored.
+let generation = 0
 function loadMore() {
   const template = props.opening.frames_url
   if (!template) return
+  const gen = generation
   while (!disposed && loading < 6 && nextToLoad < count.value) {
     const n = nextToLoad++
     const url = frameUrl(template, n)
@@ -54,20 +75,16 @@ function loadMore() {
       ready[n] = kept.naturalWidth > 0
       continue
     }
-    const img = kept ?? new Image()
-    img.decoding = 'async'
-    FRAMES.set(url, img)
-    frames[n] = img
+    const load = loadFrame(url)
+    frames[n] = FRAMES.get(url)!
     loading++
-    const settle = (ok: boolean) => {
+    load.then((ok) => {
+      if (disposed || gen !== generation) return
       loading--
       ready[n] = ok
       if (ok && n <= shown && n > drawn) draw(shown) // nearer to the frame wanted than the one showing
       loadMore()
-    }
-    img.onload = () => (img.decode ? img.decode().then(() => settle(true), () => settle(true)) : settle(true))
-    img.onerror = () => settle(false)
-    if (!kept) img.src = url
+    })
   }
 }
 /** Resolves once the last frame is loaded (or after `ms`, so closing never waits forever). */
@@ -120,7 +137,7 @@ function onScroll() {
   const room = el.scrollHeight - el.clientHeight
   const progress = room > 0 ? el.scrollTop / room : 1
   draw(frameAt(progress, count.value))
-  hintGone.value ||= el.scrollTop > 8
+  quietHint()
   if (progress >= 0.995 && props.mode === 'idle' && !opened) {
     opened = true
     emit('open')
@@ -219,6 +236,7 @@ async function showEnd() {
   if (turn !== showing || disposed || props.mode !== 'idle') return
   if (el && room > 0) draw(frameAt(el.scrollTop / room, count.value)) // where it is (maybe scrolled meanwhile)
   requestAnimationFrame(() => (fading.value = false))
+  if (scrolls.value) hintGone.value = false // back in it: the hint shows again, as it does for a tap one
 }
 /** Scrolling handed on from the page (a wheel or a touch still aimed at it as the frames come back). */
 function scrollBy(dy: number) {
@@ -226,7 +244,20 @@ function scrollBy(dy: number) {
 }
 defineExpose({ showEnd, scrollBy })
 
-const hintGone = ref(false)
+// The hint ("scroll down to open") shows until the guest scrolls; it comes back when they stop part-way
+// (HINT_BACK_MS still), and when they come back into the frames from the invitation (showEnd).
+const hintGone = ref(true) // shown just after mounting, so it fades in
+const HINT_BACK_MS = 1500
+let hintTimer: ReturnType<typeof setTimeout> | undefined
+function quietHint() {
+  hintGone.value = true
+  clearTimeout(hintTimer)
+  hintTimer = setTimeout(() => {
+    if (props.mode === 'idle' && !opened) hintGone.value = false
+  }, HINT_BACK_MS)
+}
+onMounted(() => requestAnimationFrame(() => requestAnimationFrame(() => (hintGone.value = false))))
+onBeforeUnmount(() => clearTimeout(hintTimer))
 function onTap() {
   if (!scrolls.value && props.mode === 'idle') emit('open')
 }
@@ -249,7 +280,9 @@ onMounted(() => {
 watch(
   () => props.opening.frames_url,
   () => {
+    generation++
     frames.length = ready.length = 0
+    loading = 0
     nextToLoad = 0
     shown = 0
     drawn = -1
@@ -281,8 +314,10 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <p class="hint" :class="{ gone: hintGone || mode !== 'idle' }">
-      <svg v-if="scrolls" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
-      {{ scrolls ? labels.scrollToOpen : labels.tapToOpen }}
+      <span class="hint-words">
+        <svg v-if="scrolls" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
+        {{ scrolls ? labels.scrollToOpen : labels.tapToOpen }}
+      </span>
     </p>
   </div>
 </template>
@@ -330,16 +365,19 @@ onBeforeUnmount(() => {
   letter-spacing: 0.06em;
   white-space: nowrap;
   pointer-events: none;
-  animation: hint-pulse 2.4s ease-in-out infinite;
-  transition: opacity 0.4s ease;
+  /* It fades in and out (and drifts a little), never appearing or vanishing at once; the pulse is on the words
+     inside, since an animation of its own opacity would override the fade. */
+  transition: opacity 0.7s ease, transform 0.7s ease;
 }
+.hint-words { display: flex; align-items: center; gap: 6px; animation: hint-pulse 2.4s ease-in-out infinite; }
 .hint svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.hint.gone { opacity: 0; animation: none; }
+.hint.gone { opacity: 0; transform: translate(-50%, 8px); transition-duration: 0.4s; }
 @keyframes hint-pulse {
   50% { opacity: 0.55; }
 }
 @media (prefers-reduced-motion: reduce) {
   .sequence { transition: none; }
-  .hint { animation: none; }
+  .hint-words { animation: none; }
+  .hint, .hint.gone { transform: translateX(-50%); }
 }
 </style>
