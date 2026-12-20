@@ -539,8 +539,21 @@ defineExpose({ replay, close, phase, language })
 .on-scene :deep(.invite-card) {
   background: color-mix(in srgb, var(--scene-card-color) var(--scene-card-opacity), transparent);
   box-shadow: none;
+  -webkit-backdrop-filter: blur(0px);
+  backdrop-filter: blur(0px);
+  transition: backdrop-filter 0.3s ease, -webkit-backdrop-filter 0.3s ease;
+}
+/* The blur comes in smoothly once the card is shown. While the card fades in it can't blur the scene at all
+   (a parent at part opacity hides what is behind from a backdrop filter), so it waits until the card is
+   fully there (0.5 s; risen out of the cover, about 1.35 s), then comes up instead of appearing at once. */
+.on-scene .stage:not(.hidden) :deep(.invite-card) {
   -webkit-backdrop-filter: blur(var(--scene-card-blur));
   backdrop-filter: blur(var(--scene-card-blur));
+  transition: backdrop-filter 1.2s ease 0.5s, -webkit-backdrop-filter 1.2s ease 0.5s;
+}
+.on-scene .stage.revealing :deep(.invite-card) { transition-delay: 1.35s; }
+@media (prefers-reduced-motion: reduce) {
+  .on-scene :deep(.invite-card), .on-scene .stage:not(.hidden) :deep(.invite-card) { transition: none; }
 }
 
 /* Just after the intro: no scrolling yet (SETTLE_MS). */
