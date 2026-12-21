@@ -290,6 +290,9 @@ function onKey(e: KeyboardEvent) {
   /* How thick the gatefold doors are. */
   --door-depth: clamp(14px, 3.4cqi, 26px);
 }
+/* Opening: taps, touches and the wheel go through it to the invitation rising out of it, which can be scrolled
+   at once (not only once the cover has finished). */
+.cover.opening { pointer-events: none; }
 .cover:focus-visible .seal { filter: drop-shadow(0 0 14px var(--gold)); }
 
 /* A leaf is the whole cover, or one gatefold door: a 3D slab whose front (.panel) shows its half of the

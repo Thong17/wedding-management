@@ -42,7 +42,7 @@ describe('InvitationView', () => {
     vi.advanceTimersByTime(2600)
     await nextTick()
 
-    expect(wrapper.find('.cover').exists()).toBe(false)
+    expect(wrapper.get<HTMLElement>('.cover').element.style.display).toBe('none') // hidden once open, not removed (onWheel)
     expect(wrapper.emitted('opened')).toHaveLength(1)
     const card = wrapper.get('.invite-card')
     expect(card.text()).toContain('The Wedding Celebration') // default title while blank
@@ -283,10 +283,10 @@ describe('InvitationView', () => {
 
   it('can replay the opening (the editor preview starts open)', async () => {
     const wrapper = mount(InvitationView, { props: { config: config(), images: {}, event, startOpen: true } })
-    expect(wrapper.find('.cover').exists()).toBe(false)
+    expect(wrapper.get<HTMLElement>('.cover').element.style.display).toBe('none') // hidden once open, not removed (onWheel)
     ;(wrapper.vm as unknown as { replay: () => void }).replay()
     await nextTick()
-    expect(wrapper.find('.cover').exists()).toBe(true)
+    expect(wrapper.get<HTMLElement>('.cover').element.style.display).toBe('')
   })
 
   it('shows uploaded photos and the gallery', async () => {

@@ -160,6 +160,7 @@ function open() {
   aimZoom()
   phase.value = 'opening'
   revealing.value = true
+  revealIn(REVEALED_MS.cover, 'opening')
   if (hasSound.value) {
     const engine = soundEngine() // within the tap
     engine.playTransition(false, props.config.animation.style)
@@ -208,6 +209,7 @@ function introFading() {
   if (phase.value !== 'intro-out' || hasCover.value) return
   scroll.value?.scrollTo?.({ top: 0 })
   handover.value = true
+  revealIn(REVEALED_MS.intro, 'intro-out')
 }
 function introDone() {
   if (phase.value !== 'intro-out') return
@@ -222,8 +224,8 @@ function introClosed() {
   scroll.value?.scrollTo?.({ top: 0 })
 }
 
-// Just after the intro, for SETTLE_MS, a scroll carrying on past its end neither scrolls the invitation away
-// (.holding) nor, turned back, takes the guest straight back into the intro.
+// Just after the intro, for SETTLE_MS, a scroll turned back doesn't take the guest straight back into the intro.
+// (The invitation itself scrolls at once: as soon as it shows, nothing holds it.)
 const SETTLE_MS = 1000
 const settling = ref(false)
 let settleTimer: ReturnType<typeof setTimeout> | undefined
@@ -233,18 +235,51 @@ function settle() {
   settleTimer = setTimeout(() => (settling.value = false), SETTLE_MS)
 }
 onBeforeUnmount(() => clearTimeout(settleTimer))
-const holding = computed(() => settling.value && phase.value === 'open')
-const shownInvitation = computed(() => phase.value === 'open' || phase.value === 'opening' || phase.value === 'closing')
+// The invitation is showing: open, the cover opening or closing over it, or (no cover) the intro's frames
+// dissolving into it.
+const shownInvitation = computed(
+  () => phase.value === 'open' || phase.value === 'opening' || phase.value === 'closing' || (phase.value === 'intro-out' && handover.value),
+)
+// It scrolls once it has fully appeared, without waiting for the rest (the frames' or the cover's last moments,
+// the close button): open, or REVEALED_MS after it began to come in (its fade in from the intro, .stage; its
+// rise out of the cover reaching full strength, card-rise).
+const REVEALED_MS = { intro: 500, cover: 1350 } as const
+const motionless = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
+const revealed = ref(false)
+let revealTimer: ReturnType<typeof setTimeout> | undefined
+function revealIn(ms: number, during: Phase) {
+  clearTimeout(revealTimer)
+  revealTimer = setTimeout(() => (revealed.value = phase.value === during || phase.value === 'open'), motionless ? 0 : ms)
+}
+watch(
+  phase,
+  (now) => {
+    if (now === 'open') {
+      clearTimeout(revealTimer)
+      revealed.value = true
+    } else if (now !== 'opening' && now !== 'intro-out') revealed.value = false
+  },
+  { immediate: true },
+)
+onBeforeUnmount(() => clearTimeout(revealTimer))
+const scrollable = computed(() => revealed.value && shownInvitation.value && phase.value !== 'closing')
+// When it became scrollable (see onWheel).
+let scrollableSince = Infinity
+watch(scrollable, (now) => (scrollableSince = now ? performance.now() : Infinity))
 
 /**
- * Scrolling up on the cover, or at the top of the invitation when there is no cover, takes the guest back
- * into the intro: a scroll intro shows (nearly) its last frame and scrolls backwards with them; a tap one
- * plays backwards.
+ * Scrolling up on the cover, or at the top of the invitation, takes the guest back into the intro: a scroll
+ * intro shows (nearly) its last frame and scrolls backwards with them; a tap one plays backwards. With a cover,
+ * scrolling up at the top of the invitation first closes the cover over it (as the close button does).
  */
 const atTop = () => (scroll.value?.scrollTop ?? 0) <= 0
-const canGoBack = () => !!intro.value && !settling.value && (phase.value === 'cover' || (phase.value === 'open' && !hasCover.value && atTop()))
+const canGoBack = () => !!intro.value && !settling.value && (phase.value === 'cover' || (phase.value === 'open' && atTop()))
 function back() {
   if (!canGoBack()) return
+  if (phase.value === 'open' && hasCover.value) {
+    close()
+    return
+  }
   if (!hasCover.value) sound?.playTransition(true, 'fade')
   if (intro.value?.playback === 'scroll') {
     frames.value?.showEnd()
@@ -263,18 +298,29 @@ const scrubbing = () => phase.value === 'intro' && intro.value?.playback === 'sc
 
 // A mouse wheel turned on and on stays aimed where it started until the mouse moves: from the frames (hidden
 // once open) it's passed on to the invitation, and from the page or cover (under the frames again) to them.
-// A scroll that brought the invitation up to its top doesn't carry on into the intro (a flick's momentum, a
-// wheel still turning): going back takes a fresh turn of the wheel (after a pause of WHEEL_GAP_MS) or a finger
-// drawn down from the top.
+// A scroll that brought the invitation up to its top doesn't go straight on into the intro (a flick's momentum
+// only just reaching the top): carried on, it goes back after a further push up of BACK_PUSH px (about two turns
+// of a mouse wheel; with a finger, BACK_PULL px); a fresh turn (after a pause of WHEEL_GAP_MS), or a finger put
+// down at the top, goes back at once.
 const WHEEL_GAP_MS = 250
+const BACK_PUSH = 200
+const BACK_PULL = 80
 let lastWheel = -Infinity
 let wheelScrolled = false
+let pushed = 0 // pushed up at the top since the run of turns reached it
+let wheelStarted = -Infinity // when the current run of turns began
 function onWheel(event: WheelEvent) {
   const el = scroll.value
   if (!el || event.ctrlKey) return
-  if (event.timeStamp - lastWheel > WHEEL_GAP_MS) wheelScrolled = false
+  if (event.timeStamp - lastWheel > WHEEL_GAP_MS) {
+    wheelScrolled = false
+    wheelStarted = event.timeStamp
+  }
   lastWheel = event.timeStamp
-  if (phase.value === 'open' && !atTop()) wheelScrolled = true
+  if (phase.value === 'open' && !atTop()) {
+    wheelScrolled = true
+    pushed = 0
+  }
   const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? el.clientHeight : 1
   const onFrames = !!(event.target as Element | null)?.closest?.('.sequence')
   if (scrubbing() && !onFrames) {
@@ -282,21 +328,29 @@ function onWheel(event: WheelEvent) {
     frames.value?.scrollBy(event.deltaY * unit)
     return
   }
-  if (event.deltaY < 0 && canGoBack() && !wheelScrolled) {
+  if (event.deltaY < 0 && canGoBack()) {
     event.preventDefault()
+    if (wheelScrolled && phase.value === 'open' && (pushed += -event.deltaY * unit) < BACK_PUSH) return
     back()
     return
   }
-  if (phase.value !== 'open' || !onFrames) return
+  // Once the invitation shows, it is scrolled here (not by the browser) by a turn still aimed at the frames or the
+  // cover, and by any run of turns begun before it could scroll: the browser fixes where a run scrolls when it
+  // begins, and would keep sending that one nowhere until the wheel paused. Held still until it can scroll.
+  const onHidden = onFrames || !!(event.target as Element | null)?.closest?.('.cover')
+  if (!shownInvitation.value || phase.value === 'closing') return
+  if (!onHidden && scrollable.value && wheelStarted >= scrollableSince) return // a fresh run: the browser's own scroll
   event.preventDefault()
-  if (!holding.value) el.scrollBy({ top: event.deltaY * unit })
+  if (scrollable.value) el.scrollBy({ top: event.deltaY * unit })
 }
 // The same by touch: a finger drawn down on the cover, or from the top of the invitation.
 let touchY: number | null = null
 let touchFromTop = false
+let touchTop: number | null = null // where the finger was when the invitation reached its top
 function onTouchStart(event: TouchEvent) {
   touchY = event.touches.length === 1 ? event.touches[0].clientY : null
   touchFromTop = atTop()
+  touchTop = touchFromTop ? touchY : null
 }
 function onTouchMove(event: TouchEvent) {
   if (touchY === null || event.touches.length !== 1) return
@@ -308,10 +362,24 @@ function onTouchMove(event: TouchEvent) {
     touchY = y
     return
   }
-  // Only a finger put down with the invitation already at its top (one that scrolled it up there doesn't
-  // carry on into the intro).
-  if (phase.value === 'open' && !touchFromTop) return
-  if (y - touchY > 30 && canGoBack()) {
+  // A finger still on the dissolving frames (or the cover, opening) scrolls the invitation as it shows.
+  if (scrollable.value && (onFrames || (event.target as Element | null)?.closest?.('.cover'))) {
+    scroll.value?.scrollBy({ top: touchY - y })
+    touchY = y
+    return
+  }
+  // On the invitation, counted from where the finger was once it reached its top: a finger put down there goes
+  // back after 30px; one that scrolled it up there, after BACK_PULL more.
+  let from = touchY
+  if (phase.value === 'open') {
+    if (!atTop()) {
+      touchTop = null
+      return
+    }
+    touchTop ??= y
+    from = touchTop + (touchFromTop ? 0 : BACK_PULL - 30)
+  }
+  if (y - from > 30 && canGoBack()) {
     if (event.cancelable) event.preventDefault()
     back()
     touchY = y
@@ -399,8 +467,8 @@ defineExpose({ replay, close, phase, language })
     <!-- Under the intro and the cover the invitation is hidden (and inert); it shows as the cover opens, or
          (no cover) as the intro's frames dissolve. -->
     <!-- Not scrollable while hidden (a finger that drew the intro back and then on again would otherwise pan
-         it under the frames, to be put back at its top as they dissolve: a jump), nor while it holds. -->
-    <div ref="scroll" class="scroll" :class="{ holding: holding || !shownInvitation }" :inert="!shownInvitation || undefined">
+         it under the frames, to be put back at its top as they dissolve: a jump); scrollable once it shows. -->
+    <div ref="scroll" class="scroll" :class="{ still: !scrollable }" :inert="!shownInvitation || undefined">
       <div
         class="stage"
         :class="{ revealing, leaving: phase === 'closing', hidden: !(phase === 'open' || phase === 'opening' || phase === 'closing' || handover) }"
@@ -421,9 +489,12 @@ defineExpose({ replay, close, phase, language })
         <InviteService :labels="labels" :style="{ fontFamily: pairing.text }" />
       </div>
     </div>
-    <!-- The drawn cover, under the intro's frames while they play (so it is simply there as they dissolve). -->
+    <!-- The drawn cover, under the intro's frames while they play (so it is simply there as they dissolve).
+         Once open it is only hidden, not removed: a mouse wheel turned over it keeps aiming at it until the
+         mouse moves, and a removed one would take those turns nowhere (see onWheel). -->
     <InviteCover
-      v-if="hasCover && phase !== 'open'"
+      v-if="hasCover"
+      v-show="phase !== 'open'"
       :config="config"
       :names="content"
       :guest-name="guestName"
@@ -570,8 +641,8 @@ defineExpose({ replay, close, phase, language })
   .on-scene :deep(.invite-card), .on-scene .stage:not(.hidden) :deep(.invite-card) { transition: none; }
 }
 
-/* Just after the intro: no scrolling yet (SETTLE_MS). */
-.scroll.holding { overflow-y: hidden; }
+/* Hidden under the intro or the cover: not scrollable. */
+.scroll.still { overflow-y: hidden; }
 
 /* Golden particles behind the card once it is open. */
 .ambient { position: absolute; inset: 0; z-index: 0; pointer-events: none; }

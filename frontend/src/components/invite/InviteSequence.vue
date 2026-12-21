@@ -333,7 +333,8 @@ onBeforeUnmount(() => {
 }
 .sequence.scrolls { cursor: auto; }
 /* Fading out, it still takes the guest's scrolling, so the invitation below doesn't scroll away meanwhile. */
-.sequence.fading { opacity: 0; }
+/* Fading: taps, touches and the wheel go through to what is under it (the invitation it dissolves into). */
+.sequence.fading { opacity: 0; pointer-events: none; }
 .scroller {
   position: absolute;
   inset: 0;
