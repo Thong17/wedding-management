@@ -312,6 +312,7 @@ let wheelStarted = -Infinity // when the current run of turns began
 function onWheel(event: WheelEvent) {
   const el = scroll.value
   if (!el || event.ctrlKey) return
+  stopGlide()
   if (event.timeStamp - lastWheel > WHEEL_GAP_MS) {
     wheelScrolled = false
     wheelStarted = event.timeStamp
@@ -347,10 +348,38 @@ function onWheel(event: WheelEvent) {
 let touchY: number | null = null
 let touchFromTop = false
 let touchTop: number | null = null // where the finger was when the invitation reached its top
+// A phone decides what a swipe scrolls when the finger comes down: one begun while the invitation couldn't scroll
+// yet (or on the frames or the cover) would scroll nothing for its whole length, swipe after swipe while the guest
+// keeps going. Those are moved here instead, gliding on when let go (as the phone's own scrolling does).
+let touchStarted = -Infinity
+let carried = false // this swipe is moved here
+let lastMove = { y: 0, at: 0 }
+let speed = 0 // px/ms, of the swipe moved here
+let glide = 0
+function stopGlide() {
+  cancelAnimationFrame(glide)
+  glide = 0
+}
 function onTouchStart(event: TouchEvent) {
+  stopGlide()
   touchY = event.touches.length === 1 ? event.touches[0].clientY : null
   touchFromTop = atTop()
   touchTop = touchFromTop ? touchY : null
+  touchStarted = performance.now()
+  carried = false
+  speed = 0
+}
+function onTouchEnd() {
+  if (!carried || !scrollable.value || Math.abs(speed) < 0.05) return
+  let last = performance.now()
+  const step = (now: number) => {
+    const dt = Math.min(48, now - last)
+    last = now
+    speed *= Math.pow(0.95, dt / 16) // slows as a flick on the page does
+    scroll.value?.scrollBy({ top: speed * dt })
+    glide = Math.abs(speed) > 0.02 && scrollable.value ? requestAnimationFrame(step) : 0
+  }
+  glide = requestAnimationFrame(step)
 }
 function onTouchMove(event: TouchEvent) {
   if (touchY === null || event.touches.length !== 1) return
@@ -362,9 +391,21 @@ function onTouchMove(event: TouchEvent) {
     touchY = y
     return
   }
-  // A finger still on the dissolving frames (or the cover, opening) scrolls the invitation as it shows.
-  if (scrollable.value && (onFrames || (event.target as Element | null)?.closest?.('.cover'))) {
-    scroll.value?.scrollBy({ top: touchY - y })
+  // Once the invitation shows: a finger on the frames or the cover (dissolving, opening, or hidden by now), or
+  // put down before it could scroll, moves it here (held still until it can scroll). Not a finger drawn down
+  // at its top, which may be going back into the intro (below).
+  const onHidden = onFrames || !!(event.target as Element | null)?.closest?.('.cover')
+  const pullingBack = phase.value === 'open' && y > touchY && atTop()
+  if (shownInvitation.value && phase.value !== 'closing' && (onHidden || touchStarted < scrollableSince) && !pullingBack) {
+    if (event.cancelable) event.preventDefault()
+    if (scrollable.value) {
+      const now = performance.now()
+      const dy = touchY - y
+      scroll.value?.scrollBy({ top: dy })
+      if (carried && now > lastMove.at) speed = 0.6 * speed + 0.4 * ((lastMove.y - y) / (now - lastMove.at))
+      lastMove = { y, at: now }
+      carried = true
+    }
     touchY = y
     return
   }
@@ -389,11 +430,14 @@ onMounted(() => {
   root.value?.addEventListener('wheel', onWheel, { passive: false })
   root.value?.addEventListener('touchstart', onTouchStart, { passive: true })
   root.value?.addEventListener('touchmove', onTouchMove, { passive: false })
+  root.value?.addEventListener('touchend', onTouchEnd, { passive: true })
 })
 onBeforeUnmount(() => {
   root.value?.removeEventListener('wheel', onWheel)
   root.value?.removeEventListener('touchstart', onTouchStart)
   root.value?.removeEventListener('touchmove', onTouchMove)
+  root.value?.removeEventListener('touchend', onTouchEnd)
+  stopGlide()
 })
 /** Back to the start at once (the intro, else the cover), to watch it again. */
 // Each replay starts the frames afresh (they stay mounted once open).
