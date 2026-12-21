@@ -341,7 +341,7 @@ onBeforeUnmount(() => {
   position: absolute;
   inset: 0;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior: none; /* no elastic bounce at its ends, which would hold on to the next swipe */
   scrollbar-width: none;
 }
 .scroller::-webkit-scrollbar { display: none; }

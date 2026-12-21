@@ -44,6 +44,11 @@ const barColor = computed(() => {
 })
 watchEffect(() => paintBrowser(barColor.value))
 onBeforeUnmount(restoreBrowser)
+// No elastic bounce of the whole page on a phone (a swipe on the cover or the intro would bounce it, and the
+// phone would hold on to the next swipe until it settled); as it was again on leaving.
+const pageRoots = () => [document.documentElement, document.body]
+onMounted(() => pageRoots().forEach((el) => el.style.setProperty('overscroll-behavior', 'none')))
+onBeforeUnmount(() => pageRoots().forEach((el) => el.style.removeProperty('overscroll-behavior')))
 
 // Progress for the loader: each step has a share of the ring. While a step runs, the ring creeps toward
 // the end of its share, so it always moves; when it finishes, the ring catches up.

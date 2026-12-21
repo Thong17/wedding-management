@@ -619,7 +619,9 @@ defineExpose({ replay, close, phase, language })
   position: absolute;
   inset: 0;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  /* No elastic bounce at its top and end (nor pull-to-refresh): while it bounced, a phone held on to the next
+     swipe until it settled, and pulling down at the top goes back into the intro instead. */
+  overscroll-behavior: none;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none; /* scrolls by touch, wheel and keys, without a bar */
   padding: clamp(16px, 5cqi, 56px) clamp(12px, 4cqi, 48px) clamp(32px, 8cqi, 80px);
