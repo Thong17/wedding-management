@@ -297,7 +297,9 @@ watch(scrollable, (now) => (scrollableSince = now ? performance.now() : Infinity
  * intro shows (nearly) its last frame and scrolls backwards with them; a tap one plays backwards. With a cover,
  * scrolling up at the top of the invitation first closes the cover over it (as the close button does).
  */
-const atTop = () => (scroll.value?.scrollTop ?? 0) <= 0
+// Within a pixel of it counts as the top: a scaled screen or preview can leave the page resting a fraction of a
+// pixel down, which would otherwise count every turn up from there as a scroll begun below the top.
+const atTop = () => (scroll.value?.scrollTop ?? 0) <= 1
 const canGoBack = () => !!intro.value && !settling.value && (phase.value === 'cover' || (phase.value === 'open' && atTop()))
 function back() {
   if (!canGoBack()) return
@@ -323,18 +325,18 @@ const scrubbing = () => phase.value === 'intro' && intro.value?.playback === 'sc
 
 // A mouse wheel turned on and on stays aimed where it started until the mouse moves: from the frames (hidden
 // once open) it's passed on to the invitation, and from the page or cover (under the frames again) to them.
-// A scroll begun with the invitation at its top goes back into the intro at once. One that brought it up there
-// stops at the top for BACK_HOLD_MS (so a flick's momentum, or a long scroll up a short invitation, never slips
-// straight on into the intro); still pushing up after that (BACK_PUSH px of wheel, BACK_PULL px of finger), it goes
-// back. A fresh turn of the wheel (after a pause of WHEEL_GAP_MS), or a finger put down at the top, goes back at once.
+// Only a scroll begun with the invitation at its top goes back into the intro: one that brought it up there stops
+// at the top, however far it carries on (a flick's momentum, a wheel spun on, a finger still drawing down). A fresh
+// turn of the wheel (after a pause of WHEEL_GAP_MS), or a finger put down at the top, goes back.
+// A trackpad keeps sending turns after the fingers lift (its momentum, slowing all the while), so a new swipe made
+// during it would never come "after a pause": at the top, turns picking up speed again (RISES in a row, well above
+// the slowest since the top) are a new swipe, which goes back too. A mouse wheel spun on turns evenly, and stops.
 const WHEEL_GAP_MS = 250
-const BACK_HOLD_MS = 400
-const BACK_PUSH = 100
-const BACK_PULL = 80
+const RISES = 2
 let lastWheel = -Infinity
 let wheelScrolled = false // this run of turns began below the top (or scrolled the invitation)
-let wheelAtTop: number | null = null // when this run brought the invitation to its top
-let pushed = 0 // pushed up at the top since the hold
+let slowest = Infinity // the slowest turn of this run since it reached the top
+let rising = 0 // turns in a row since then well above it
 let wheelStarted = -Infinity // when the current run of turns began
 function onWheel(event: WheelEvent) {
   const el = scroll.value
@@ -345,11 +347,17 @@ function onWheel(event: WheelEvent) {
     wheelStarted = event.timeStamp
   }
   lastWheel = event.timeStamp
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? el.clientHeight : 1
   if (phase.value === 'open' && !atTop()) {
     wheelScrolled = true
-    wheelAtTop = null
+    slowest = Infinity
+    rising = 0
+  } else if (wheelScrolled && phase.value === 'open') {
+    const speed = Math.abs(event.deltaY * unit)
+    rising = speed > 2 * slowest + 8 ? rising + 1 : 0
+    slowest = Math.min(slowest, speed)
+    if (rising >= RISES && event.deltaY < 0) wheelScrolled = false // a new swipe, up: it goes back
   }
-  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? el.clientHeight : 1
   const onFrames = !!(event.target as Element | null)?.closest?.('.sequence')
   if (scrubbing() && !onFrames) {
     event.preventDefault()
@@ -358,15 +366,7 @@ function onWheel(event: WheelEvent) {
   }
   if (event.deltaY < 0 && canGoBack()) {
     event.preventDefault()
-    if (wheelScrolled && phase.value === 'open') {
-      // It stops at the top, then goes on if still pushed up.
-      if (wheelAtTop === null) {
-        wheelAtTop = event.timeStamp
-        pushed = 0
-      }
-      if (event.timeStamp - wheelAtTop < BACK_HOLD_MS) return
-      if ((pushed += -event.deltaY * unit) < BACK_PUSH) return
-    }
+    if (wheelScrolled && phase.value === 'open') return // it stops at the top
     back()
     return
   }
@@ -383,7 +383,6 @@ function onWheel(event: WheelEvent) {
 let touchY: number | null = null
 let touchFromTop = false
 let touchTop: number | null = null // where the finger was when the invitation reached its top
-let touchAtTop: number | null = null // when a finger put down below the top brought it there
 // A phone decides what a swipe scrolls when the finger comes down: one begun while the invitation couldn't scroll
 // yet (or on the frames or the cover) would scroll nothing for its whole length, swipe after swipe while the guest
 // keeps going. Those are moved here instead, gliding on when let go (as the phone's own scrolling does).
@@ -401,7 +400,6 @@ function onTouchStart(event: TouchEvent) {
   touchY = event.touches.length === 1 ? event.touches[0].clientY : null
   touchFromTop = atTop()
   touchTop = touchFromTop ? touchY : null
-  touchAtTop = null
   touchStarted = performance.now()
   carried = false
   speed = 0
@@ -447,23 +445,16 @@ function onTouchMove(event: TouchEvent) {
     return
   }
   // On the invitation: a finger put down at its top goes back after drawing 30px down; one put down below it
-  // stops at the top for BACK_HOLD_MS, then goes back after drawing BACK_PULL px further.
+  // stops at the top.
   let from = touchY
   if (phase.value === 'open') {
     if (!atTop()) {
       touchTop = null
-      touchAtTop = null
       return
     }
-    if (!touchFromTop) {
-      touchAtTop ??= performance.now()
-      if (performance.now() - touchAtTop < BACK_HOLD_MS) {
-        touchTop = y // counted from where the finger is once the hold is over
-        return
-      }
-    }
+    if (!touchFromTop) return
     touchTop ??= y
-    from = touchTop + (touchFromTop ? 0 : BACK_PULL - 30)
+    from = touchTop
   }
   if (y - from > 30 && canGoBack()) {
     if (event.cancelable) event.preventDefault()
