@@ -14,6 +14,7 @@ import AppSelect from '@/components/AppSelect.vue'
 import EventForm from '@/components/EventForm.vue'
 import EventTeam from '@/components/EventTeam.vue'
 import InviteDesigner from '@/components/invite/InviteDesigner.vue'
+import InviteGuestReplies from '@/components/invite/InviteGuestReplies.vue'
 import { confirmDialog } from '@/utils/confirmDialog'
 import { formatDateTime, formatGiftValue, methodLabel, methodOptions, sideLabel, sideOptions } from '@/utils/format'
 import { downloadGuestCsvTemplate, exportGuestsXlsx } from '@/utils/guestExport'
@@ -26,9 +27,11 @@ const router = useRouter()
 const { t } = useI18n()
 
 const event = ref<ApiEvent | null>(null)
-const tab = ref<'guests' | 'gifts' | 'team' | 'invite'>('guests')
+const tab = ref<'guests' | 'gifts' | 'team' | 'invite' | 'replies'>('guests')
 const inviteOpened = ref(false)
 watch(tab, (now) => now === 'invite' && (inviteOpened.value = true))
+// Guest replies (RSVPs, and wishes and photos to approve): loaded when its tab first opens; the count waiting.
+const repliesWaiting = ref(0)
 const error = ref<string | null>(null)
 
 // What the signed-in user's role allows here. Screens hide what isn't allowed; the server checks again.
@@ -226,6 +229,9 @@ function deleteEvent() {
         <button v-if="canSeeGifts" :class="{ active: tab === 'gifts' }" @click="tab = 'gifts'">{{ t('detail.tabGifts', { n: gifts.length }) }}</button>
         <button v-if="full" :class="{ active: tab === 'team' }" @click="tab = 'team'">{{ t('detail.tabTeam', { n: teamCount }) }}</button>
         <button v-if="allowed('invite_edit')" :class="{ active: tab === 'invite' }" @click="tab = 'invite'">{{ t('detail.tabInvite') }}</button>
+        <button v-if="allowed('invite_edit')" :class="{ active: tab === 'replies' }" @click="tab = 'replies'">
+          {{ t('detail.tabReplies') }}<span v-if="repliesWaiting" class="waiting-count">{{ repliesWaiting }}</span>
+        </button>
       </div>
 
       <!-- Guests -->
@@ -352,12 +358,18 @@ function deleteEvent() {
 
       <!-- E-Invite designer. Loaded the first time the tab opens, then kept so unsaved edits survive tab switches. -->
       <InviteDesigner v-if="allowed('invite_edit') && inviteOpened" v-show="tab === 'invite'" :event="event" />
+
+      <!-- Guest replies: kept mounted once opened, so the approvals in hand survive tab switches. -->
+      <div v-if="allowed('invite_edit')" v-show="tab === 'replies'" class="card stack">
+        <InviteGuestReplies :event-id="event.id" :active="tab === 'replies'" @waiting="repliesWaiting = $event" />
+      </div>
     </div>
     <AppSkeleton v-else-if="!error" variant="page" />
   </div>
 </template>
 
 <style scoped>
+.waiting-count { display: inline-block; min-width: 1.6em; padding: 0 6px; margin-inline-start: 6px; border-radius: 999px; corner-shape: round; background: var(--c-danger); color: #fff; font-size: 0.75em; line-height: 1.6; text-align: center; }
 .danger-zone { border-top: 1px solid var(--c-border); padding-top: 12px; }
 .grow { flex: 1; min-width: 180px; }
 .table-no { width: 110px; }

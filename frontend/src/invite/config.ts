@@ -72,6 +72,46 @@ export const LANGUAGES = ['km', 'en'] as const
 export const MUSIC = ['musicbox', 'harp', 'upload', 'none'] as const
 export const MAX_GALLERY = 12
 export const MAX_BANK_QRS = 2
+/**
+ * The invitation's functions: blocks guests use, each switched on or off, shown in `features.order` between the
+ * gallery and the closing words. rsvp: a guest says how many are coming; outfit: the colours to wear; wishes:
+ * guests write a wish; photos: guests upload photos (the "photo hunter"). Wishes and photos show once approved.
+ */
+export const FEATURES = ['rsvp', 'outfit', 'wishes', 'photos'] as const
+export type Feature = (typeof FEATURES)[number]
+export const MAX_OUTFITS = 12
+/** The RSVP's headcount: 0 (can't come) to this. */
+export const MAX_RSVP = 10
+/** A wish: at most this many characters of text. */
+export const MAX_WISH = 500
+/** A guest's photo as taken (a full-resolution photo from the newest phones fits). */
+export const MAX_PHOTO_BYTES = 25 * 1024 * 1024
+/** The copy of it guests see: its longest side. */
+export const PHOTO_DISPLAY_SIDE = 2048
+/** The grid's copy of a guest's photo, and the tiny one shown blurred while it loads. */
+export const PHOTO_THUMB_SIDE = 640
+export const PHOTO_BLUR_SIDE = 16
+/** What a guest sees as the outfit: a colour, an optional photo (an upload id) and a title per language. */
+export interface OutfitItem {
+  color: string
+  image: number | null
+  title_km: string
+  title_en: string
+}
+export interface InviteFeatures {
+  order: Feature[]
+  rsvp: { enabled: boolean }
+  outfit: { enabled: boolean; items: OutfitItem[] }
+  wishes: { enabled: boolean }
+  photos: { enabled: boolean }
+}
+export const defaultFeatures = (): InviteFeatures => ({
+  order: [...FEATURES],
+  rsvp: { enabled: false },
+  outfit: { enabled: false, items: [] },
+  wishes: { enabled: false },
+  photos: { enabled: false },
+})
 /** cover_title: the heading at the top of the closed cover (blank: the default, e.g. "Wedding invitation"). */
 export const TEXT_KEYS = ['greeting', 'title', 'partner1', 'partner2', 'message', 'thanks', 'apology', 'cover_title'] as const
 
@@ -252,6 +292,8 @@ export interface InviteConfig {
     cover_decor: number | null
     emblem_image: number | null
   }
+  /** The functions guests use (RSVP, outfit, wishes, photos) and their order. */
+  features: InviteFeatures
   audio: {
     music: Music
     /** The organizer's song (an upload id), for music = 'upload'. */
@@ -426,7 +468,21 @@ export function defaultConfig(): InviteConfig {
       cover_image: null,
       emblem_image: null,
     },
+    features: defaultFeatures(),
     audio: { music: 'musicbox', music_file: null, volume: 60, open_sound: true },
+  }
+}
+
+/** A stored design's functions, complete (an older design has none: all off, in the usual order). */
+function completeFeatures(stored: Partial<InviteFeatures> | undefined): InviteFeatures {
+  const base = defaultFeatures()
+  const order = stored?.order?.length === FEATURES.length && FEATURES.every((f) => stored.order!.includes(f)) ? [...stored.order] : base.order
+  return {
+    order,
+    rsvp: { enabled: !!stored?.rsvp?.enabled },
+    outfit: { enabled: !!stored?.outfit?.enabled, items: (stored?.outfit?.items ?? []).map((item) => ({ color: item.color, image: item.image ?? null, title_km: item.title_km ?? '', title_en: item.title_en ?? '' })) },
+    wishes: { enabled: !!stored?.wishes?.enabled },
+    photos: { enabled: !!stored?.photos?.enabled },
   }
 }
 
@@ -506,6 +562,7 @@ export function withDefaults(config: (Partial<Omit<InviteConfig, 'content'>> & {
       // The cover's frame and shade used to be over every cover picture: an older design keeps them.
       cover_frame: config.animation?.cover_frame ?? true,
     }),
+    features: completeFeatures(config.features),
     audio: { ...base.audio, ...config.audio },
   }
 }

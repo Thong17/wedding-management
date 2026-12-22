@@ -8,6 +8,7 @@ import { invitesApi } from '@/api/endpoints'
 import { API_URL } from '@/api/http'
 import type { ApiEvent, ApiInvite } from '@/api/types'
 import InviteDesigner from '@/components/invite/InviteDesigner.vue'
+import InviteGuestReplies from '@/components/invite/InviteGuestReplies.vue'
 import { defaultConfig } from '@/invite/config'
 import { crc16 } from '@/offline/inviteQr'
 
@@ -204,5 +205,66 @@ describe('InviteDesigner bank QR codes', () => {
     await flushPromises()
     expect(wrapper.get('.bank-legacy').text()).toContain('Upload this QR code again to protect it')
     wrapper.unmount()
+  })
+})
+
+describe('InviteDesigner functions', () => {
+  it('shows the opening first, then the functions, which switch on and reorder into the preview', async () => {
+    let saved: { draft: ApiInvite['draft'] } | null = null
+    server.use(
+      mswHttp.get(`${API_URL}/events/7/invite/`, () => HttpResponse.json(invite())),
+      mswHttp.put(`${API_URL}/events/7/invite/`, async ({ request }) => {
+        saved = (await request.json()) as { draft: ApiInvite['draft'] }
+        return HttpResponse.json(invite({ draft: saved.draft, revision: 1 }))
+      }),
+      mswHttp.get(`${API_URL}/events/7/invite/rsvps/`, () => HttpResponse.json({ results: [], coming: 0, replies: 0, declined: 0 })),
+      mswHttp.get(`${API_URL}/events/7/invite/wishes/`, () => HttpResponse.json({ results: [] })),
+      mswHttp.get(`${API_URL}/events/7/invite/photos/`, () => HttpResponse.json({ results: [] })),
+    )
+    const wrapper = mount(Designer, { attachTo: document.body })
+    await flushPromises()
+    const sections = wrapper.findAll('.panel > details > summary').map((s) => s.text())
+    expect(sections.slice(0, 2)).toEqual(['Opening animation', 'Functions'])
+
+    const fn = (name: string) => wrapper.findAll('.function').find((f) => f.text().includes(name))!
+    await fn('RSVP').get('input[type=checkbox]').setValue(true)
+    await fn('Wishes').get('input[type=checkbox]').setValue(true)
+    // Wishes up, past the outfit, then above the RSVP.
+    await fn('Wishes').findAll('.order button')[0].trigger('click')
+    await fn('Wishes').findAll('.order button')[0].trigger('click')
+    expect(wrapper.findAll('.function .switch span').map((s) => s.text())).toEqual([
+      'Wishes', 'RSVP (how many are coming)', 'Outfit colours', 'Photo hunter (guests upload photos)',
+    ])
+    await flushPromises()
+    expect(wrapper.findAll('.preview section.feature').map((s) => s.attributes('id'))).toEqual(['invite-wishes', 'invite-rsvp'])
+    // Guest replies have their own tab on the event page now.
+    expect(wrapper.findAll('.panel > details > summary').some((s) => s.text().startsWith('Guest replies'))).toBe(false)
+
+    await wrapper.findAll('.toolbar button').find((b) => b.text().includes('Save draft'))!.trigger('click')
+    await flushPromises()
+    expect(saved!.draft.features).toMatchObject({ order: ['wishes', 'rsvp', 'outfit', 'photos'], rsvp: { enabled: true }, wishes: { enabled: true } })
+    wrapper.unmount()
+  })
+})
+
+describe('InviteGuestReplies', () => {
+  it('loads when its tab opens, shows the functions switched on and counts what waits for approval', async () => {
+    const draft = defaultConfig()
+    draft.features.wishes.enabled = true
+    server.use(
+      mswHttp.get(`${API_URL}/events/7/invite/`, () => HttpResponse.json(invite({ draft }))),
+      mswHttp.get(`${API_URL}/events/7/invite/rsvps/`, () => HttpResponse.json({ results: [], coming: 0, replies: 0, declined: 0 })),
+      mswHttp.get(`${API_URL}/events/7/invite/wishes/`, () =>
+        HttpResponse.json({ results: [{ id: 1, name: 'Bopha', body: '<p>Congrats!</p>', approved: false, created_at: '2026-12-22T09:00:00Z' }] })),
+      mswHttp.get(`${API_URL}/events/7/invite/photos/`, () => HttpResponse.json({ results: [] })),
+    )
+    const wrapper = mount(InviteGuestReplies, { props: { eventId: 7, active: false } })
+    await flushPromises()
+    expect(wrapper.find('[role=tab]').exists()).toBe(false)
+    await wrapper.setProps({ active: true })
+    await flushPromises()
+    expect(wrapper.findAll('[role=tab]').map((b) => b.text())).toEqual(['Wishes 1'])
+    expect(wrapper.text()).toContain('Congrats!')
+    expect(wrapper.emitted('waiting')!.at(-1)).toEqual([1])
   })
 })

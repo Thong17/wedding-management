@@ -215,6 +215,115 @@ export const invitesApi = {
     axios.get<ApiPublicInvite>(`${API_URL}/public/invites/${encodeURIComponent(slug)}/`, { timeout }).then((r) => r.data),
 }
 
+/** A wish guests see (its body: sanitised HTML, see invite/richtext.ts). */
+export interface GuestWish {
+  id: number
+  name: string
+  body: string
+  created_at: string
+}
+export interface GuestPhoto {
+  id: number
+  name: string
+  /** The copy guests see full size (at most 2048 px). */
+  url: string
+  /** The grid's copy (at most 640 px; the full-size one for photos sent before there were these). */
+  thumb: string
+  /** A tiny copy (a data: URL) shown blurred while the grid's loads; '' when there is none. */
+  blur: string
+  width: number
+  height: number
+  created_at: string
+}
+export interface GuestPage<T> {
+  results: T[]
+  more: boolean
+}
+export interface RsvpReply {
+  id: number
+  name: string
+  count: number
+  updated_at: string
+}
+export interface RsvpSummary {
+  results: RsvpReply[]
+  /** How many people are coming, in all. */
+  coming: number
+  replies: number
+  /** Replies of 0: can't come. */
+  declined: number
+}
+export type ModeratedWish = GuestWish & { approved: boolean }
+export type ModeratedPhoto = GuestPhoto & { approved: boolean; original_type: string }
+/** A photo as the guest who sent it sees it: waiting for approval or not. */
+export type OwnPhoto = GuestPhoto & { approved: boolean }
+/** What the guest's browser keeps of a photo it sent: the key that shows it to them and lets them delete it. */
+export interface PhotoKey {
+  id: number
+  token: string
+}
+
+const publicUrl = (slug: string, what: string) => `${API_URL}/public/invites/${encodeURIComponent(slug)}/${what}/`
+
+/**
+ * The invitation's functions, for guests (no login, so not through the signed-in client): replying to the RSVP,
+ * the wishes and photos (approved ones), and sending a wish or a photo (shown once the hosts approve it).
+ */
+export const guestApi = {
+  rsvp: (slug: string, data: { name: string; count: number; token?: string | null }) =>
+    axios.post<{ token: string; name: string; count: number }>(publicUrl(slug, 'rsvp'), data, { timeout: 20_000 }).then((r) => r.data),
+  wishes: (slug: string, before?: number) =>
+    axios.get<GuestPage<GuestWish>>(publicUrl(slug, 'wishes'), { params: before ? { before } : {}, timeout: 15_000 }).then((r) => r.data),
+  sendWish: (slug: string, data: { name: string; body: string }) =>
+    axios.post(publicUrl(slug, 'wishes'), data, { timeout: 20_000 }),
+  photos: (slug: string, before?: number) =>
+    axios.get<GuestPage<GuestPhoto>>(publicUrl(slug, 'photos'), { params: before ? { before } : {}, timeout: 15_000 }).then((r) => r.data),
+  /** The photo as taken, and the smaller copy guests will see (drawn in the browser). */
+  sendPhoto(
+    slug: string,
+    photo: { original: File; display: Blob; thumb?: Blob; blur?: string; width: number; height: number; name: string },
+    onProgress?: (fraction: number) => void,
+  ) {
+    const form = new FormData()
+    form.append('original', photo.original, photo.original.name || 'photo')
+    form.append('display', photo.display, photo.display.type === 'image/jpeg' ? 'photo.jpg' : 'photo.webp')
+    if (photo.thumb) form.append('thumb', photo.thumb, photo.thumb.type === 'image/jpeg' ? 'thumb.jpg' : 'thumb.webp')
+    if (photo.blur) form.append('blur', photo.blur)
+    form.append('width', String(photo.width))
+    form.append('height', String(photo.height))
+    form.append('name', photo.name)
+    return axios
+      .post<OwnPhoto & { token: string }>(publicUrl(slug, 'photos'), form, {
+        timeout: 10 * 60_000,
+        onUploadProgress: (e) => e.total && onProgress?.(e.loaded / e.total),
+      })
+      .then((r) => r.data)
+  },
+  /** The guest's own photos (by the keys this browser kept): waiting for approval or approved, those still there. */
+  myPhotos: (slug: string, photos: PhotoKey[]) =>
+    axios.post<{ results: OwnPhoto[] }>(publicUrl(slug, 'photos/mine'), { photos }, { timeout: 15_000 }).then((r) => r.data.results),
+  /** The guest deletes a photo of their own. */
+  deletePhoto: (slug: string, photo: PhotoKey) =>
+    axios.delete(publicUrl(slug, `photos/${photo.id}`), { data: { token: photo.token }, timeout: 15_000 }),
+}
+
+/** What guests sent through the invitation's functions, for whoever designs it: to see and to approve. */
+export const guestRepliesApi = {
+  rsvps: (eventId: number) => http.get<RsvpSummary>(`/events/${eventId}/invite/rsvps/`).then((r) => r.data),
+  removeRsvp: (eventId: number, id: number) => http.delete(`/events/${eventId}/invite/rsvps/${id}/`),
+  wishes: (eventId: number) => http.get<{ results: ModeratedWish[] }>(`/events/${eventId}/invite/wishes/`).then((r) => r.data.results),
+  approveWish: (eventId: number, id: number, approved: boolean) =>
+    http.patch<ModeratedWish>(`/events/${eventId}/invite/wishes/${id}/`, { approved }).then((r) => r.data),
+  removeWish: (eventId: number, id: number) => http.delete(`/events/${eventId}/invite/wishes/${id}/`),
+  photos: (eventId: number) => http.get<{ results: ModeratedPhoto[] }>(`/events/${eventId}/invite/photos/`).then((r) => r.data.results),
+  approvePhoto: (eventId: number, id: number, approved: boolean) =>
+    http.patch<ModeratedPhoto>(`/events/${eventId}/invite/photos/${id}/`, { approved }).then((r) => r.data),
+  removePhoto: (eventId: number, id: number) => http.delete(`/events/${eventId}/invite/photos/${id}/`),
+  /** The photo as the guest took it (signed in, so fetched here and saved from memory). */
+  original: (eventId: number, id: number) =>
+    http.get<Blob>(`/events/${eventId}/invite/photos/${id}/original/`, { responseType: 'blob', timeout: 5 * 60_000 }).then((r) => r.data),
+}
+
 type OpeningLayer = 'background' | 'left' | 'right' | 'idle'
 /** The file extension for a picture to send (the server judges it by its content). */
 const pictureExt = (image: Blob) =>

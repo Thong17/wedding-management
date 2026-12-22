@@ -84,14 +84,14 @@ export async function canMakeWebp(): Promise<boolean> {
  * A frame or end-scene picture made ready to upload: shrunk to FRAME_MAX_SIDE and encoded as WebP, or where
  * the browser can't, JPEG (`alpha` false: frames are opaque) or PNG (`alpha`: decorations keep their
  * transparency). Decoded one at a time, so a folder of large frames never sits in memory together.
- * `as`: the format to use (every frame of a sequence the same as the first).
+ * `as`: the format to use (every frame of a sequence the same as the first). `maxSide`: shrink to this instead.
  */
 export async function convertPicture(
   file: Blob,
-  { alpha = false, as }: { alpha?: boolean; as?: string } = {},
+  { alpha = false, as, maxSide = FRAME_MAX_SIDE }: { alpha?: boolean; as?: string; maxSide?: number } = {},
 ): Promise<{ blob: Blob; width: number; height: number; transparent: boolean }> {
   const bitmap = await createImageBitmap(file)
-  const size = fitWithin(bitmap.width, bitmap.height)
+  const size = fitWithin(bitmap.width, bitmap.height, maxSide)
   const canvas = document.createElement('canvas')
   canvas.width = size.width
   canvas.height = size.height

@@ -58,6 +58,7 @@ import { parseKhqr } from '@/offline/inviteQr'
 import { pictureSvg } from '@/invite/customOrnaments'
 import { toast } from '@/utils/toast'
 import InvitationView from './InvitationView.vue'
+import InviteFunctionsEditor from './InviteFunctionsEditor.vue'
 import InviteImagePicker from './InviteImagePicker.vue'
 import InvitePreviewFrame from './InvitePreviewFrame.vue'
 
@@ -583,6 +584,149 @@ function replaySide() {
         <!-- Settings -->
         <div class="panel stack">
           <details class="section card" open>
+            <summary><AppIcon name="gift" :size="16" />{{ t('invite.opening') }}</summary>
+            <div class="stack">
+              <!-- The intro animation from the library: it plays first, before the cover (or the invitation). -->
+              <label>{{ t('invite.introAnimation') }} <AppSelect v-model="introChoice" :options="introOptions" /></label>
+              <template v-if="hasIntro">
+                <p class="muted small">{{ t('invite.introHint') }}</p>
+                <!-- The see-through card on its end scene. -->
+                  <label>
+                    {{ t('invite.cardBlur', { n: draft.animation.card_blur }) }}
+                    <input v-model.number="draft.animation.card_blur" type="range" min="0" max="20" step="1" class="volume" />
+                  </label>
+                  <label class="color">
+                    {{ t('invite.cardColor') }}
+                    <span class="row">
+                      <input v-model="cardColorShown" type="color" />
+                      <input v-model.lazy="cardColorShown" class="hex" maxlength="7" />
+                      <button v-if="draft.animation.card_color" type="button" class="btn-small" @click="draft.animation.card_color = ''">{{ t('invite.particleColorDefault') }}</button>
+                    </span>
+                  </label>
+                  <label>
+                    {{ t('invite.cardOpacity', { n: draft.animation.card_opacity }) }}
+                    <input v-model.number="draft.animation.card_opacity" type="range" min="0" max="90" step="2" class="volume" />
+                  </label>
+              </template>
+              <!-- The drawn cover that opens, and everything on it. -->
+              <label class="check"><input v-model="draft.animation.enabled" type="checkbox" />{{ t('invite.openingOn') }}</label>
+              <template v-if="draft.animation.enabled">
+                <label>{{ t('invite.openingStyle') }} <AppSelect v-model="draft.animation.style" :options="openingOptions" /></label>
+                <label class="color">
+                  {{ t('invite.coverColor') }}
+                  <span class="row"><input v-model="draft.animation.cover_color" type="color" /><input v-model.lazy="draft.animation.cover_color" class="hex" maxlength="7" /></span>
+                </label>
+                <label class="check"><input v-model="draft.animation.cover_guest" type="checkbox" />{{ t('invite.coverGuest') }}</label>
+                <p v-if="draft.animation.cover_guest" class="muted small">{{ t('invite.coverGuestHint') }}</p>
+                <template v-if="draft.animation.cover_guest">
+                  <InviteImagePicker
+                    :label="t('invite.guestCard')"
+                    :url="imageUrl(draft.animation.cover_guest_card)"
+                    :busy="uploading === 'guestCard'"
+                    accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg"
+                    contain
+                    @pick="uploadOrnament($event, 'guestCard')"
+                    @clear="draft.animation.cover_guest_card = null"
+                  />
+                  <template v-if="draft.animation.cover_guest_card != null">
+                    <label>{{ t('invite.guestCardTone') }} <AppSelect v-model="draft.animation.cover_guest_card_tone" :options="guestCardToneOptions" /></label>
+                    <label>
+                      {{ t('invite.guestCardSize', { n: draft.animation.cover_guest_card_size }) }}
+                      <input v-model.number="draft.animation.cover_guest_card_size" type="range" min="40" max="100" step="5" class="volume" />
+                    </label>
+                    <label>
+                      {{ t('invite.guestNameY', { n: draft.animation.cover_guest_name_y }) }}
+                      <input v-model.number="draft.animation.cover_guest_name_y" type="range" min="-30" max="30" step="1" class="volume" />
+                    </label>
+                  </template>
+                  <label>
+                    {{ t('invite.guestNameSize', { n: draft.animation.cover_guest_name_size }) }}
+                    <input v-model.number="draft.animation.cover_guest_name_size" type="range" min="50" max="160" step="5" class="volume" />
+                  </label>
+                  <p class="muted small">{{ t('invite.guestCardHint') }}</p>
+                </template>
+                <InviteImagePicker
+                  :label="t('invite.coverImage')"
+                  :url="imageUrl(draft.animation.cover_image)"
+                  :busy="uploading === 'cover'"
+                  @pick="upload($event, 'cover')"
+                  @clear="draft.animation.cover_image = null"
+                />
+                <label v-if="draft.animation.cover_image != null && draft.animation.cover_decor == null" class="check">
+                  <input v-model="draft.animation.cover_frame" type="checkbox" />{{ t('invite.coverFrame') }}
+                </label>
+                <InviteImagePicker
+                  :label="t('invite.coverDecor')"
+                  :url="imageUrl(draft.animation.cover_decor)"
+                  :busy="uploading === 'decor'"
+                  accept="image/png,image/webp"
+                  contain
+                  @pick="upload($event, 'decor')"
+                  @clear="draft.animation.cover_decor = null"
+                />
+                <p class="muted small">{{ t('invite.coverDecorHint') }}</p>
+                <label>{{ t('invite.emblem') }} <AppSelect v-model="draft.animation.emblem" :options="emblemOptions" /></label>
+                <InviteImagePicker
+                  v-if="draft.animation.emblem === 'image'"
+                  :label="t('invite.emblemImage')"
+                  :url="imageUrl(draft.animation.emblem_image)"
+                  :busy="uploading === 'emblem'"
+                  round
+                  @pick="upload($event, 'emblem')"
+                  @clear="draft.animation.emblem_image = null"
+                />
+              </template>
+              <!-- The particles: on the cover and over the intro, then behind the open invitation. -->
+              <template v-if="draft.animation.enabled || hasIntro">
+                <label class="check"><input v-model="draft.animation.particles" type="checkbox" />{{ t('invite.particles') }}</label>
+                <template v-if="draft.animation.particles">
+                  <fieldset class="checks">
+                    <legend>{{ t('invite.particleShapes') }}</legend>
+                    <label v-for="shape in PARTICLE_STYLES" :key="shape" class="check">
+                      <input v-model="draft.animation.particle_styles" type="checkbox" :value="shape" />{{ t(`invite.particleStyles.${shape}`) }}
+                    </label>
+                  </fieldset>
+                  <p v-if="!draft.animation.particle_styles.length" class="muted small">{{ t('invite.particleShapesHint') }}</p>
+                  <label>
+                    {{ t('invite.particleAmount', { n: draft.animation.particle_amount }) }}
+                    <input v-model.number="draft.animation.particle_amount" type="range" min="20" max="300" step="10" class="volume" />
+                  </label>
+                  <label>
+                    {{ t('invite.particleSize', { n: draft.animation.particle_size }) }}
+                    <input v-model.number="draft.animation.particle_size" type="range" min="50" max="300" step="10" class="volume" />
+                  </label>
+                  <label class="color">
+                    {{ t('invite.particleColor') }}
+                    <span class="row">
+                      <input v-model="particleColorShown" type="color" />
+                      <input v-model.lazy="particleColorShown" class="hex" maxlength="7" />
+                      <button v-if="draft.animation.particle_color" type="button" class="btn-small" @click="draft.animation.particle_color = ''">{{ t('invite.particleColorDefault') }}</button>
+                    </span>
+                  </label>
+                  <p v-if="!draft.animation.particle_color" class="muted small">{{ t('invite.particleColorHint') }}</p>
+                </template>
+              </template>
+              <!-- How the words and pictures come in as guests scroll (with or without an opening). -->
+              <label>{{ t('invite.revealEffect') }} <AppSelect v-model="draft.design.reveal_effect" :options="revealOptions" /></label>
+              <label class="check"><input v-model="draft.design.reveal_sequence" type="checkbox" />{{ t('invite.revealSequence') }}</label>
+            </div>
+          </details>
+
+          <!-- The functions guests use (RSVP, outfit, wishes, photo hunter): on or off, and their order. -->
+          <details class="section card" open>
+            <summary><AppIcon name="settings" :size="16" />{{ t('invite.functions.title') }}</summary>
+            <div class="stack">
+              <InviteFunctionsEditor
+                v-model="draft.features"
+                :event-id="event.id"
+                :images="images"
+                :public-url="published ? publicUrl : null"
+                @uploaded="(id, url) => (images = { ...images, [String(id)]: url })"
+              />
+            </div>
+          </details>
+
+          <details class="section card" open>
             <summary><AppIcon name="palette" :size="16" />{{ t('invite.appearance') }}</summary>
             <div class="stack">
               <div class="colors">
@@ -857,135 +1001,6 @@ function replaySide() {
               <button v-if="draft.content.timeline.length < MAX_PARTS" type="button" class="add-part" @click="addPart">
                 <AppIcon name="plus" :size="16" />{{ t('invite.addPart') }}
               </button>
-            </div>
-          </details>
-
-          <details class="section card" open>
-            <summary><AppIcon name="gift" :size="16" />{{ t('invite.opening') }}</summary>
-            <div class="stack">
-              <!-- The intro animation from the library: it plays first, before the cover (or the invitation). -->
-              <label>{{ t('invite.introAnimation') }} <AppSelect v-model="introChoice" :options="introOptions" /></label>
-              <template v-if="hasIntro">
-                <p class="muted small">{{ t('invite.introHint') }}</p>
-                <!-- The see-through card on its end scene. -->
-                  <label>
-                    {{ t('invite.cardBlur', { n: draft.animation.card_blur }) }}
-                    <input v-model.number="draft.animation.card_blur" type="range" min="0" max="20" step="1" class="volume" />
-                  </label>
-                  <label class="color">
-                    {{ t('invite.cardColor') }}
-                    <span class="row">
-                      <input v-model="cardColorShown" type="color" />
-                      <input v-model.lazy="cardColorShown" class="hex" maxlength="7" />
-                      <button v-if="draft.animation.card_color" type="button" class="btn-small" @click="draft.animation.card_color = ''">{{ t('invite.particleColorDefault') }}</button>
-                    </span>
-                  </label>
-                  <label>
-                    {{ t('invite.cardOpacity', { n: draft.animation.card_opacity }) }}
-                    <input v-model.number="draft.animation.card_opacity" type="range" min="0" max="90" step="2" class="volume" />
-                  </label>
-              </template>
-              <!-- The drawn cover that opens, and everything on it. -->
-              <label class="check"><input v-model="draft.animation.enabled" type="checkbox" />{{ t('invite.openingOn') }}</label>
-              <template v-if="draft.animation.enabled">
-                <label>{{ t('invite.openingStyle') }} <AppSelect v-model="draft.animation.style" :options="openingOptions" /></label>
-                <label class="color">
-                  {{ t('invite.coverColor') }}
-                  <span class="row"><input v-model="draft.animation.cover_color" type="color" /><input v-model.lazy="draft.animation.cover_color" class="hex" maxlength="7" /></span>
-                </label>
-                <label class="check"><input v-model="draft.animation.cover_guest" type="checkbox" />{{ t('invite.coverGuest') }}</label>
-                <p v-if="draft.animation.cover_guest" class="muted small">{{ t('invite.coverGuestHint') }}</p>
-                <template v-if="draft.animation.cover_guest">
-                  <InviteImagePicker
-                    :label="t('invite.guestCard')"
-                    :url="imageUrl(draft.animation.cover_guest_card)"
-                    :busy="uploading === 'guestCard'"
-                    accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg"
-                    contain
-                    @pick="uploadOrnament($event, 'guestCard')"
-                    @clear="draft.animation.cover_guest_card = null"
-                  />
-                  <template v-if="draft.animation.cover_guest_card != null">
-                    <label>{{ t('invite.guestCardTone') }} <AppSelect v-model="draft.animation.cover_guest_card_tone" :options="guestCardToneOptions" /></label>
-                    <label>
-                      {{ t('invite.guestCardSize', { n: draft.animation.cover_guest_card_size }) }}
-                      <input v-model.number="draft.animation.cover_guest_card_size" type="range" min="40" max="100" step="5" class="volume" />
-                    </label>
-                    <label>
-                      {{ t('invite.guestNameY', { n: draft.animation.cover_guest_name_y }) }}
-                      <input v-model.number="draft.animation.cover_guest_name_y" type="range" min="-30" max="30" step="1" class="volume" />
-                    </label>
-                  </template>
-                  <label>
-                    {{ t('invite.guestNameSize', { n: draft.animation.cover_guest_name_size }) }}
-                    <input v-model.number="draft.animation.cover_guest_name_size" type="range" min="50" max="160" step="5" class="volume" />
-                  </label>
-                  <p class="muted small">{{ t('invite.guestCardHint') }}</p>
-                </template>
-                <InviteImagePicker
-                  :label="t('invite.coverImage')"
-                  :url="imageUrl(draft.animation.cover_image)"
-                  :busy="uploading === 'cover'"
-                  @pick="upload($event, 'cover')"
-                  @clear="draft.animation.cover_image = null"
-                />
-                <label v-if="draft.animation.cover_image != null && draft.animation.cover_decor == null" class="check">
-                  <input v-model="draft.animation.cover_frame" type="checkbox" />{{ t('invite.coverFrame') }}
-                </label>
-                <InviteImagePicker
-                  :label="t('invite.coverDecor')"
-                  :url="imageUrl(draft.animation.cover_decor)"
-                  :busy="uploading === 'decor'"
-                  accept="image/png,image/webp"
-                  contain
-                  @pick="upload($event, 'decor')"
-                  @clear="draft.animation.cover_decor = null"
-                />
-                <p class="muted small">{{ t('invite.coverDecorHint') }}</p>
-                <label>{{ t('invite.emblem') }} <AppSelect v-model="draft.animation.emblem" :options="emblemOptions" /></label>
-                <InviteImagePicker
-                  v-if="draft.animation.emblem === 'image'"
-                  :label="t('invite.emblemImage')"
-                  :url="imageUrl(draft.animation.emblem_image)"
-                  :busy="uploading === 'emblem'"
-                  round
-                  @pick="upload($event, 'emblem')"
-                  @clear="draft.animation.emblem_image = null"
-                />
-              </template>
-              <!-- The particles: on the cover and over the intro, then behind the open invitation. -->
-              <template v-if="draft.animation.enabled || hasIntro">
-                <label class="check"><input v-model="draft.animation.particles" type="checkbox" />{{ t('invite.particles') }}</label>
-                <template v-if="draft.animation.particles">
-                  <fieldset class="checks">
-                    <legend>{{ t('invite.particleShapes') }}</legend>
-                    <label v-for="shape in PARTICLE_STYLES" :key="shape" class="check">
-                      <input v-model="draft.animation.particle_styles" type="checkbox" :value="shape" />{{ t(`invite.particleStyles.${shape}`) }}
-                    </label>
-                  </fieldset>
-                  <p v-if="!draft.animation.particle_styles.length" class="muted small">{{ t('invite.particleShapesHint') }}</p>
-                  <label>
-                    {{ t('invite.particleAmount', { n: draft.animation.particle_amount }) }}
-                    <input v-model.number="draft.animation.particle_amount" type="range" min="20" max="300" step="10" class="volume" />
-                  </label>
-                  <label>
-                    {{ t('invite.particleSize', { n: draft.animation.particle_size }) }}
-                    <input v-model.number="draft.animation.particle_size" type="range" min="50" max="300" step="10" class="volume" />
-                  </label>
-                  <label class="color">
-                    {{ t('invite.particleColor') }}
-                    <span class="row">
-                      <input v-model="particleColorShown" type="color" />
-                      <input v-model.lazy="particleColorShown" class="hex" maxlength="7" />
-                      <button v-if="draft.animation.particle_color" type="button" class="btn-small" @click="draft.animation.particle_color = ''">{{ t('invite.particleColorDefault') }}</button>
-                    </span>
-                  </label>
-                  <p v-if="!draft.animation.particle_color" class="muted small">{{ t('invite.particleColorHint') }}</p>
-                </template>
-              </template>
-              <!-- How the words and pictures come in as guests scroll (with or without an opening). -->
-              <label>{{ t('invite.revealEffect') }} <AppSelect v-model="draft.design.reveal_effect" :options="revealOptions" /></label>
-              <label class="check"><input v-model="draft.design.reveal_sequence" type="checkbox" />{{ t('invite.revealSequence') }}</label>
             </div>
           </details>
 

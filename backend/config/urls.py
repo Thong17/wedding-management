@@ -18,6 +18,10 @@ from invites.openings import (
     OpeningLayerView,
     OpeningListView,
 )
+from invites.guest_views import (
+    InvitePhotoOriginalView, InvitePhotosView, InvitePhotoView, InviteRsvpsView, InviteRsvpView, InviteWishesView,
+    InviteWishView, PublicMyPhotosView, PublicMyPhotoView, PublicPhotosView, PublicRsvpView, PublicWishesView,
+)
 from invites.views import BankQrFileView, BankQrUploadView, InviteAudioView, InviteBankQrLockView, InviteImageView, InviteOrnamentView, InvitePublishView, InviteUnpublishView, InviteView, PublicInviteView
 
 router = DefaultRouter()
@@ -57,6 +61,19 @@ urlpatterns = [
     path("api/openings/<int:pk>/layers/<str:layer>/finish/", OpeningLayerFinishView.as_view(), name="opening-layer-finish"),
     path("api/openings/<int:pk>/finish/", OpeningFinishView.as_view(), name="opening-finish"),
     path("api/public/invites/<slug:slug>/", PublicInviteView.as_view(), name="public-invite"),
+    # The invitation's functions: what guests send (public), and the organizer's view of it.
+    path("api/public/invites/<slug:slug>/rsvp/", PublicRsvpView.as_view(), name="public-invite-rsvp"),
+    path("api/public/invites/<slug:slug>/wishes/", PublicWishesView.as_view(), name="public-invite-wishes"),
+    path("api/public/invites/<slug:slug>/photos/", PublicPhotosView.as_view(), name="public-invite-photos"),
+    path("api/public/invites/<slug:slug>/photos/mine/", PublicMyPhotosView.as_view(), name="public-invite-my-photos"),
+    path("api/public/invites/<slug:slug>/photos/<int:pk>/", PublicMyPhotoView.as_view(), name="public-invite-my-photo"),
+    path("api/events/<int:event_pk>/invite/rsvps/", InviteRsvpsView.as_view(), name="invite-rsvps"),
+    path("api/events/<int:event_pk>/invite/rsvps/<int:pk>/", InviteRsvpView.as_view(), name="invite-rsvp"),
+    path("api/events/<int:event_pk>/invite/wishes/", InviteWishesView.as_view(), name="invite-wishes"),
+    path("api/events/<int:event_pk>/invite/wishes/<int:pk>/", InviteWishView.as_view(), name="invite-wish"),
+    path("api/events/<int:event_pk>/invite/photos/", InvitePhotosView.as_view(), name="invite-photos"),
+    path("api/events/<int:event_pk>/invite/photos/<int:pk>/", InvitePhotoView.as_view(), name="invite-photo"),
+    path("api/events/<int:event_pk>/invite/photos/<int:pk>/original/", InvitePhotoOriginalView.as_view(), name="invite-photo-original"),
     path("api/", include(router.urls)),
 ]
 

@@ -2,7 +2,8 @@
 
 Mirrored by frontend/src/invite/config.ts (same keys, option lists and defaults). A design is
 
-    {"version": 4, "template": "classic", "design": {...}, "content": {...}, "animation": {...}, "audio": {...}}
+    {"version": 4, "template": "classic", "design": {...}, "content": {...}, "animation": {...}, "audio": {...},
+     "features": {...}}
 
 The invitation's words are written per language, `content.text = {"km": {...}, "en": {...}}`, so guests
 can switch between Khmer and English; `content.language` is the one it opens in. Version 1 designs
@@ -65,6 +66,13 @@ LANGUAGES = ("km", "en")
 # Background music: tunes the browser plays itself (no files), the organizer's own song, or none.
 MUSIC = ("musicbox", "harp", "upload", "none")
 MAX_GALLERY = 12
+# The invitation's functions (features): blocks guests use, each switched on or off, shown in `order` between
+# the gallery and the closing words. rsvp: a guest says how many are coming (0-10); outfit: the colours to wear
+# (each a colour, an optional photo and a title per language); wishes: guests write a wish; photos: guests
+# upload photos (the "photo hunter"). Wishes and photos show once the organizer approves them (InviteWish,
+# InvitePhoto); replies to the RSVP only to the organizer (InviteRsvp).
+FEATURES = ("rsvp", "outfit", "wishes", "photos")
+MAX_OUTFITS = 12
 
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -333,6 +341,61 @@ FILE_FIELDS = {
 UNKNOWN_FILE = {"image": "Unknown picture.", "audio": "Unknown song.", "svg": "Unknown SVG."}
 
 
+def default_features():
+    return {
+        "order": list(FEATURES),
+        "rsvp": {"enabled": False},
+        "outfit": {"enabled": False, "items": []},
+        "wishes": {"enabled": False},
+        "photos": {"enabled": False},
+    }
+
+
+_outfit_title = _text(60)
+
+
+def _features(value, files):
+    """The functions block: missing keys get their defaults (all off); an outfit item needs a colour and a
+    title (in either language), and its photo must be one of this invite's pictures."""
+    given = _object(value, "features")
+    features = default_features()
+    if "order" in given:
+        order = given["order"]
+        if not isinstance(order, list) or not all(isinstance(k, str) for k in order) or sorted(order) != sorted(FEATURES):
+            raise ValidationError({"features.order": f"List each of: {', '.join(FEATURES)}, once."})
+        features["order"] = list(order)
+    for key in FEATURES:
+        block = _object(given.get(key), f"features.{key}")
+        if "enabled" in block:
+            features[key]["enabled"] = _bool(block["enabled"], f"features.{key}.enabled")
+    outfit = _object(given.get("outfit"), "features.outfit")
+    items = []
+    for i, item in enumerate(_list(outfit.get("items"), "features.outfit.items", MAX_OUTFITS)):
+        where = f"features.outfit.items.{i}"
+        item = _object(item, where)
+        image = item.get("image")
+        if image is not None and (not _is_id(image) or files.get(image) != "image"):
+            raise ValidationError({f"{where}.image": UNKNOWN_FILE["image"]})
+        entry = {
+            "color": _color(item.get("color"), f"{where}.color"),
+            "image": image,
+            "title_km": _outfit_title(item.get("title_km"), f"{where}.title_km"),
+            "title_en": _outfit_title(item.get("title_en"), f"{where}.title_en"),
+        }
+        if not entry["title_km"] and not entry["title_en"]:
+            raise ValidationError({f"{where}.title_km": "Give it a title."})
+        items.append(entry)
+    features["outfit"]["items"] = items
+    return features
+
+
+def feature_on(config, key):
+    """Whether a (published) design has the function `key` switched on."""
+    features = (upgrade(config) or {}).get("features") if isinstance(config, dict) else None
+    block = features.get(key) if isinstance(features, dict) else None
+    return isinstance(block, dict) and block.get("enabled") is True
+
+
 def template_for(event):
     """The invite template an event's type uses."""
     kind = getattr(event, "event_type", None)
@@ -410,6 +473,7 @@ def default_config(event=None):
             config[section][key] = [] if many else None
     config["content"]["bank_qrs"] = []
     config["animation"]["intro"] = None
+    config["features"] = default_features()
     if config["template"] in TEMPLATE_DEFAULTS:
         looks, title, programme = TEMPLATE_DEFAULTS[config["template"]]
         for section, values in looks.items():
@@ -549,6 +613,7 @@ def clean_config(data, files, event=None, bank_qr_ids=frozenset(), legacy_bank_i
         (data.get("content") or {}).get("bank_qrs"), files, bank_qr_ids, legacy_bank_images,
     )
     config["animation"]["intro"] = _intro(animation.get("intro"), openings)
+    config["features"] = _features(data.get("features"), files)
     return config
 
 
@@ -625,4 +690,8 @@ def file_ids_in(config):
             elif value is not None:
                 ids.add(value)
     ids.update(qr.get("image") for qr in config.get("content", {}).get("bank_qrs") or [] if isinstance(qr, dict) and qr.get("image"))
+    features = config.get("features")
+    outfit = features.get("outfit") if isinstance(features, dict) else None
+    items = outfit.get("items") if isinstance(outfit, dict) else None
+    ids.update(item["image"] for item in items or [] if isinstance(item, dict) and _is_id(item.get("image")))
     return ids

@@ -5,7 +5,7 @@ import type { ApiPublicInvite } from '@/api/types'
 import InvitationView from '@/components/invite/InvitationView.vue'
 import InviteLoader from '@/components/invite/InviteLoader.vue'
 import { BOOT_NEUTRAL, paintBrowser, restoreBrowser } from '@/invite/browserColor'
-import { viewIn, withDefaults as fillDefaults } from '@/invite/config'
+import { FEATURES, viewIn, withDefaults as fillDefaults, type Feature } from '@/invite/config'
 import { inviteLabels } from '@/invite/labels'
 import { fetchInvite, firstAssets, forget, isNotFound, preloadImage, readSaved, save } from '@/invite/load'
 
@@ -23,6 +23,11 @@ const fromQuery = (key: string) => {
   return typeof value === 'string' ? value.trim().slice(0, 80) : ''
 }
 const guestName = computed(() => ({ en: fromQuery('guest_name_en'), km: fromQuery('guest_name_kh') }))
+// Opened at one of its functions, from a link or printed QR code: ?to=photos (or rsvp, wishes, outfit).
+const jumpTo = computed(() => {
+  const to = fromQuery('to')
+  return (FEATURES as readonly string[]).includes(to) ? (to as Feature) : null
+})
 const config = computed(() => (invite.value ? fillDefaults(invite.value) : null))
 // The intro animation it plays (animation.intro), by id as InvitationView takes it.
 const openings = computed(() => (invite.value?.opening ? { [String(invite.value.opening.id)]: invite.value.opening } : null))
@@ -141,7 +146,7 @@ onMounted(() => {
 <template>
   <div class="public-invite" :style="{ '--page': barColor }">
     <Transition name="reveal">
-      <InvitationView v-if="state === 'ready' && config" :config="config" :images="invite!.images" :bank-qr-files="invite!.bank_qr_files" :ornaments="invite!.ornaments" :event="invite!.event" :guest-name="guestName" :openings="openings" @opened="opened = true" @closed="opened = false" />
+      <InvitationView v-if="state === 'ready' && config" :config="config" :images="invite!.images" :bank-qr-files="invite!.bank_qr_files" :ornaments="invite!.ornaments" :event="invite!.event" :guest-name="guestName" :openings="openings" :slug="slug" :jump-to="jumpTo" @opened="opened = true" @closed="opened = false" />
     </Transition>
     <!-- While loading: a gold ring filling as the invitation, its fonts and first pictures arrive. -->
     <Transition name="loader">

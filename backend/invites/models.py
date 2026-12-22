@@ -196,3 +196,85 @@ def _delete_opening_files(sender, instance, **kwargs):
         return
     for name in files:
         default_storage.delete(f"{instance.folder}/{name}")
+
+
+# What guests send through the invitation's functions (its design's `features`, see invites/config.py). No
+# guest logs in: these come from anyone with the link, throttled per address (invites.guest_views).
+
+
+class InviteRsvp(models.Model):
+    """A guest's reply to the RSVP: how many are coming (0: they can't come), and their name if given.
+    Only the organizer sees replies. `token` stays with the guest's browser, so they can change their reply."""
+
+    invite = models.ForeignKey(EInvite, on_delete=models.CASCADE, related_name="rsvps")
+    name = models.CharField(max_length=100, blank=True)
+    count = models.PositiveSmallIntegerField()
+    token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at", "-id"]
+
+    def __str__(self):
+        return f"{self.name or 'Guest'}: {self.count}"
+
+
+class InviteWish(models.Model):
+    """A guest's wish: a little formatted text (sanitised by invites.richtext), shown on the invitation once
+    the organizer approves it."""
+
+    invite = models.ForeignKey(EInvite, on_delete=models.CASCADE, related_name="wishes")
+    name = models.CharField(max_length=60, blank=True)
+    body = models.TextField()
+    approved = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-id"]
+
+    def __str__(self):
+        return f"Wish from {self.name or 'a guest'}"
+
+
+def guest_photo_path(instance, filename):
+    ext = filename.rsplit(".", 1)[-1].lower()
+    return f"invites/{instance.invite.event_id}/guests/{uuid.uuid4().hex}.{ext}"
+
+
+class InvitePhoto(models.Model):
+    """A photo a guest uploaded (the "photo hunter"), shown on the invitation once the organizer approves it.
+
+    Two files: `display`, a smaller WebP the guest's browser drew (so it carries no metadata), on the public
+    storage, which is what guests see; and `original`, the photo exactly as taken (full size, with its
+    rotation and other metadata), on the private storage, which only the organizer downloads."""
+
+    invite = models.ForeignKey(EInvite, on_delete=models.CASCADE, related_name="guest_photos")
+    name = models.CharField(max_length=60, blank=True)
+    display = models.FileField(upload_to=guest_photo_path)
+    original = models.FileField(storage=private_storage, upload_to=guest_photo_path)
+    # Drawn in the guest's browser too: a smaller copy for the grid (at most 640px), and a tiny one (a data: URL,
+    # some hundred bytes) shown blurred while the grid's copy loads. Photos sent before these have neither.
+    thumb = models.FileField(upload_to=guest_photo_path, blank=True)
+    blur = models.TextField(blank=True)
+    original_type = models.CharField(max_length=40, blank=True)
+    width = models.PositiveSmallIntegerField(default=0)
+    height = models.PositiveSmallIntegerField(default=0)
+    approved = models.BooleanField(default=False)
+    # Given to the browser that sent it (and only to it): that guest sees it while it waits, and may delete it.
+    token = models.UUIDField(default=uuid.uuid4, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-id"]
+
+    def __str__(self):
+        return self.display.name
+
+
+@receiver(post_delete, sender=InvitePhoto)
+def _delete_guest_photo_files(sender, instance, **kwargs):
+    """Both files go with the photo, also when the invite or its event is deleted (cascade)."""
+    for file in (instance.display, instance.original, instance.thumb):
+        if file:
+            file.delete(save=False)

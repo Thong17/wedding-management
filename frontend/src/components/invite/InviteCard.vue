@@ -1,14 +1,22 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch, type Directive } from 'vue'
 import { bankQrRefused } from '@/invite/bankQr'
-import type { BankQrFiles, InviteConfig, InviteImages, InviteView, OpenBankQr, OrnateArea } from '@/invite/config'
+import type { BankQrFiles, Feature, InviteConfig, InviteImages, InviteView, OpenBankQr, OrnateArea } from '@/invite/config'
 import { formatInviteDate, formatInviteTime, type InviteLabels } from '@/invite/labels'
 import { isCustomDesign } from '@/invite/customOrnaments'
+import { useGuestPhotos } from '@/invite/guestPhotos'
+import { useGuestWishes } from '@/invite/guestWishes'
 import InviteBackdropNumber from './InviteBackdropNumber.vue'
 import InviteCountdown from './InviteCountdown.vue'
 import InviteDivider from './InviteDivider.vue'
 import InviteMap from './InviteMap.vue'
+import InviteOutfit from './InviteOutfit.vue'
+import InvitePhotos from './InvitePhotos.vue'
+import InvitePhotoWall from './InvitePhotoWall.vue'
+import InviteWishWall from './InviteWishWall.vue'
 import InviteRoad from './InviteRoad.vue'
+import InviteRsvp from './InviteRsvp.vue'
+import InviteWishes from './InviteWishes.vue'
 
 /**
  * The invitation itself: greeting, the couple, the event's date (and venue without a programme), message,
@@ -31,8 +39,12 @@ const props = withDefaults(
     active?: boolean
     /** The opening has finished: heavier work (the programme road's scroll animation) waits for this. */
     settled?: boolean
+    /** The published invitation's link name, for its functions to send to (RSVP, wishes, photos); none in a preview. */
+    slug?: string | null
+    /** The guest's name from the link, in the language shown: filled in on the functions' forms. */
+    guestName?: string
   }>(),
-  { active: true, settled: true, bankQrFiles: () => ({}) },
+  { active: true, settled: true, bankQrFiles: () => ({}), slug: null, guestName: '' },
 )
 
 const design = computed(() => props.config.design)
@@ -51,6 +63,20 @@ const latinNames = computed(() => !!props.config.content.backdrop_number && !/[\
 const img = (id: number | null) => (id != null ? props.images[String(id)] ?? null : null)
 const hero = computed(() => img(props.content.hero_photo))
 const gallery = computed(() => props.content.gallery.map((id) => img(id)).filter((u): u is string => !!u))
+// The functions switched on (an outfit only with something to show), in the organizer's order.
+const features = computed(() => {
+  const f = props.config.features
+  return f.order.filter((key) => f[key].enabled && (key !== 'outfit' || f.outfit.items.length > 0))
+})
+// The guest's name is asked once, in the first of the functions that sends it (the others use the same name).
+const nameIn = computed(() => features.value.find((key) => key !== 'outfit'))
+// The approved wishes and the photo hunter's approved photos: at the very bottom, each once there is one.
+const wishStore = computed(() => (props.slug && features.value.includes('wishes') ? useGuestWishes(props.slug) : null))
+const showWishWall = computed(() => !!wishStore.value?.wishes.value.length)
+const photoStore = computed(() => (props.slug && features.value.includes('photos') ? useGuestPhotos(props.slug) : null))
+const showPhotoWall = computed(() => !!photoStore.value?.approved.value.length)
+const featureTitle = (key: Feature) =>
+  ({ rsvp: props.labels.rsvpTitle, outfit: props.labels.outfitTitle, wishes: props.labels.wishesTitle, photos: props.labels.photosTitle })[key]
 // The thank-you and apology notes: the couple's own words, or the language's default wording.
 const thanks = computed(() => props.content.thanks || props.labels.defaultThanks)
 const apology = computed(() => props.content.apology || props.labels.defaultApology)
@@ -279,6 +305,19 @@ onBeforeUnmount(() => observer?.disconnect())
       </div>
     </section>
 
+    <!-- The functions guests use, in the organizer's order; each has an anchor, so a link (or a printed QR code)
+         can open the invitation straight at one: /e-invite/<slug>?to=photos. -->
+    <section v-for="key in features" :id="`invite-${key}`" :key="key" class="feature" :class="key">
+      <InviteDivider v-if="design.gold_dividers" :variant="design.ornate_style" v-reveal="0" />
+      <h2 v-reveal="0" class="small-caps">{{ featureTitle(key) }}</h2>
+      <div v-reveal="1" class="feature-body">
+        <InviteRsvp v-if="key === 'rsvp'" :slug="slug" :labels="labels" :link-name="guestName" :hide-name="nameIn !== key" />
+        <InviteOutfit v-else-if="key === 'outfit'" :items="config.features.outfit.items" :images="images" :language="lang" @open-photo="(photos, i) => emit('openPhoto', photos, i)" />
+        <InviteWishes v-else-if="key === 'wishes'" :slug="slug" :labels="labels" :link-name="guestName" :hide-name="nameIn !== key" />
+        <InvitePhotos v-else :slug="slug" :labels="labels" :link-name="guestName" :hide-name="nameIn !== key" @open-photo="(photos, i) => emit('openPhoto', photos, i)" />
+      </div>
+    </section>
+
     <!-- The very bottom: the thank-you note, the apology note (for not inviting in person), then the bank QR codes for gifts.
          Tapping a code opens it full size, to save and scan in a banking app. -->
     <section class="closing">
@@ -308,6 +347,22 @@ onBeforeUnmount(() => observer?.disconnect())
           </button>
         </div>
         <p v-reveal="3" class="gift-hint">{{ labels.giftHint }}</p>
+      </div>
+    </section>
+
+    <!-- At the very bottom (below the gift QR codes): the approved wishes, then the guests' approved photos. -->
+    <section v-if="slug && showWishWall" id="invite-wish-wall" class="feature wish-wall">
+      <InviteDivider v-if="design.gold_dividers" :variant="design.ornate_style" v-reveal="0" />
+      <h2 v-reveal="0" class="small-caps">{{ labels.wishWallTitle }}</h2>
+      <div v-reveal="1" class="feature-body">
+        <InviteWishWall :slug="slug" :labels="labels" :language="lang" />
+      </div>
+    </section>
+    <section v-if="slug && showPhotoWall" id="invite-photo-wall" class="feature photo-wall">
+      <InviteDivider v-if="design.gold_dividers" :variant="design.ornate_style" v-reveal="0" />
+      <h2 v-reveal="0" class="small-caps">{{ labels.photoWallTitle }}</h2>
+      <div v-reveal="1" class="feature-body">
+        <InvitePhotoWall :slug="slug" :labels="labels" @open-photo="(photos, i) => emit('openPhoto', photos, i)" />
       </div>
     </section>
   </article>
@@ -570,6 +625,11 @@ onBeforeUnmount(() => observer?.disconnect())
   width: fit-content;
 }
 
+.feature { margin-top: clamp(28px, 6cqi, 56px); display: flex; flex-direction: column; align-items: center; gap: 16px; scroll-margin-top: 76px; }
+/* Inset from the card's edges, as the programme's panels are. */
+.feature-body { display: flex; justify-content: center; width: 100%; box-sizing: border-box; padding-inline: clamp(12px, 3.5cqi, 28px); }
+/* The outfit row runs the full width (it insets its looks itself). */
+.feature.outfit .feature-body { padding-inline: 0; }
 .gallery { margin-top: clamp(28px, 6cqi, 56px); display: flex; flex-direction: column; align-items: center; gap: 16px; }
 .grid { display: grid; width: 100%; gap: 10px; grid-template-columns: repeat(2, 1fr); }
 .thumb { padding: 0; border: 0; background: none; border-radius: var(--r-sm); overflow: hidden; cursor: zoom-in; aspect-ratio: 1; }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { InviteAudio, saveSoundPreference, soundPreference, type SoundSettings } from '@/invite/audio'
-import { particleColor, particleCount, particleKinds, particleScale, viewIn, type BankQrFiles, type OpenBankQr, type InviteConfig, type InviteImages, type InviteLanguage, type InviteOpenings, type InviteOrnaments } from '@/invite/config'
+import { particleColor, particleCount, particleKinds, particleScale, viewIn, type BankQrFiles, type Feature, type OpenBankQr, type InviteConfig, type InviteImages, type InviteLanguage, type InviteOpenings, type InviteOrnaments } from '@/invite/config'
 import { CUSTOM_DIVIDER, customOrnamentLook, isCustomDesign } from '@/invite/customOrnaments'
 import { FONT_PAIRINGS, loadFonts } from '@/invite/fonts'
 import { lastFrame } from '@/invite/frames'
@@ -42,8 +42,15 @@ const props = withDefaults(
     guestName?: { en?: string; km?: string } | null
     /** Library animations by id: the one animation.intro names plays first. */
     openings?: InviteOpenings | null
+    /** The published invitation's link name: its functions (RSVP, wishes, photos) send to it. None in a preview. */
+    slug?: string | null
+    /**
+     * Open straight at one of the functions (a link or printed QR code, ?to=photos): no intro or cover, the
+     * invitation open and scrolled to it.
+     */
+    jumpTo?: Feature | null
   }>(),
-  { bankQrFiles: null, ornaments: null, event: null, startOpen: false, language: null, guestName: null, openings: null },
+  { bankQrFiles: null, ornaments: null, event: null, startOpen: false, language: null, guestName: null, openings: null, slug: null, jumpTo: null },
 )
 // The intro animation from the library: its frames play first (before the cover, or the invitation), and its
 // end scene stays behind the invitation. Not known (yet): no intro.
@@ -76,7 +83,8 @@ const emit = defineEmits<{ opened: []; closed: [] }>()
  */
 type Phase = 'intro' | 'intro-out' | 'intro-back' | 'cover' | 'opening' | 'open' | 'closing'
 const firstPhase = (): Phase => (intro.value ? 'intro' : hasCover.value ? 'cover' : 'open')
-const phase = ref<Phase>(props.startOpen ? 'open' : firstPhase())
+const jumping = computed(() => !!props.jumpTo && props.config.features[props.jumpTo]?.enabled)
+const phase = ref<Phase>(props.startOpen || jumping.value ? 'open' : firstPhase())
 const introShown = computed(() => phase.value === 'intro' || phase.value === 'intro-out' || phase.value === 'intro-back')
 const coverShown = computed(() => phase.value === 'cover' || phase.value === 'opening' || phase.value === 'closing')
 // The invitation rises into view only when it is revealed by the opening, not when shown directly.
@@ -98,6 +106,11 @@ function switchLanguage() {
 }
 const labels = computed(() => inviteLabels(language.value, props.config.template))
 const content = computed(() => viewIn(props.config, language.value, props.event))
+// The guest's name from the link, in the language shown (else the other), for the functions' forms.
+const guestNameShown = computed(() => {
+  const given = props.guestName
+  return (language.value === 'km' ? given?.km || given?.en : given?.en || given?.km) ?? ''
+})
 
 // Sound: the chime as it opens and closes, and the background music. Created on the first tap (browsers
 // allow sound only after one); the guest's on / off choice is kept on their phone.
@@ -462,6 +475,18 @@ function onTouchMove(event: TouchEvent) {
     touchY = y
   }
 }
+// Opened straight at a function: the page shows it, and keeps it there while what is above it loads (pictures, the
+// wishes) and the page grows, until the guest scrolls themselves.
+const JUMP_SETTLE_MS = [0, 250, 700, 1500, 3000]
+onMounted(() => {
+  if (!jumping.value) return
+  emit('opened')
+  let moved = false
+  const stop = () => (moved = true)
+  for (const type of ['wheel', 'touchstart', 'keydown'] as const) root.value?.addEventListener(type, stop, { once: true, passive: true })
+  const show = () => !moved && root.value?.querySelector(`#invite-${props.jumpTo}`)?.scrollIntoView({ block: 'start' })
+  for (const ms of JUMP_SETTLE_MS) setTimeout(() => requestAnimationFrame(show), ms)
+})
 onMounted(() => {
   root.value?.addEventListener('wheel', onWheel, { passive: false })
   root.value?.addEventListener('touchstart', onTouchStart, { passive: true })
@@ -570,6 +595,8 @@ defineExpose({ replay, close, phase, language })
           :text-font="pairing.text"
           :active="phase === 'open' || phase === 'opening' || phase === 'closing' || handover"
           :settled="phase === 'open'"
+          :slug="slug"
+          :guest-name="guestNameShown"
           @open-qr="bankQr = $event"
           @open-photo="openPhoto"
         />
