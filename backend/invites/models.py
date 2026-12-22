@@ -151,7 +151,15 @@ class OpeningStyle(models.Model):
     background = models.FileField(upload_to=opening_layer_path, blank=True)
     left_decor = models.FileField(upload_to=opening_layer_path, blank=True)
     right_decor = models.FileField(upload_to=opening_layer_path, blank=True)
-    status = models.CharField(max_length=5, choices=Status.choices, default=Status.DRAFT)
+    # A layer uploaded as an animation is also kept as its frames, played by the page (so it starts as the
+    # invitation shows and rewinds as the intro comes back): layer name ("background", "left", "right") →
+    # {"token", "count", "ext", "durations": [ms per frame], "loops" (0: forever), "smooth" (forward then
+    # back)}. The frames are `<folder>/<layer>-<token>-f<n>.<ext>`; the layer's file above is its frame 0.
+    layer_frames = models.JSONField(default=dict, blank=True)
+    # How the left and right decorations come in as the invitation shows and go as the intro comes back:
+    # "left"/"right" → {"enter", "exit"}, each "none", "fade" or "slide" (to and from its own side).
+    decor_motion = models.JSONField(default=dict, blank=True)
+    status =models.CharField(max_length=5, choices=Status.choices, default=Status.DRAFT)
     # Offered in the invite designer. Unticked, invites already using it keep playing it.
     active = models.BooleanField(default=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")

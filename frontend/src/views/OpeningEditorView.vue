@@ -14,6 +14,8 @@ import InvitationView from '@/components/invite/InvitationView.vue'
 import InviteImagePicker from '@/components/invite/InviteImagePicker.vue'
 import InvitePreviewFrame from '@/components/invite/InvitePreviewFrame.vue'
 import { withDefaults as fillDefaults, type PreviewDevice } from '@/invite/config'
+import { MAX_LAYER_FRAMES, canExplode, explodeAnimation, frameSetToken, isAnimated } from '@/invite/animated'
+import type { DecorMove } from '@/invite/config'
 import { convertPicture, eachLimited, framesInOrder } from '@/invite/frames'
 import { confirmDialog } from '@/utils/confirmDialog'
 import { useOwnCrumb } from '@/utils/pageCrumb'
@@ -143,22 +145,80 @@ const cancelUpload = () => abort?.abort()
 // it must be see-through somewhere (an opaque picture would hide the words).
 type Layer = 'background' | 'left' | 'right'
 const layerBusy = ref<Layer | null>(null)
+// An animated picture is taken apart here into its frames, which the page plays itself (InviteDecor): its
+// progress, while it is converted and sent.
+const layerProgress = ref<{ done: number; total: number } | null>(null)
 async function pickLayer(layer: Layer, file: File) {
   if (!style.value) return
+  const id = style.value.id
   layerBusy.value = layer
+  layerProgress.value = null
   try {
+    let animation = null
+    if (isAnimated(new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer()))) {
+      if (!canExplode()) {
+        toast(t('openings.needsChrome'), 'error')
+        return
+      }
+      try {
+        animation = await explodeAnimation(file, (done, total) => (layerProgress.value = { done, total: total * 2 }))
+      } catch (err) {
+        if (err instanceof Error && err.message === 'too many frames') {
+          toast(t('openings.tooManyFrames', { n: MAX_LAYER_FRAMES }), 'error')
+          return
+        }
+        if (!(err instanceof Error && err.message === 'not animated')) throw err
+      }
+    }
+    if (animation) {
+      if (layer === 'background' && !animation.transparent) {
+        toast(t('openings.overlayOpaque'), 'error')
+        return
+      }
+      const { frames, durations } = animation
+      const token = frameSetToken()
+      let sent = 0
+      await eachLimited(frames.length, 4, async (n) => {
+        await openingsApi.uploadLayerFrame(id, layer, token, n, frames[n]!)
+        layerProgress.value = { done: frames.length + ++sent, total: frames.length * 2 }
+      })
+      take(await openingsApi.finishLayer(id, layer, token, durations, frames[0]!))
+      replay()
+      return
+    }
     const { blob, transparent } = await convertPicture(file, { alpha: true })
     if (layer === 'background' && !transparent) {
       toast(t('openings.overlayOpaque'), 'error')
       return
     }
-    take(await openingsApi.uploadLayer(style.value.id, layer, blob))
+    take(await openingsApi.uploadLayer(id, layer, blob))
   } catch (err) {
     showErrors(err)
   } finally {
     layerBusy.value = null
+    layerProgress.value = null
   }
 }
+// How an animated layer plays, and how a decoration comes in and goes: saved at once, then played again.
+async function setLayer(layer: Layer, data: { loops?: number; smooth?: boolean; enter?: DecorMove; exit?: DecorMove }) {
+  if (!style.value) return
+  try {
+    take(await openingsApi.setLayer(style.value.id, layer, data))
+    replay()
+  } catch (err) {
+    showErrors(err)
+  }
+}
+function setLoops(layer: Layer, e: Event) {
+  const value = Number((e.target as HTMLInputElement).value)
+  if (Number.isInteger(value) && value >= 0 && value <= 1000) void setLayer(layer, { loops: value })
+}
+const layerPickers = computed(() => [
+  { layer: 'background' as const, label: t('openings.background') },
+  { layer: 'left' as const, label: t('openings.leftDecor') },
+  { layer: 'right' as const, label: t('openings.rightDecor') },
+])
+const motionOptions = computed(() => (['none', 'fade', 'slide'] as const).map((value) => ({ value, label: t(`openings.motion.${value}`) })))
 async function clearLayer(layer: Layer) {
   if (!style.value) return
   try {
@@ -346,9 +406,34 @@ watch(
             <div class="stack">
               <p class="muted small">{{ style ? t('openings.endSceneHint') : t('openings.endSceneLater') }}</p>
               <template v-if="style">
-                <InviteImagePicker :label="t('openings.background')" :url="style.background" :busy="layerBusy === 'background'" accept="image/png,image/webp" contain @pick="pickLayer('background', $event)" @clear="clearLayer('background')" />
-                <InviteImagePicker :label="t('openings.leftDecor')" :url="style.left" :busy="layerBusy === 'left'" accept="image/png,image/webp" contain @pick="pickLayer('left', $event)" @clear="clearLayer('left')" />
-                <InviteImagePicker :label="t('openings.rightDecor')" :url="style.right" :busy="layerBusy === 'right'" accept="image/png,image/webp" contain @pick="pickLayer('right', $event)" @clear="clearLayer('right')" />
+                <p class="muted small">{{ t('openings.animatedHint') }}</p>
+                <div v-for="{ layer, label } in layerPickers" :key="layer" class="layer">
+                  <InviteImagePicker :label="label" :url="style[layer]" :busy="layerBusy === layer" accept="image/png,image/webp,image/gif" contain @pick="pickLayer(layer, $event)" @clear="clearLayer(layer)" />
+                  <div v-if="layerBusy === layer && layerProgress" class="progress" role="progressbar" :aria-valuenow="layerProgress.done" :aria-valuemax="layerProgress.total">
+                    <span :style="{ width: `${(100 * layerProgress.done) / layerProgress.total}%` }" />
+                  </div>
+                  <div v-if="style[`${layer}_frames`]" class="layer-settings">
+                    <p class="muted small">{{ t('openings.decorFrames', { n: style[`${layer}_frames`]!.count }) }}</p>
+                    <label>
+                      {{ t('openings.loops') }}
+                      <input type="number" min="0" max="1000" step="1" :value="style[`${layer}_frames`]!.loops" @change="setLoops(layer, $event)" />
+                    </label>
+                    <label class="check">
+                      <input type="checkbox" :checked="style[`${layer}_frames`]!.smooth" @change="setLayer(layer, { smooth: ($event.target as HTMLInputElement).checked })" />
+                      {{ t('openings.smoothLoop') }}
+                    </label>
+                  </div>
+                  <div v-if="layer !== 'background' && style[layer]" class="layer-settings row wrap">
+                    <label class="motion">
+                      {{ t('openings.enter') }}
+                      <AppSelect :model-value="style[`${layer}_motion`]?.enter ?? 'fade'" :options="motionOptions" @update:model-value="setLayer(layer, { enter: $event as DecorMove })" />
+                    </label>
+                    <label class="motion">
+                      {{ t('openings.exit') }}
+                      <AppSelect :model-value="style[`${layer}_motion`]?.exit ?? 'fade'" :options="motionOptions" @update:model-value="setLayer(layer, { exit: $event as DecorMove })" />
+                    </label>
+                  </div>
+                </div>
               </template>
             </div>
           </details>
@@ -406,6 +491,10 @@ watch(
 .slider { padding: 0; min-height: 0; accent-color: var(--c-primary); }
 .progress { height: 8px; border-radius: 999px; background: var(--c-border); overflow: hidden; }
 .progress span { display: block; height: 100%; background: var(--c-primary); transition: width 0.2s ease; }
+.layer { display: flex; flex-direction: column; gap: 8px; }
+.layer-settings { display: flex; flex-direction: column; gap: 8px; padding-left: 12px; border-left: 2px solid var(--c-border); }
+.layer-settings.row { flex-direction: row; }
+.motion { flex: 1; min-width: 140px; }
 .field-error { color: var(--c-danger); font-size: 0.85rem; }
 .preview { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
 .preview-bar { gap: 6px; flex-wrap: wrap; }

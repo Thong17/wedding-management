@@ -318,6 +318,27 @@ export interface InviteOpening {
   background: string | null
   left: string | null
   right: string | null
+  /** A layer uploaded as an animation: its frames, played by the page (null: a still picture, or none). */
+  background_frames?: LayerFrames | null
+  left_frames?: LayerFrames | null
+  right_frames?: LayerFrames | null
+  /** How the left and right decorations come in as the invitation shows, and go as the intro comes back. */
+  left_motion?: DecorMotion
+  right_motion?: DecorMotion
+}
+/** An end-scene layer's animation: `frames_url` with "{n}" (0 first), each frame's length in ms, how many
+ * times it plays (0: forever) and whether it plays forward then back (smooth). */
+export interface LayerFrames {
+  frames_url: string
+  count: number
+  durations: number[]
+  loops: number
+  smooth: boolean
+}
+export type DecorMove = 'none' | 'fade' | 'slide'
+export interface DecorMotion {
+  enter: DecorMove
+  exit: DecorMove
 }
 /** Library opening animations by id (as a string key). */
 export type InviteOpenings = Record<string, InviteOpening>

@@ -1,4 +1,5 @@
 import base64
+import json
 import os
 import shutil
 import tempfile
@@ -215,3 +216,94 @@ class OpeningTests(TempBankQrStorage, APITestCase):
         draft["design"] = {**design, "reveal_effect": "scale", "reveal_sequence": False}
         res = self.client.put(self.invite_url, {"draft": draft, "revision": current["revision"]}, format="json")
         self.assertEqual((res.data["draft"]["design"]["reveal_effect"], res.data["draft"]["design"]["reveal_sequence"]), ("scale", False))
+
+    # An end-scene layer uploaded as an animation: kept as its frames, played by the page.
+
+    def layer_frame(self, pk, layer, token, n, data=WEBP, name="f.webp"):
+        url = reverse("opening-layer-frame", args=[pk, layer, token, n])
+        return self.client.put(url, {"frame": SimpleUploadedFile(name, data)}, format="multipart")
+
+    def finish_layer(self, pk, layer, token, durations):
+        body = {"token": token, "durations": json.dumps(durations), "image": SimpleUploadedFile("f0.webp", WEBP)}
+        return self.client.post(reverse("opening-layer-finish", args=[pk, layer]), body, format="multipart")
+
+    def layer_files(self, pk, layer):
+        folder = os.path.join(MEDIA, OpeningStyle.objects.get(pk=pk).folder)
+        return sorted(f for f in os.listdir(folder) if f.startswith(f"{layer}-"))
+
+    def test_an_animated_layer_is_kept_as_its_frames(self):
+        pk = self.ready()
+        token = "a1b2c3d4"
+        for n in range(3):
+            self.assertEqual(self.layer_frame(pk, "left", token, n).status_code, 201)
+        # Checked: the set's name, the frame's number and format, every frame there, their lengths.
+        self.assertEqual(self.layer_frame(pk, "left", "NOT-HEX", 0).status_code, 400)
+        self.assertEqual(self.layer_frame(pk, "left", token, 240).status_code, 400)
+        self.assertEqual(self.layer_frame(pk, "left", token, 3, JPEG, "f.jpg").status_code, 400)
+        self.assertEqual(self.layer_frame(pk, "nowhere", token, 0).status_code, 400)
+        self.assertIn("frames", self.finish_layer(pk, "left", token, [40, 40, 40, 40]).data)
+        self.assertIn("durations", self.finish_layer(pk, "left", token, [40]).data)
+        self.assertIn("durations", self.finish_layer(pk, "left", token, [40, 5, 40]).data)
+        self.assertIn("durations", self.finish_layer(pk, "left", token, [40, True, 40]).data)
+        res = self.finish_layer(pk, "left", token, [40, 60, 40])
+        self.assertEqual(res.status_code, 200)
+        frames = res.data["left_frames"]
+        self.assertEqual((frames["count"], frames["durations"], frames["loops"], frames["smooth"]), (3, [40, 60, 40], 0, False))
+        self.assertTrue(frames["frames_url"].endswith(f"/left-{token}-f{{n}}.webp"))
+        self.assertIsNotNone(res.data["left"])  # frame 0, the still shown first
+        self.assertIsNone(res.data["right_frames"])
+
+        # How it plays: checked, and kept when a new animation replaces it.
+        url = reverse("opening-layer", args=[pk, "left"])
+        self.assertEqual(self.client.patch(url, {"loops": -1}, format="json").status_code, 400)
+        self.assertEqual(self.client.patch(url, {"loops": 1001}, format="json").status_code, 400)
+        self.assertEqual(self.client.patch(url, {"smooth": "yes"}, format="json").status_code, 400)
+        res = self.client.patch(url, {"loops": 2, "smooth": True}, format="json")
+        self.assertEqual((res.data["left_frames"]["loops"], res.data["left_frames"]["smooth"]), (2, True))
+        self.assertEqual(self.client.patch(reverse("opening-layer", args=[pk, "right"]), {"loops": 2}, format="json").status_code, 400)
+        again = "e5f6a7b8"
+        for n in range(2):
+            self.layer_frame(pk, "left", again, n)
+        res = self.finish_layer(pk, "left", again, [50, 50])
+        self.assertEqual((res.data["left_frames"]["count"], res.data["left_frames"]["loops"], res.data["left_frames"]["smooth"]), (2, 2, True))
+        self.assertEqual([f for f in self.layer_files(pk, "left") if "-f" in f], [f"left-{again}-f0.webp", f"left-{again}-f1.webp"])
+
+        # The public page gets it too.
+        self.client.force_authenticate(self.owner)
+        res = self.save_invite({"intro": pk})
+        self.assertEqual(res.data["openings"][str(pk)]["left_frames"]["count"], 2)
+        self.client.force_authenticate(self.admin)
+
+        # A still picture in its place, or removing the layer, takes the frames away.
+        self.assertIsNone(self.layer(pk, "left").data["left_frames"])
+        self.assertEqual([f for f in self.layer_files(pk, "left") if "-f" in f], [])
+        for n in range(2):
+            self.layer_frame(pk, "left", token, n)
+        self.finish_layer(pk, "left", token, [50, 50])
+        res = self.client.delete(reverse("opening-layer", args=[pk, "left"]))
+        self.assertEqual((res.data["left"], res.data["left_frames"]), (None, None))
+        self.assertEqual(self.layer_files(pk, "left"), [])
+
+    def test_the_decorations_come_in_and_go_as_set(self):
+        pk = self.ready()
+        detail = self.client.get(reverse("opening", args=[pk])).data
+        self.assertEqual((detail["left_motion"], detail["right_motion"]), ({"enter": "fade", "exit": "fade"},) * 2)
+        url = reverse("opening-layer", args=[pk, "left"])
+        self.assertEqual(self.client.patch(url, {"enter": "spin"}, format="json").status_code, 400)
+        self.assertEqual(self.client.patch(reverse("opening-layer", args=[pk, "background"]), {"enter": "slide"}, format="json").status_code, 400)
+        res = self.client.patch(url, {"enter": "slide"}, format="json")
+        self.assertEqual(res.data["left_motion"], {"enter": "slide", "exit": "fade"})
+        res = self.client.patch(url, {"exit": "none"}, format="json")
+        self.assertEqual((res.data["left_motion"], res.data["right_motion"]), ({"enter": "slide", "exit": "none"}, {"enter": "fade", "exit": "fade"}))
+        # Both at once.
+        res = self.client.patch(reverse("opening-layer", args=[pk, "right"]), {"enter": "none", "exit": "slide"}, format="json")
+        self.assertEqual(res.data["right_motion"], {"enter": "none", "exit": "slide"})
+
+    def test_a_deleted_animation_takes_its_decoration_frames(self):
+        pk = self.ready()
+        for n in range(2):
+            self.layer_frame(pk, "right", "abcdef12", n)
+        self.finish_layer(pk, "right", "abcdef12", [40, 40])
+        folder = os.path.join(MEDIA, OpeningStyle.objects.get(pk=pk).folder)
+        self.assertEqual(self.client.delete(reverse("opening", args=[pk])).status_code, 204)
+        self.assertFalse(os.path.exists(folder) and os.listdir(folder))

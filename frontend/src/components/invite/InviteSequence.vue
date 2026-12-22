@@ -1,30 +1,7 @@
-<script lang="ts">
-/** Frames loaded on this page, by address: kept across the player coming and going (see loadMore). */
-const FRAMES = new Map<string, HTMLImageElement>()
-/** Each frame's one load, shared by every player on the page (two can show at once: the designer's side
- * preview and its full-screen Preview), each told when it is done (true if it loaded). */
-const LOADS = new Map<string, Promise<boolean>>()
-function loadFrame(url: string): Promise<boolean> {
-  let load = LOADS.get(url)
-  if (!load) {
-    const img = new Image()
-    img.decoding = 'async'
-    FRAMES.set(url, img)
-    load = new Promise<boolean>((resolve) => {
-      img.onload = () => (img.decode ? img.decode().then(() => resolve(true), () => resolve(true)) : resolve(true))
-      img.onerror = () => resolve(false)
-    })
-    img.src = url
-    LOADS.set(url, load)
-  }
-  return load
-}
-</script>
-
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { InviteOpening } from '@/invite/config'
-import { frameAt, frameUrl } from '@/invite/frames'
+import { frameAt, frameUrl, keptFrame, loadFrame } from '@/invite/frames'
 import type { InviteLabels } from '@/invite/labels'
 
 /**
@@ -52,7 +29,7 @@ const count = computed(() => Math.max(1, props.opening.frame_count))
 const scrolls = computed(() => props.opening.playback === 'scroll')
 
 // The frames, loaded in order, a few at a time; `ready[n]` once decoded. Loaded frames are kept for the page
-// (FRAMES), so the player coming back (the close button) has them at once, rather than drawing each one as it
+// (frames.ts keeps them), so the player coming back (the close button) has them at once, rather than drawing each one as it
 // arrives, which would show the sequence playing forwards before it plays back.
 const frames: HTMLImageElement[] = []
 const ready: boolean[] = []
@@ -68,7 +45,7 @@ function loadMore() {
   while (!disposed && loading < 6 && nextToLoad < count.value) {
     const n = nextToLoad++
     const url = frameUrl(template, n)
-    const kept = FRAMES.get(url)
+    const kept = keptFrame(url)
     if (kept?.complete) {
       // Loaded before (or failed before: then it stays missing, and the nearest earlier frame shows).
       frames[n] = kept
@@ -76,7 +53,7 @@ function loadMore() {
       continue
     }
     const load = loadFrame(url)
-    frames[n] = FRAMES.get(url)!
+    frames[n] = keptFrame(url)!
     loading++
     load.then((ok) => {
       if (disposed || gen !== generation) return

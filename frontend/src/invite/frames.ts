@@ -23,6 +23,29 @@ export function frameAt(progress: number, count: number): number {
   return Math.min(count - 1, Math.floor(progress * (count - 1) + 0.5))
 }
 
+/** Frames loaded on this page, by address: kept across players coming and going (the intro, the decorations). */
+const FRAMES = new Map<string, HTMLImageElement>()
+/** Each frame's one load, shared by every player on the page (two can show at once: the designer's side
+ * preview and its full-screen Preview), each told when it is done (true if it loaded). */
+const LOADS = new Map<string, Promise<boolean>>()
+export function loadFrame(url: string): Promise<boolean> {
+  let load = LOADS.get(url)
+  if (!load) {
+    const img = new Image()
+    img.decoding = 'async'
+    FRAMES.set(url, img)
+    load = new Promise<boolean>((resolve) => {
+      img.onload = () => (img.decode ? img.decode().then(() => resolve(true), () => resolve(true)) : resolve(true))
+      img.onerror = () => resolve(false)
+    })
+    img.src = url
+    LOADS.set(url, load)
+  }
+  return load
+}
+/** The picture for a frame already asked for (loadFrame), loaded or not. */
+export const keptFrame = (url: string): HTMLImageElement | undefined => FRAMES.get(url)
+
 /** Frame `n`'s address from the template the server gives ("…/f{n}.webp"). */
 export function frameUrl(template: string, n: number): string {
   return template.replace('{n}', String(n))
@@ -47,7 +70,7 @@ export function fitWithin(width: number, height: number, maxSide = FRAME_MAX_SID
 
 let webp: boolean | null = null
 /** Whether this browser can make WebP pictures (Safari can't: it hands back a PNG instead). */
-async function canMakeWebp(): Promise<boolean> {
+export async function canMakeWebp(): Promise<boolean> {
   if (webp == null) {
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = 1

@@ -26,7 +26,7 @@ import type {
   SyncItemPayload,
   SyncItemResult,
 } from './types'
-import type { InviteConfig } from '@/invite/config'
+import type { DecorMove, InviteConfig } from '@/invite/config'
 
 export const authApi = {
   async login(username: string, password: string): Promise<void> {
@@ -215,6 +215,11 @@ export const invitesApi = {
     axios.get<ApiPublicInvite>(`${API_URL}/public/invites/${encodeURIComponent(slug)}/`, { timeout }).then((r) => r.data),
 }
 
+type OpeningLayer = 'background' | 'left' | 'right'
+/** The file extension for a picture to send (the server judges it by its content). */
+const pictureExt = (image: Blob) =>
+  image.type === 'image/png' ? 'png' : image.type === 'image/jpeg' ? 'jpg' : image.type === 'image/gif' ? 'gif' : 'webp'
+
 /**
  * The platform's library of opening animations. Anyone signed in lists the ready, offered ones (the invite
  * designer's choices); the platform admin sees all and changes them.
@@ -234,10 +239,27 @@ export const openingsApi = {
   /** The end scene's background, left or right decoration. */
   uploadLayer(id: number, layer: 'background' | 'left' | 'right', image: Blob) {
     const form = new FormData()
-    const ext = image.type === 'image/png' ? 'png' : image.type === 'image/jpeg' ? 'jpg' : 'webp'
-    form.append('image', image, `${layer}.${ext}`)
+    form.append('image', image, `${layer}.${pictureExt(image)}`)
     return http.put<ApiOpening>(`/openings/${id}/layers/${layer}/`, form, { timeout: 60_000 }).then((r) => r.data)
   },
+  /** Frame `n` of a layer's new animation, sent as the set `token` (WebP or PNG). */
+  uploadLayerFrame(id: number, layer: OpeningLayer, token: string, n: number, frame: Blob, signal?: AbortSignal) {
+    const form = new FormData()
+    form.append('frame', frame, `f${n}.${pictureExt(frame)}`)
+    return http.put(`/openings/${id}/layers/${layer}/frames/${token}/${n}/`, form, { timeout: 60_000, signal })
+  },
+  /** The layer becomes the animation `token` (every frame sent); `image` is its frame 0, its still. */
+  finishLayer(id: number, layer: OpeningLayer, token: string, durations: number[], image: Blob) {
+    const form = new FormData()
+    form.append('token', token)
+    form.append('durations', JSON.stringify(durations))
+    form.append('image', image, `${layer}.${pictureExt(image)}`)
+    return http.post<ApiOpening>(`/openings/${id}/layers/${layer}/finish/`, form, { timeout: 60_000 }).then((r) => r.data)
+  },
+  /** How an animated layer plays (loops 0: forever; smooth: forward then back), and how the left or right
+   * decoration comes in and goes. */
+  setLayer: (id: number, layer: OpeningLayer, data: { loops?: number; smooth?: boolean; enter?: DecorMove; exit?: DecorMove }) =>
+    http.patch<ApiOpening>(`/openings/${id}/layers/${layer}/`, data).then((r) => r.data),
   removeLayer: (id: number, layer: 'background' | 'left' | 'right') =>
     http.delete<ApiOpening>(`/openings/${id}/layers/${layer}/`).then((r) => r.data),
   finish: (id: number) => http.post<ApiOpening>(`/openings/${id}/finish/`).then((r) => r.data),

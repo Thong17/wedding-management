@@ -11,6 +11,7 @@ import '@/invite/ornate.css'
 import '@/invite/apple-khmer.css'
 import InviteCard from './InviteCard.vue'
 import InviteCover from './InviteCover.vue'
+import InviteDecor from './InviteDecor.vue'
 import InviteSequence from './InviteSequence.vue'
 import InviteParticles from './InviteParticles.vue'
 import InviteQrDialog from './InviteQrDialog.vue'
@@ -263,6 +264,30 @@ watch(
 )
 onBeforeUnmount(() => clearTimeout(revealTimer))
 const scrollable = computed(() => revealed.value && shownInvitation.value && phase.value !== 'closing')
+
+/**
+ * The end scene's decorations (and any layer that is an animation): in while the invitation shows, and not as
+ * the cover closes over it; out otherwise, as they go (their exit, an animation rewinding) while the intro or
+ * the cover comes back over them; then, once that is over and they are under it, ready: set back unseen to
+ * where they come in from next time. Turning back mid-way, they come in again from where they got to.
+ */
+const DECOR_OUT_MS = 600
+const decorIn = computed(() => shownInvitation.value && phase.value !== 'closing')
+const decorGone = ref(true)
+let decorTimer: ReturnType<typeof setTimeout> | undefined
+watch(decorIn, (now) => {
+  clearTimeout(decorTimer)
+  decorGone.value = false
+  if (!now) decorTimer = setTimeout(() => (decorGone.value = true), DECOR_OUT_MS)
+})
+onBeforeUnmount(() => clearTimeout(decorTimer))
+const decorState = computed(() =>
+  decorIn.value ? 'in' : decorGone.value && (phase.value === 'intro' || phase.value === 'cover') ? 'ready' : 'out',
+)
+const motion = (side: 'left' | 'right') => {
+  const m = intro.value?.[`${side}_motion`]
+  return [`enter-${m?.enter ?? 'fade'}`, `exit-${m?.exit ?? 'fade'}`]
+}
 // When it became scrollable (see onWheel).
 let scrollableSince = Infinity
 watch(scrollable, (now) => (scrollableSince = now ? performance.now() : Infinity))
@@ -498,10 +523,17 @@ defineExpose({ replay, close, phase, language })
     <div v-if="intro" class="scene" aria-hidden="true">
       <img v-if="sceneBg" class="scene-bg" :src="sceneBg" alt="" />
     </div>
-    <div v-if="intro && (intro.background || intro.left || intro.right)" class="scene scene-front" aria-hidden="true">
-      <img v-if="intro.background" class="scene-bg" :src="intro.background" alt="" />
-      <img v-if="intro.left" class="scene-decor left" :src="intro.left" alt="" />
-      <img v-if="intro.right" class="scene-decor right" :src="intro.right" alt="" />
+    <div v-if="intro && (intro.background || intro.left || intro.right)" class="scene scene-front" :class="`decor-${decorState}`" aria-hidden="true">
+      <template v-if="intro.background">
+        <InviteDecor v-if="intro.background_frames" class="scene-bg" :frames="intro.background_frames" :poster="intro.background" :playing="decorState === 'in'" />
+        <img v-else class="scene-bg" :src="intro.background" alt="" />
+      </template>
+      <template v-for="side in (['left', 'right'] as const)" :key="side">
+        <template v-if="intro[side]">
+          <InviteDecor v-if="intro[`${side}_frames`]" class="scene-decor" :class="[side, ...motion(side)]" :frames="intro[`${side}_frames`]!" :poster="intro[side]" :playing="decorState === 'in'" />
+          <img v-else class="scene-decor" :class="[side, ...motion(side)]" :src="intro[side]!" alt="" />
+        </template>
+      </template>
     </div>
     <Transition name="particles">
       <div v-if="backgroundParticles" class="ambient" :class="{ over: particlesOver }" aria-hidden="true">
@@ -665,6 +697,22 @@ defineExpose({ replay, close, phase, language })
 .scene-decor { position: absolute; top: 0; height: 100%; width: auto; max-width: 60%; object-fit: cover; }
 .scene-decor.left { left: 0; object-position: left center; }
 .scene-decor.right { right: 0; object-position: right center; }
+/* How the decorations come in (decor-in) and go (decor-out), each as set (enter-*, exit-*; "none": no
+   change), and are set back unseen (decor-ready) to where they come in from. A slide moves to and from the
+   decoration's own side, fading. Turning back mid-way, the transition reverses from where it got to. */
+.decor-in .scene-decor.enter-fade { transition: opacity 0.7s ease-out; }
+.decor-in .scene-decor.enter-slide { transition: opacity 0.7s ease-out, transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.decor-out .scene-decor.exit-fade { opacity: 0; transition: opacity 0.5s ease-in; }
+.decor-out .scene-decor.exit-slide { opacity: 0; transition: opacity 0.5s ease-in, transform 0.5s ease-in; }
+.decor-ready .scene-decor.enter-fade,
+.decor-ready .scene-decor.enter-slide { opacity: 0; }
+.decor-out .scene-decor.left.exit-slide,
+.decor-ready .scene-decor.left.enter-slide { transform: translateX(-100%); }
+.decor-out .scene-decor.right.exit-slide,
+.decor-ready .scene-decor.right.enter-slide { transform: translateX(100%); }
+@media (prefers-reduced-motion: reduce) {
+  .scene-decor { transform: none !important; }
+}
 /* On the end scene the card is see-through, the scene blurred behind it and washed with a colour (the
    organizer's, animation.card_*), so the words stand out from the particles and the frame. */
 .on-scene :deep(.invite-card) {

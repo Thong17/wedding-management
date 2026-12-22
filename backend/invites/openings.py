@@ -7,6 +7,9 @@ there. Anyone signed in may list the ready, offered ones (the invite designer's 
 changes anything.
 """
 
+import json
+import re
+
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.db import transaction
@@ -28,9 +31,19 @@ MAX_FRAMES = 600
 FRAME_MAX_BYTES = 1536 * 1024
 FRAME_TYPES = ("webp", "jpg")
 LAYER_MAX_BYTES = 5 * 1024 * 1024
-LAYER_TYPES = ("webp", "png", "jpg")
+LAYER_TYPES = ("webp", "png", "jpg", "gif")
 # The URL path's layer names → the model's fields.
 LAYERS = {"background": "background", "left": "left_decor", "right": "right_decor"}
+# A layer uploaded as an animation: its frames (see OpeningStyle.layer_frames).
+MAX_LAYER_FRAMES = 240
+LAYER_FRAME_TYPES = ("webp", "png")
+FRAME_MS = (10, 10000)
+MAX_LOOPS = 1000
+TOKEN = re.compile(r"[0-9a-f]{8,32}")
+# How the left and right decorations come and go (OpeningStyle.decor_motion).
+DECORS = ("left", "right")
+MOTIONS = ("none", "fade", "slide")
+DEFAULT_MOTION = "fade"
 NUMBERS = {"fps": (12, 60), "scroll_screens": (1, 6), "frame_count": (1, MAX_FRAMES), "width": (1, 4096), "height": (1, 4096)}
 # Settings fixed once the style is ready (they describe its frames).
 FRAME_SETTINGS = ("frame_count", "width", "height")
@@ -64,10 +77,51 @@ def opening_payload(request, style, admin=False):
         "height": style.height,
         "frames_url": frames_url,
         **{key: (_url(request, getattr(style, field).name) if getattr(style, field) else None) for key, field in LAYERS.items()},
+        **{f"{key}_frames": _layer_frames_payload(request, style, key) for key in LAYERS},
+        **{f"{key}_motion": decor_motion(style, key) for key in DECORS},
     }
     if admin:
         data.update(status=style.status, active=style.active, in_use=_invites_using(style).count())
     return data
+
+
+def _layer_frame_name(style, layer, token, n, ext):
+    return f"{style.folder}/{layer}-{token}-f{n}.{ext}"
+
+
+def _layer_frames_payload(request, style, layer):
+    """An animated layer's frames as the page plays them ({frames_url with "{n}", count, durations, loops,
+    smooth}); None for a still one."""
+    entry = (style.layer_frames or {}).get(layer)
+    if not entry:
+        return None
+    first = _url(request, _layer_frame_name(style, layer, entry["token"], 0, entry["ext"]))
+    return {
+        "frames_url": first[: -len(f"f0.{entry['ext']}")] + f"f{{n}}.{entry['ext']}",
+        "count": entry["count"],
+        "durations": entry["durations"],
+        "loops": entry.get("loops", 0),
+        "smooth": entry.get("smooth", False),
+    }
+
+
+def decor_motion(style, layer):
+    """How a decoration comes in and goes: {"enter", "exit"}, each one of MOTIONS."""
+    saved = (style.decor_motion or {}).get(layer) or {}
+    return {key: saved.get(key, DEFAULT_MOTION) for key in ("enter", "exit")}
+
+
+def _drop_layer_frames(style, layer, keep=None):
+    """Delete the layer's stored frames, except those of the set `keep` (a token)."""
+    pattern = re.compile(rf"{re.escape(layer)}-([0-9a-f]+)-f\d+\.[a-z]+")
+    try:
+        _, files = default_storage.listdir(style.folder)
+    except (FileNotFoundError, OSError):
+        return
+    for name in files:
+        match = pattern.fullmatch(name)
+        if match and match.group(1) != keep:
+            default_storage.delete(f"{style.folder}/{name}")
 
 
 def _invites_using(style):
@@ -216,38 +270,156 @@ class OpeningFrameView(APIView):
         return Response({"n": n}, status=status.HTTP_201_CREATED)
 
 
+def _layer(request, pk, layer):
+    """The style (locked for the change) and the layer's model field, for a layer named in the URL."""
+    _require_platform_admin(request.user)
+    if layer not in LAYERS:
+        raise ValidationError({"layer": "Choose background, left or right."})
+    return get_object_or_404(OpeningStyle.objects.select_for_update(), pk=pk)
+
+
+def _set_layer_file(style, layer, data, ext):
+    """Keep `data` as the layer's picture (the still one, or an animation's frame 0); the old file goes."""
+    file = getattr(style, LAYERS[layer])
+    old = file.name if file else None
+    file.save(f"{layer}.{ext}", ContentFile(data), save=False)
+    return old
+
+
 class OpeningLayerView(APIView):
-    """PUT multipart {"image"} → set the end scene's background, left or right decoration (WebP, PNG or JPEG,
-    up to 5 MB; transparency kept). DELETE → remove it. All three are optional: without a background, the
-    end scene shows the animation's last frame."""
+    """PUT multipart {"image"} → set the end scene's background, left or right decoration as a still picture
+    (WebP, PNG, JPEG or GIF, up to 5 MB; transparency kept); an animation it was goes. PATCH {loops?, smooth?,
+    enter?, exit?} → how an animated layer plays (loops 0: forever; smooth: forward then back) and how the
+    left or right decoration comes in and goes (none, fade or slide). DELETE → remove it. All three are
+    optional: without a background, the end scene shows the animation's last frame."""
 
-    parser_classes = [MultiPartParser]
-
-    def _style(self, request, pk, layer):
-        _require_platform_admin(request.user)
-        if layer not in LAYERS:
-            raise ValidationError({"layer": "Choose background, left or right."})
-        return get_object_or_404(OpeningStyle.objects.select_for_update(), pk=pk)
+    parser_classes = [MultiPartParser, JSONParser]
 
     @transaction.atomic
     def put(self, request, pk, layer):
-        style = self._style(request, pk, layer)
+        style = _layer(request, pk, layer)
         data, ext = _picture(request, "image", LAYER_MAX_BYTES, LAYER_TYPES)
-        file = getattr(style, LAYERS[layer])
-        old = file.name if file else None
-        file.save(f"{layer}.{ext}", ContentFile(data), save=False)
+        old = _set_layer_file(style, layer, data, ext)
+        style.layer_frames = {k: v for k, v in (style.layer_frames or {}).items() if k != layer}
         style.save()
         if old:
             default_storage.delete(old)
+        _drop_layer_frames(style, layer)
+        return Response(opening_payload(request, style, admin=True))
+
+    @transaction.atomic
+    def patch(self, request, pk, layer):
+        style = _layer(request, pk, layer)
+        frames = dict(style.layer_frames or {})
+        motions = dict(style.decor_motion or {})
+        data = request.data
+        if "loops" in data or "smooth" in data:
+            if layer not in frames:
+                raise ValidationError({"layer": "This layer isn't an animation."})
+            entry = dict(frames[layer])
+            if "loops" in data:
+                loops = data["loops"]
+                if isinstance(loops, bool) or not isinstance(loops, int) or not 0 <= loops <= MAX_LOOPS:
+                    raise ValidationError({"loops": f"A whole number from 0 (forever) to {MAX_LOOPS}."})
+                entry["loops"] = loops
+            if "smooth" in data:
+                if not isinstance(data["smooth"], bool):
+                    raise ValidationError({"smooth": "Must be true or false."})
+                entry["smooth"] = data["smooth"]
+            frames[layer] = entry
+        for key in ("enter", "exit"):
+            if key not in data:
+                continue
+            if layer not in DECORS:
+                raise ValidationError({key: "Only the left and right decorations come in and go."})
+            if data[key] not in MOTIONS:
+                raise ValidationError({key: "Choose none, fade or slide."})
+            motions[layer] = {**decor_motion(style, layer), **motions.get(layer, {}), key: data[key]}
+        style.layer_frames = frames
+        style.decor_motion = motions
+        style.save()
         return Response(opening_payload(request, style, admin=True))
 
     @transaction.atomic
     def delete(self, request, pk, layer):
-        style = self._style(request, pk, layer)
+        style = _layer(request, pk, layer)
         file = getattr(style, LAYERS[layer])
         if file:
             file.delete(save=False)
-            style.save()
+        style.layer_frames = {k: v for k, v in (style.layer_frames or {}).items() if k != layer}
+        style.save()
+        _drop_layer_frames(style, layer)
+        return Response(opening_payload(request, style, admin=True))
+
+
+def _token(token):
+    if not TOKEN.fullmatch(token or ""):
+        raise ValidationError({"token": "A set of frames is named by 8 to 32 hex characters."})
+    return token
+
+
+class OpeningLayerFrameView(APIView):
+    """PUT multipart {"frame"} → keep frame `n` (0 first) of a layer's new animation, sent as the set `token`
+    (one per upload, made by the page). WebP or PNG, up to 1.5 MB. The set is used once finished
+    (OpeningLayerFinishView); one never finished is removed by the next finish or a still upload."""
+
+    parser_classes = [MultiPartParser]
+
+    @transaction.atomic
+    def put(self, request, pk, layer, token, n):
+        style = _layer(request, pk, layer)
+        _token(token)
+        if not 0 <= n < MAX_LAYER_FRAMES:
+            raise ValidationError({"frame": f"An animated decoration has at most {MAX_LAYER_FRAMES} frames."})
+        data, ext = _picture(request, "frame", FRAME_MAX_BYTES, LAYER_FRAME_TYPES)
+        _store(_layer_frame_name(style, layer, token, n, ext), data)
+        return Response({"n": n}, status=status.HTTP_201_CREATED)
+
+
+class OpeningLayerFinishView(APIView):
+    """POST multipart {token, durations (a JSON list of ms, one per frame), image (frame 0, the still shown
+    before the frames load)} → the layer becomes the animation `token`, every frame of which must be there.
+    Its loops and smooth are kept from the animation it replaces."""
+
+    parser_classes = [MultiPartParser]
+
+    @transaction.atomic
+    def post(self, request, pk, layer):
+        style = _layer(request, pk, layer)
+        token = _token(request.data.get("token"))
+        try:
+            durations = json.loads(request.data.get("durations") or "")
+        except ValueError:
+            durations = None
+        low, high = FRAME_MS
+        if (
+            not isinstance(durations, list)
+            or not 2 <= len(durations) <= MAX_LAYER_FRAMES
+            or any(isinstance(d, bool) or not isinstance(d, int) or not low <= d <= high for d in durations)
+        ):
+            raise ValidationError({"durations": f"Give 2 to {MAX_LAYER_FRAMES} frame lengths, each {low} to {high} ms."})
+        ext = next((e for e in LAYER_FRAME_TYPES if default_storage.exists(_layer_frame_name(style, layer, token, 0, e))), None)
+        missing = [n for n in range(len(durations)) if not ext or not default_storage.exists(_layer_frame_name(style, layer, token, n, ext))]
+        if missing:
+            raise ValidationError({"frames": f"{len(missing)} frame(s) are missing, the first is number {missing[0]}. Upload them again."})
+        data, image_ext = _picture(request, "image", LAYER_MAX_BYTES, LAYER_TYPES)
+        before = (style.layer_frames or {}).get(layer) or {}
+        old = _set_layer_file(style, layer, data, image_ext)
+        style.layer_frames = {
+            **(style.layer_frames or {}),
+            layer: {
+                "token": token,
+                "count": len(durations),
+                "ext": ext,
+                "durations": durations,
+                "loops": before.get("loops", 0),
+                "smooth": before.get("smooth", False),
+            },
+        }
+        style.save()
+        if old:
+            default_storage.delete(old)
+        _drop_layer_frames(style, layer, keep=token)
         return Response(opening_payload(request, style, admin=True))
 
 

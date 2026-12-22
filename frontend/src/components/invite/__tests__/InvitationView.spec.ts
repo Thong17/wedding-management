@@ -274,6 +274,35 @@ describe('InvitationView', () => {
     expect(wrapper.find('button.close').exists()).toBe(false)
   })
 
+  it("brings the intro's decorations in with the invitation, and sends them out as the cover closes over it", async () => {
+    const c = config()
+    c.animation.intro = 7
+    const frames = { frames_url: '/media/openings/x/left-ab-f{n}.webp', count: 3, durations: [40, 40, 40], loops: 0, smooth: false }
+    const opening = {
+      id: 7, name: 'Curtain', playback: 'autoplay' as const, fps: 30, scroll_screens: 3, frame_count: 2, width: 9, height: 16,
+      frames_url: '/media/openings/x/f{n}.webp', background: null, left: '/media/l.webp', right: '/media/r.webp',
+      left_frames: frames, right_frames: null,
+      left_motion: { enter: 'slide' as const, exit: 'fade' as const },
+    }
+    const wrapper = mount(InvitationView, { props: { config: c, images: {}, event, openings: { 7: opening }, startOpen: true } })
+    await flushPromises()
+    const scene = () => wrapper.get('.scene-front')
+    expect(scene().classes()).toContain('decor-in')
+    // The left one is an animation, played as its frames; the right one a still picture.
+    const left = wrapper.getComponent({ name: 'InviteDecor' })
+    expect(left.props('playing')).toBe(true)
+    expect(left.props('poster')).toBe('/media/l.webp')
+    expect(wrapper.get('img.scene-decor.right').classes()).toEqual(expect.arrayContaining(['enter-fade', 'exit-fade']))
+    expect(wrapper.get('.scene-decor.left').classes()).toEqual(expect.arrayContaining(['enter-slide', 'exit-fade']))
+
+    await wrapper.get('button.close').trigger('click')
+    expect(scene().classes()).toContain('decor-out') // going as the cover closes, and rewinding
+    expect(left.props('playing')).toBe(false)
+    vi.advanceTimersByTime(2600)
+    await nextTick()
+    expect(scene().classes()).toContain('decor-ready') // under the cover: set back to come in again
+  })
+
   it('has no close button when the opening is turned off', () => {
     const c = config()
     c.animation.enabled = false
