@@ -33,7 +33,9 @@ FRAME_TYPES = ("webp", "jpg")
 LAYER_MAX_BYTES = 5 * 1024 * 1024
 LAYER_TYPES = ("webp", "png", "jpg", "gif")
 # The URL path's layer names → the model's fields.
-LAYERS = {"background": "background", "left": "left_decor", "right": "right_decor"}
+LAYERS = {"background": "background", "left": "left_decor", "right": "right_decor", "idle": "idle_loop"}
+# Layers that are only ever animations (the intro's idle loop).
+ANIMATED_ONLY = ("idle",)
 # A layer uploaded as an animation: its frames (see OpeningStyle.layer_frames).
 MAX_LAYER_FRAMES = 240
 LAYER_FRAME_TYPES = ("webp", "png")
@@ -274,7 +276,7 @@ def _layer(request, pk, layer):
     """The style (locked for the change) and the layer's model field, for a layer named in the URL."""
     _require_platform_admin(request.user)
     if layer not in LAYERS:
-        raise ValidationError({"layer": "Choose background, left or right."})
+        raise ValidationError({"layer": "Choose background, left, right or idle."})
     return get_object_or_404(OpeningStyle.objects.select_for_update(), pk=pk)
 
 
@@ -298,6 +300,8 @@ class OpeningLayerView(APIView):
     @transaction.atomic
     def put(self, request, pk, layer):
         style = _layer(request, pk, layer)
+        if layer in ANIMATED_ONLY:
+            raise ValidationError({"image": "The idle loop must be an animation."})
         data, ext = _picture(request, "image", LAYER_MAX_BYTES, LAYER_TYPES)
         old = _set_layer_file(style, layer, data, ext)
         style.layer_frames = {k: v for k, v in (style.layer_frames or {}).items() if k != layer}

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { InviteOpening } from '@/invite/config'
+import { frameOfStep, lastStep, rewindFrame, rewindLength } from '@/invite/decorPlayback'
 import { frameAt, frameUrl, keptFrame, loadFrame } from '@/invite/frames'
 import type { InviteLabels } from '@/invite/labels'
 
@@ -15,6 +16,10 @@ import type { InviteLabels } from '@/invite/labels'
  * Closing (the invitation's close button, mode "closing"): autoplay plays the frames backwards; scroll comes
  * back on its last frame, so scrolling up plays the curtain closed again. Either way `closed` follows.
  * Frames load in order in the background; one not loaded yet shows the nearest earlier one.
+ *
+ * An idle loop (opening.idle_frames) plays on the first screen instead of frame 0, until the guest scrolls or
+ * taps: it then runs back to its own frame 0 (at most decorPlayback.REWIND_MAX_MS, the scrolling held meanwhile)
+ * and the frames carry on from theirs. Back at the start and left there (IDLE_BACK_MS), it plays again.
  */
 const props = defineProps<{
   opening: InviteOpening
@@ -79,19 +84,140 @@ let drawn = -1 // the frame actually on the canvas
 /** Draw frame `n` (or the nearest earlier one loaded), "cover" fit into the canvas. */
 function draw(n: number) {
   shown = n
-  const el = canvas.value
-  const ctx = el?.getContext('2d')
-  if (!el || !ctx) return
+  if (looping) {
+    paintLoop(loopShown) // the loop shows meanwhile (and is drawn again after a resize)
+    return
+  }
   let i = n
   while (i > 0 && !ready[i]) i--
   const img = frames[i]
-  if (!img || !ready[i]) return
+  if (!img || !ready[i] || !paint(img)) return
+  drawn = i
+  canvas.value!.dataset.frame = String(i) // which frame shows (for tests and debugging)
+}
+/** A picture "cover" fit into the canvas. */
+function paint(img: HTMLImageElement): boolean {
+  const el = canvas.value
+  const ctx = el?.getContext('2d')
+  if (!el || !ctx || !img.naturalWidth) return false
   const scale = Math.max(el.width / img.naturalWidth, el.height / img.naturalHeight)
   const w = img.naturalWidth * scale
   const h = img.naturalHeight * scale
   ctx.drawImage(img, (el.width - w) / 2, (el.height - h) / 2, w, h)
-  drawn = i
-  el.dataset.frame = String(i) // which frame shows (for tests and debugging)
+  return true
+}
+
+// The idle loop: its frames (loaded two at a time, frame 0 first), and playing them (see decorPlayback).
+const IDLE_BACK_MS = 600
+const idle = computed(() => (reduced ? null : props.opening.idle_frames ?? null))
+const loopUrl = (n: number) => frameUrl(idle.value!.frames_url, n)
+let loopReady: boolean[] = []
+let looping = false // the loop shows, instead of frame 0
+let loopShown = 0
+let loopStep = 0
+let loopStepStart = 0
+let loopRewind: { from: number; start: number; length: number } | null = null
+let afterRewind: (() => void) | null = null
+let loopRaf = 0
+let idleTimer: ReturnType<typeof setTimeout> | undefined
+function loadLoop() {
+  const loop = idle.value
+  if (!loop) return
+  const loaded: boolean[] = (loopReady = [])
+  let next = 0
+  const worker = async () => {
+    while (!disposed && loaded === loopReady && next < loop.count) {
+      const n = next++
+      const ok = await loadFrame(loopUrl(n))
+      if (loaded !== loopReady) return // another loop since
+      loaded[n] = ok
+      if (n === 0 && ok && atStart()) startLoop()
+    }
+  }
+  void worker()
+  void worker()
+}
+function paintLoop(n: number) {
+  const img = idle.value && loopReady[n] ? keptFrame(loopUrl(n)) : undefined
+  if (!img || !paint(img)) return
+  loopShown = n
+  canvas.value!.dataset.idle = String(n)
+}
+/** On the first screen, waiting for the guest: where the loop plays. */
+function atStart() {
+  if (!idle.value || !loopReady[0] || props.mode !== 'idle' || fading.value) return false
+  // Not while hidden (the invitation open over it): it would play there for nothing.
+  if (!scroller.value?.clientHeight) return false
+  return scrolls.value ? (scroller.value?.scrollTop ?? 0) <= 0 : shown === 0
+}
+function startLoop() {
+  cancelAnimationFrame(loopRaf)
+  clearTimeout(idleTimer)
+  looping = true
+  loopStep = 0
+  loopStepStart = performance.now()
+  loopRewind = null
+  afterRewind = null
+  paintLoop(0)
+  loopRaf = requestAnimationFrame(loopTick)
+}
+function loopTick(now: number) {
+  loopRaf = 0
+  const loop = idle.value
+  if (!loop || !looping) return
+  if (loopRewind) {
+    const n = rewindFrame(loopRewind.from, now - loopRewind.start, loopRewind.length)
+    paintLoop(n)
+    if (n === 0) return endLoop()
+  } else {
+    const { count, durations, loops, smooth } = loop
+    const last = lastStep(count, loops, smooth)
+    const length = (k: number) => durations[frameOfStep(k, count, smooth)] ?? 100
+    if (now - loopStepStart > length(loopStep) + 1000) loopStepStart = now // back from a hidden tab
+    while (loopStep < last && loopReady[frameOfStep(loopStep, count, smooth)] && now - loopStepStart >= length(loopStep)) {
+      loopStepStart += length(loopStep)
+      loopStep++
+    }
+    paintLoop(frameOfStep(loopStep, count, smooth))
+    if (loopStep >= last) return // a finite play holds its last frame
+  }
+  loopRaf = requestAnimationFrame(loopTick)
+}
+/** The loop is over (run back to its frame 0): the frames show again, and what waited for it goes on. */
+function endLoop() {
+  cancelAnimationFrame(loopRaf)
+  looping = false
+  loopRewind = null
+  delete canvas.value?.dataset.idle
+  draw(shown)
+  const then = afterRewind
+  afterRewind = null
+  then?.()
+}
+/** The guest scrolled or tapped: the loop runs back to its frame 0, then `then` (at once with no loop). */
+function handOver(then: () => void) {
+  clearTimeout(idleTimer)
+  if (!looping) return then()
+  afterRewind = then
+  if (loopRewind) return
+  const from = loopShown
+  if (from === 0 || !idle.value) return endLoop()
+  cancelAnimationFrame(loopRaf)
+  loopRewind = { from, start: performance.now(), length: rewindLength(from, idle.value.durations) }
+  loopRaf = requestAnimationFrame(loopTick)
+}
+function stopLoop() {
+  clearTimeout(idleTimer)
+  if (looping) {
+    afterRewind = null
+    endLoop()
+  }
+}
+/** Back at the start: the loop plays again once the guest has stayed there a moment. */
+function loopSoon() {
+  clearTimeout(idleTimer)
+  if (!idle.value || looping) return
+  idleTimer = setTimeout(() => atStart() && startLoop(), IDLE_BACK_MS)
 }
 
 // The canvas at the frame's size in device pixels (at most 2×), kept in step with it.
@@ -113,8 +239,14 @@ function onScroll() {
   if (!el || props.mode !== 'idle') return
   const room = el.scrollHeight - el.clientHeight
   const progress = room > 0 ? el.scrollTop / room : 1
-  draw(frameAt(progress, count.value))
   quietHint()
+  if (looping) {
+    if (progress > 0) handOver(onScroll) // the frames follow from where the scroll is by then
+    return
+  }
+  draw(frameAt(progress, count.value))
+  if (progress <= 0) loopSoon()
+  else clearTimeout(idleTimer)
   if (progress >= 0.995 && props.mode === 'idle' && !opened) {
     opened = true
     emit('open')
@@ -160,9 +292,12 @@ watch(
         emit('fading')
         fadeThen(() => emit('done'))
       }
-      if (scrolls.value || reduced) out()
-      else play(true, out)
+      if (scrolls.value || reduced) {
+        stopLoop()
+        out()
+      } else handOver(() => play(true, out))
     } else if (mode === 'closing') {
+      stopLoop()
       // Back over the end scene on the last frame, then the frames run backwards (whatever the playback: a
       // scroll animation ends back at its start, ready to scroll again).
       fading.value = true
@@ -180,6 +315,7 @@ watch(
       timer = setTimeout(() => (reduced ? (draw(0), back()) : play(false, back, CLOSE_MOST_MS)), reduced ? 0 : FADE_MS)
     } else {
       fading.value = false
+      loopSoon() // back at the start (a tap one played back): the loop again
     }
   },
   // Also as it appears: the close button brings it back already "closing".
@@ -197,6 +333,7 @@ const BACK_AT = 0.99
 // preview) the frames were never played: their last one may not be loaded yet, so it waits for it too.
 let showing = 0
 async function showEnd() {
+  stopLoop()
   cancelAnimationFrame(raf)
   clearTimeout(timer)
   const turn = ++showing
@@ -248,6 +385,7 @@ function onKey(e: KeyboardEvent) {
 onMounted(() => {
   fit()
   loadMore()
+  loadLoop()
   if (typeof ResizeObserver !== 'undefined' && canvas.value) {
     resizes = new ResizeObserver(fit)
     resizes.observe(canvas.value)
@@ -267,9 +405,20 @@ watch(
     loadMore()
   },
 )
+// A new idle loop (or none): it starts over.
+watch(
+  () => idle.value?.frames_url,
+  () => {
+    stopLoop()
+    loopReady = []
+    loadLoop()
+  },
+)
 onBeforeUnmount(() => {
   disposed = true
   cancelAnimationFrame(raf)
+  cancelAnimationFrame(loopRaf)
+  clearTimeout(idleTimer)
   clearTimeout(timer)
   resizes?.disconnect()
 })

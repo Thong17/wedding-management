@@ -215,7 +215,7 @@ export const invitesApi = {
     axios.get<ApiPublicInvite>(`${API_URL}/public/invites/${encodeURIComponent(slug)}/`, { timeout }).then((r) => r.data),
 }
 
-type OpeningLayer = 'background' | 'left' | 'right'
+type OpeningLayer = 'background' | 'left' | 'right' | 'idle'
 /** The file extension for a picture to send (the server judges it by its content). */
 const pictureExt = (image: Blob) =>
   image.type === 'image/png' ? 'png' : image.type === 'image/jpeg' ? 'jpg' : image.type === 'image/gif' ? 'gif' : 'webp'
@@ -237,7 +237,7 @@ export const openingsApi = {
     return http.put(`/openings/${id}/frames/${n}/`, form, { timeout: 60_000, signal })
   },
   /** The end scene's background, left or right decoration. */
-  uploadLayer(id: number, layer: 'background' | 'left' | 'right', image: Blob) {
+  uploadLayer(id: number, layer: OpeningLayer, image: Blob) {
     const form = new FormData()
     form.append('image', image, `${layer}.${pictureExt(image)}`)
     return http.put<ApiOpening>(`/openings/${id}/layers/${layer}/`, form, { timeout: 60_000 }).then((r) => r.data)
@@ -260,7 +260,7 @@ export const openingsApi = {
    * decoration comes in and goes. */
   setLayer: (id: number, layer: OpeningLayer, data: { loops?: number; smooth?: boolean; enter?: DecorMove; exit?: DecorMove }) =>
     http.patch<ApiOpening>(`/openings/${id}/layers/${layer}/`, data).then((r) => r.data),
-  removeLayer: (id: number, layer: 'background' | 'left' | 'right') =>
+  removeLayer: (id: number, layer: OpeningLayer) =>
     http.delete<ApiOpening>(`/openings/${id}/layers/${layer}/`).then((r) => r.data),
   finish: (id: number) => http.post<ApiOpening>(`/openings/${id}/finish/`).then((r) => r.data),
 }

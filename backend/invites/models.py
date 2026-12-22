@@ -151,6 +151,9 @@ class OpeningStyle(models.Model):
     background = models.FileField(upload_to=opening_layer_path, blank=True)
     left_decor = models.FileField(upload_to=opening_layer_path, blank=True)
     right_decor = models.FileField(upload_to=opening_layer_path, blank=True)
+    # A loop shown on the intro's first screen until the guest scrolls or taps (always an animation: this is its
+    # frame 0; its frames are in layer_frames["idle"]).
+    idle_loop = models.FileField(upload_to=opening_layer_path, blank=True)
     # A layer uploaded as an animation is also kept as its frames, played by the page (so it starts as the
     # invitation shows and rewinds as the intro comes back): layer name ("background", "left", "right") →
     # {"token", "count", "ext", "durations": [ms per frame], "loops" (0: forever), "smooth" (forward then
@@ -166,7 +169,7 @@ class OpeningStyle(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
-    LAYERS = ("background", "left_decor", "right_decor")
+    LAYERS = ("background", "left_decor", "right_decor", "idle_loop")
 
     class Meta:
         ordering = ["-created_at", "-id"]

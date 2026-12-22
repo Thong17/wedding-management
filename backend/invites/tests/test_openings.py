@@ -307,3 +307,26 @@ class OpeningTests(TempBankQrStorage, APITestCase):
         folder = os.path.join(MEDIA, OpeningStyle.objects.get(pk=pk).folder)
         self.assertEqual(self.client.delete(reverse("opening", args=[pk])).status_code, 204)
         self.assertFalse(os.path.exists(folder) and os.listdir(folder))
+
+    def test_the_intro_can_loop_on_its_first_screen(self):
+        pk = self.ready()
+        # Only ever an animation, played as its frames: not a still picture, and it doesn't come in or go.
+        self.assertIn("image", self.layer(pk, "idle").data)
+        self.assertEqual(self.client.patch(reverse("opening-layer", args=[pk, "idle"]), {"enter": "slide"}, format="json").status_code, 400)
+        for n in range(3):
+            self.assertEqual(self.layer_frame(pk, "idle", "0a1b2c3d", n).status_code, 201)
+        res = self.finish_layer(pk, "idle", "0a1b2c3d", [80, 80, 80])
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["idle_frames"]["count"], 3)
+        self.assertIsNotNone(res.data["idle"])
+        res = self.client.patch(reverse("opening-layer", args=[pk, "idle"]), {"loops": 3, "smooth": True}, format="json")
+        self.assertEqual((res.data["idle_frames"]["loops"], res.data["idle_frames"]["smooth"]), (3, True))
+        self.assertNotIn("idle_motion", res.data)
+        # Guests get it.
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(self.save_invite({"intro": pk}).data["openings"][str(pk)]["idle_frames"]["count"], 3)
+        self.client.force_authenticate(self.admin)
+        # Removed: its frames go.
+        res = self.client.delete(reverse("opening-layer", args=[pk, "idle"]))
+        self.assertEqual((res.data["idle"], res.data["idle_frames"]), (None, None))
+        self.assertEqual(self.layer_files(pk, "idle"), [])

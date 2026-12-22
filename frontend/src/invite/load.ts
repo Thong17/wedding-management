@@ -83,10 +83,15 @@ export function firstAssets(invite: ApiPublicInvite): { fonts: () => Promise<voi
     config.animation.enabled ? url(config.animation.cover_decor) : undefined,
     config.animation.enabled && config.animation.emblem === 'image' ? url(config.animation.emblem_image) : undefined,
     url(config.content.hero_photo),
-    // An intro animation: its first frame (the rest load as it plays) and its end scene: the last frame behind
-    // the invitation and the overlay in front of it.
+    // An intro animation: its first frame (the rest load as it plays), its idle loop's first frame, and its end
+    // scene: the last frame behind the invitation and the overlay in front of it.
     ...(config.animation.intro != null && invite.opening
-      ? [invite.opening.frames_url ? frameUrl(invite.opening.frames_url, 0) : undefined, lastFrame(invite.opening) ?? undefined, invite.opening.background ?? undefined]
+      ? [
+          invite.opening.frames_url ? frameUrl(invite.opening.frames_url, 0) : undefined,
+          invite.opening.idle_frames ? frameUrl(invite.opening.idle_frames.frames_url, 0) : undefined,
+          lastFrame(invite.opening) ?? undefined,
+          invite.opening.background ?? undefined,
+        ]
       : []),
   ].filter((u): u is string => !!u)
   const fonts = async () => {

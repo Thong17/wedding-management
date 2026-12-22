@@ -319,6 +319,9 @@ export interface InviteOpening {
   left: string | null
   right: string | null
   /** A layer uploaded as an animation: its frames, played by the page (null: a still picture, or none). */
+  /** A loop on the intro's first screen until the guest scrolls or taps: its frame 0, and its frames. */
+  idle?: string | null
+  idle_frames?: LayerFrames | null
   background_frames?: LayerFrames | null
   left_frames?: LayerFrames | null
   right_frames?: LayerFrames | null
