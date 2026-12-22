@@ -28,9 +28,12 @@ const decor = computed(() => (props.layer === 'left' || props.layer === 'right' 
 const motion = computed(() => (decor.value ? props.style[`${decor.value}_motion`] : undefined))
 const motionOptions = computed(() => (['none', 'fade', 'slide'] as const).map((value) => ({ value, label: t(`openings.motion.${value}`) })))
 
+// A whole number 0–1000; anything else is put back as it was.
 function setLoops(e: Event) {
-  const value = Number((e.target as HTMLInputElement).value)
-  if (Number.isInteger(value) && value >= 0 && value <= 1000) emit('set', { loops: value })
+  const input = e.target as HTMLInputElement
+  const value = Number(input.value)
+  if (input.value !== '' && Number.isInteger(value) && value >= 0 && value <= 1000) emit('set', { loops: value })
+  else input.value = String(frames.value?.loops ?? 0)
 }
 </script>
 

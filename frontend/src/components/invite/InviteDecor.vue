@@ -15,7 +15,7 @@ import { frameUrl, keptFrame, loadFrame } from '@/invite/frames'
  *
  * Until its frames are loaded (and under reduced motion) it shows `poster`, the layer's still (frame 0). One
  * canvas, so the classes and styles given to it (its place, how it comes in and goes) are its own.
- * `data-frame` tells which frame is drawn.
+ * `data-frame` tells which frame is drawn. A frame that fails to load is passed over (the one before stays).
  */
 const props = defineProps<{ frames: LayerFrames; poster: string | null; playing: boolean }>()
 
@@ -25,7 +25,8 @@ const sized = ref(false)
 const shown = ref(0)
 
 const url = (n: number) => frameUrl(props.frames.frames_url, n)
-const loaded: boolean[] = []
+// Each frame once it has loaded (true) or failed to (false); a new set of frames starts a new list.
+let loaded: boolean[] = []
 
 function paint(img: HTMLImageElement) {
   const el = canvas.value
@@ -59,11 +60,15 @@ async function showPoster() {
 let cancelled = false
 async function loadAll() {
   const count = props.frames.count
+  const mine: boolean[] = (loaded = [])
+  const frameUrlOf = props.frames.frames_url
   let next = 0
   const worker = async () => {
-    while (!cancelled && next < count) {
+    while (!cancelled && mine === loaded && next < count) {
       const n = next++
-      loaded[n] = await loadFrame(url(n))
+      const ok = await loadFrame(frameUrl(frameUrlOf, n))
+      if (mine !== loaded) return // other frames since
+      mine[n] = ok
       if (n === 0 && !raf) draw(0) // the rest are drawn by the play as it reaches them
     }
   }
@@ -87,11 +92,12 @@ function tick(now: number) {
       return
     }
   } else {
-    if (now - stepStart > 1000) stepStart = now // back from a hidden tab: carry on, don't race through
+    const length = (k: number) => durations[frameOfStep(k, count, smooth)] ?? 40
+    if (now - stepStart > length(step) + 1000) stepStart = now // back from a hidden tab: carry on, don't race through
     const last = lastStep(count, loops, smooth)
     // A frame that isn't loaded yet holds the play there, so it never skips ahead past it.
-    while (step < last && loaded[frameOfStep(step, count, smooth)] && now - stepStart >= (durations[frameOfStep(step, count, smooth)] ?? 40)) {
-      stepStart += durations[frameOfStep(step, count, smooth)] ?? 40
+    while (step < last && loaded[frameOfStep(step, count, smooth)] !== undefined && now - stepStart >= length(step)) {
+      stepStart += length(step)
       step++
     }
     draw(frameOfStep(step, count, smooth))
@@ -102,6 +108,8 @@ function tick(now: number) {
 
 function start() {
   cancelAnimationFrame(raf)
+  raf = 0
+  if (reduced) return // the still only
   const now = performance.now()
   if (props.playing) {
     // Forward from the frame shown (0 after a whole rewind; where an interrupted one got to).
@@ -121,7 +129,7 @@ watch(() => props.playing, start)
 watch(
   () => props.frames.frames_url,
   () => {
-    loaded.length = 0
+    loaded = []
     sized.value = false
     shown.value = 0
     step = 0

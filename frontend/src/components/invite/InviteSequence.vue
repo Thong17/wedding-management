@@ -148,7 +148,7 @@ function atStart() {
   if (!idle.value || !loopReady[0] || props.mode !== 'idle' || fading.value) return false
   // Not while hidden (the invitation open over it): it would play there for nothing.
   if (!scroller.value?.clientHeight) return false
-  return scrolls.value ? (scroller.value?.scrollTop ?? 0) <= 0 : shown === 0
+  return scrolls.value ? (scroller.value?.scrollTop ?? 0) <= 1 : shown === 0
 }
 function startLoop() {
   cancelAnimationFrame(loopRaf)
@@ -174,7 +174,8 @@ function loopTick(now: number) {
     const last = lastStep(count, loops, smooth)
     const length = (k: number) => durations[frameOfStep(k, count, smooth)] ?? 100
     if (now - loopStepStart > length(loopStep) + 1000) loopStepStart = now // back from a hidden tab
-    while (loopStep < last && loopReady[frameOfStep(loopStep, count, smooth)] && now - loopStepStart >= length(loopStep)) {
+    // A frame not loaded yet holds the loop there; one that failed to load is passed over.
+    while (loopStep < last && loopReady[frameOfStep(loopStep, count, smooth)] !== undefined && now - loopStepStart >= length(loopStep)) {
       loopStepStart += length(loopStep)
       loopStep++
     }
@@ -238,7 +239,8 @@ function onScroll() {
   const el = scroller.value
   if (!el || props.mode !== 'idle') return
   const room = el.scrollHeight - el.clientHeight
-  const progress = room > 0 ? el.scrollTop / room : 1
+  // Within a pixel of the top counts as the start (a scaled preview may rest a fraction of one down).
+  const progress = room > 0 ? (el.scrollTop <= 1 ? 0 : el.scrollTop / room) : 1
   quietHint()
   if (looping) {
     if (progress > 0) handOver(onScroll) // the frames follow from where the scroll is by then

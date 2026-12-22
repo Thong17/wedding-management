@@ -189,9 +189,11 @@ async function pickLayer(layer: Layer, file: File) {
       const token = frameSetToken()
       let sent = 0
       await eachLimited(frames.length, 4, async (n) => {
+        if (left) return // left the page: not sent (the frames sent are dropped at the layer's next upload)
         await openingsApi.uploadLayerFrame(id, layer, token, n, frames[n]!)
         layerProgress.value = { done: frames.length + ++sent, total: frames.length * 2 }
       })
+      if (left) return
       take(await openingsApi.finishLayer(id, layer, token, durations, frames[0]!))
       replay()
       return
@@ -250,7 +252,13 @@ async function finish() {
 }
 
 // Leaving while frames upload, or with settings not saved, asks first.
+let left = false
 onBeforeRouteLeave(async () => {
+  if (layerBusy.value && layerProgress.value) {
+    if (!(await confirmDialog({ message: t('openings.leaveUploading'), confirmText: t('invite.leave'), danger: true }))) return false
+    left = true
+    return true
+  }
   if (uploading.value) {
     if (!(await confirmDialog({ message: t('openings.leaveUploading'), confirmText: t('invite.leave'), danger: true }))) return false
     abort?.abort()
@@ -259,7 +267,7 @@ onBeforeRouteLeave(async () => {
   return dirty.value ? await confirmDialog({ message: t('invite.leaveConfirm'), confirmText: t('invite.leave'), danger: true }) : true
 })
 const onBeforeUnload = (e: BeforeUnloadEvent) => {
-  if (uploading.value || dirty.value) e.preventDefault()
+  if (uploading.value || layerBusy.value || dirty.value) e.preventDefault()
 }
 window.addEventListener('beforeunload', onBeforeUnload)
 onBeforeUnmount(() => {

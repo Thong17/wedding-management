@@ -3,13 +3,13 @@
  * back to its first frame when the intro returns over it.
  *
  * A play is counted in steps, one frame each. A cycle is the frames once (0..n-1) or, smooth, forward then
- * back without doubling the ends (0..n-1, n-2..1). A finite play ends on the last frame, or (smooth) back on
+ * back without doubling the ends (0..n-1, n-2..1; with 2 frames, 0 1). A finite play ends on the last frame, or (smooth) back on
  * frame 0.
  */
 
 /** How many steps one cycle takes. */
 export function cycleLength(count: number, smooth: boolean): number {
-  return smooth && count > 2 ? 2 * count - 2 : Math.max(1, count)
+  return smooth && count > 1 ? 2 * count - 2 : Math.max(1, count)
 }
 
 /** The frame shown at step `k` (0 first). */
@@ -22,7 +22,7 @@ export function frameOfStep(k: number, count: number, smooth: boolean): number {
 /** The last step of a play repeated `loops` times (0: forever, Infinity). */
 export function lastStep(count: number, loops: number, smooth: boolean): number {
   if (!loops) return Infinity
-  return loops * cycleLength(count, smooth) + (smooth && count > 2 ? 1 : 0) - 1
+  return loops * cycleLength(count, smooth) + (smooth && count > 1 ? 1 : 0) - 1
 }
 
 /** A rewind runs this many times faster than the frames play, and never longer than REWIND_MAX_MS (the

@@ -21,6 +21,7 @@ describe('decoration playback', () => {
     expect(lastStep(4, 2, false)).toBe(7)
     expect(lastStep(4, 1, true)).toBe(6)
     expect(frameOfStep(lastStep(4, 1, true), 4, true)).toBe(0)
+    expect(frames(2, true, lastStep(2, 2, true) + 1)).toEqual([0, 1, 0, 1, 0]) // 2 frames, smooth: back on 0 too
   })
 
   it('rewinds quickly to frame 0, never longer than the intro takes to come back', () => {
