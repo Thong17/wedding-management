@@ -323,16 +323,12 @@ const scrubbing = () => phase.value === 'intro' && intro.value?.playback === 'sc
 
 // A mouse wheel turned on and on stays aimed where it started until the mouse moves: from the frames (hidden
 // once open) it's passed on to the invitation, and from the page or cover (under the frames again) to them.
-// A scroll that brought the invitation up to its top doesn't go straight on into the intro (a flick's momentum
-// only just reaching the top): carried on, it goes back after a further push up of BACK_PUSH px (about two turns
-// of a mouse wheel; with a finger, BACK_PULL px); a fresh turn (after a pause of WHEEL_GAP_MS), or a finger put
-// down at the top, goes back at once.
+// Only a scroll begun with the invitation at its top goes back into the intro: one that brought it up there stops
+// at the top, however far it carries on (a flick's momentum, a wheel spun on, a finger still drawing down). A fresh
+// turn of the wheel (after a pause of WHEEL_GAP_MS), or a finger put down at the top, goes back.
 const WHEEL_GAP_MS = 250
-const BACK_PUSH = 200
-const BACK_PULL = 80
 let lastWheel = -Infinity
-let wheelScrolled = false
-let pushed = 0 // pushed up at the top since the run of turns reached it
+let wheelScrolled = false // this run of turns began below the top (or scrolled the invitation)
 let wheelStarted = -Infinity // when the current run of turns began
 function onWheel(event: WheelEvent) {
   const el = scroll.value
@@ -343,10 +339,7 @@ function onWheel(event: WheelEvent) {
     wheelStarted = event.timeStamp
   }
   lastWheel = event.timeStamp
-  if (phase.value === 'open' && !atTop()) {
-    wheelScrolled = true
-    pushed = 0
-  }
+  if (phase.value === 'open' && !atTop()) wheelScrolled = true
   const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? el.clientHeight : 1
   const onFrames = !!(event.target as Element | null)?.closest?.('.sequence')
   if (scrubbing() && !onFrames) {
@@ -356,7 +349,7 @@ function onWheel(event: WheelEvent) {
   }
   if (event.deltaY < 0 && canGoBack()) {
     event.preventDefault()
-    if (wheelScrolled && phase.value === 'open' && (pushed += -event.deltaY * unit) < BACK_PUSH) return
+    if (wheelScrolled && phase.value === 'open') return // it stops at the top
     back()
     return
   }
@@ -434,16 +427,17 @@ function onTouchMove(event: TouchEvent) {
     touchY = y
     return
   }
-  // On the invitation, counted from where the finger was once it reached its top: a finger put down there goes
-  // back after 30px; one that scrolled it up there, after BACK_PULL more.
+  // On the invitation: a finger put down at its top goes back after drawing 30px down; one put down below it
+  // stops at the top.
   let from = touchY
   if (phase.value === 'open') {
     if (!atTop()) {
       touchTop = null
       return
     }
+    if (!touchFromTop) return
     touchTop ??= y
-    from = touchTop + (touchFromTop ? 0 : BACK_PULL - 30)
+    from = touchTop
   }
   if (y - from > 30 && canGoBack()) {
     if (event.cancelable) event.preventDefault()
