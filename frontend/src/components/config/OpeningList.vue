@@ -9,6 +9,7 @@ import AppIcon from '@/components/AppIcon.vue'
 import AppSkeleton from '@/components/AppSkeleton.vue'
 import AppTooltip from '@/components/AppTooltip.vue'
 import { frameUrl } from '@/invite/frames'
+import { screensOf } from '@/invite/openingScreen'
 import { confirmDialog } from '@/utils/confirmDialog'
 import { toast } from '@/utils/toast'
 
@@ -60,6 +61,11 @@ async function toggleActive(style: ApiOpening) {
     failed(err)
   }
 }
+// Which screens it has a version for (the phone's always, once it has frames).
+const versionsOf = (style: ApiOpening) =>
+  screensOf(style)
+    .map(({ screen }) => t(`openings.screens.${screen}`))
+    .join(' · ')
 </script>
 
 <template>
@@ -92,6 +98,7 @@ async function toggleActive(style: ApiOpening) {
             {{ t('openings.frameCount', { n: style.frame_count }) }}
             <template v-if="style.in_use"> · {{ t('openings.usedBy', { n: style.in_use }) }}</template>
           </div>
+          <div v-if="style.frames_url" class="muted small">{{ t('openings.versions', { list: versionsOf(style) }) }}</div>
           <div class="row wrap">
             <RouterLink class="btn btn-small" :to="{ name: 'opening', params: { openingId: style.id } }"><AppIcon name="edit" :size="14" />{{ t('common.edit') }}</RouterLink>
             <button v-if="style.status === 'ready'" class="btn-small" @click="toggleActive(style)">

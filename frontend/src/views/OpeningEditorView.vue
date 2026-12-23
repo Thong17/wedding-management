@@ -17,6 +17,8 @@ import { withDefaults as fillDefaults, type PreviewDevice } from '@/invite/confi
 import { MAX_LAYER_FRAMES, canExplode, explodeAnimation, frameSetToken, isAnimated } from '@/invite/animated'
 import type { DecorMove } from '@/invite/config'
 import { convertPicture, eachLimited, framesInOrder } from '@/invite/frames'
+import { SCREEN_SHAPES, forScreen, type OpeningScreen } from '@/invite/openingScreen'
+import type { OpeningScreenKey } from '@/invite/config'
 import { confirmDialog } from '@/utils/confirmDialog'
 import { useOwnCrumb } from '@/utils/pageCrumb'
 import { toast } from '@/utils/toast'
@@ -24,7 +26,8 @@ import { toast } from '@/utils/toast'
 /**
  * Config → Opening animations → one animation (or a new one, openingId "new"): its settings, its frames (a
  * folder exported from a video editor, each frame converted here in the browser and uploaded a few at a time),
- * its end scene, and beside them a live preview of a sample invitation opening with it, as guests will see it.
+ * its end scene (each also for tablets and laptops, optional: a screen plays the version nearest its shape), and
+ * beside them a live preview of a sample invitation opening with it, as guests will see it.
  * Finish offers it in every event's invite designer.
  */
 const props = defineProps<{ openingId: string }>()
@@ -87,6 +90,7 @@ function onPick(e: Event) {
   input.value = ''
   done.clear()
   progress.value = null
+  versionToken = ''
   if (!picked.value.length) toast(t('openings.noFrames'), 'error')
 }
 const pickedBytes = computed(() => picked.value.reduce((sum, f) => sum + f.size, 0))
@@ -98,6 +102,7 @@ const progress = ref<{ done: number; total: number; bytes: number } | null>(null
 const uploading = ref(false)
 let abort: AbortController | null = null
 async function uploadFrames() {
+  if (device.value !== 'phone') return uploadVersion(device.value)
   if (!picked.value.length || uploading.value) return
   if (!form.value.name.trim()) {
     fieldErrors.value = { name: t('openings.nameNeeded') }
@@ -141,6 +146,61 @@ async function uploadFrames() {
 }
 const cancelUpload = () => abort?.abort()
 
+// A tablet or laptop version's frames: sent as a new set (resumed with the same one after a failure), then
+// finished, which swaps them in (also on a finished animation in use: its old frames go once the new are there).
+let versionToken = ''
+async function uploadVersion(screen: OpeningScreenKey) {
+  if (!style.value || !picked.value.length || uploading.value) return
+  uploading.value = true
+  abort = new AbortController()
+  const signal = abort.signal
+  const id = style.value.id
+  try {
+    const first = await convertPicture(picked.value[0]!)
+    // Another shape than the screen's still goes up (the page crops it to fill the screen).
+    if (Math.abs(Math.log(first.width / first.height / SCREEN_SHAPES[screen])) > 0.2)
+      toast(t('openings.screenShape', { w: first.width, h: first.height, screen: screenName(screen).toLowerCase() }), 'info')
+    versionToken ||= frameSetToken()
+    const token = versionToken
+    const type = first.blob.type
+    progress.value = { done: done.size, total: picked.value.length, bytes: progress.value?.bytes ?? 0 }
+    await eachLimited(picked.value.length, 4, async (n) => {
+      if (signal.aborted) throw new DOMException('cancelled', 'AbortError')
+      if (done.has(n)) return
+      const { blob } = n === 0 ? first : await convertPicture(picked.value[n]!, { as: type })
+      await openingsApi.uploadScreenFrame(id, screen, token, n, blob, signal)
+      done.add(n)
+      progress.value = { done: done.size, total: picked.value.length, bytes: progress.value!.bytes + blob.size }
+    })
+    take(await openingsApi.finishScreen(id, screen, { token, frame_count: picked.value.length, width: first.width, height: first.height }))
+    versionToken = ''
+    replay()
+    toast(t('openings.screenUploaded', { screen: screenName(screen), n: picked.value.length }))
+    // Done: the version's frames now show as uploaded (to replace them, others are picked).
+    picked.value = []
+    done.clear()
+    progress.value = null
+  } catch (err) {
+    if (signal.aborted) toast(t('openings.cancelled'), 'info')
+    else showErrors(err)
+  } finally {
+    uploading.value = false
+    abort = null
+  }
+}
+async function removeVersion(screen: OpeningScreenKey) {
+  if (!style.value) return
+  const name = screenName(screen).toLowerCase()
+  if (!(await confirmDialog({ message: t('openings.removeScreenAsk', { screen: name }), confirmText: t('invite.replies.remove'), danger: true }))) return
+  try {
+    take(await openingsApi.removeScreen(style.value.id, screen))
+    replay()
+    toast(t('openings.screenRemoved', { screen: screenName(screen) }))
+  } catch (err) {
+    showErrors(err)
+  }
+}
+
 // The end scene: converted like the frames, transparency kept. The overlay is drawn over the invitation, so
 // it must be see-through somewhere (an opaque picture would hide the words).
 // The idle loop (on the intro's first screen) is uploaded the same way, as an animation only.
@@ -152,6 +212,7 @@ const layerProgress = ref<{ done: number; total: number } | null>(null)
 async function pickLayer(layer: Layer, file: File) {
   if (!style.value) return
   const id = style.value.id
+  const screen = device.value
   layerBusy.value = layer
   layerProgress.value = null
   try {
@@ -190,11 +251,11 @@ async function pickLayer(layer: Layer, file: File) {
       let sent = 0
       await eachLimited(frames.length, 4, async (n) => {
         if (left) return // left the page: not sent (the frames sent are dropped at the layer's next upload)
-        await openingsApi.uploadLayerFrame(id, layer, token, n, frames[n]!)
+        await openingsApi.uploadLayerFrame(id, layer, token, n, frames[n]!, undefined, screen)
         layerProgress.value = { done: frames.length + ++sent, total: frames.length * 2 }
       })
       if (left) return
-      take(await openingsApi.finishLayer(id, layer, token, durations, frames[0]!))
+      take(await openingsApi.finishLayer(id, layer, token, durations, frames[0]!, screen))
       replay()
       return
     }
@@ -203,7 +264,7 @@ async function pickLayer(layer: Layer, file: File) {
       toast(t('openings.overlayOpaque'), 'error')
       return
     }
-    take(await openingsApi.uploadLayer(id, layer, blob))
+    take(await openingsApi.uploadLayer(id, layer, blob, screen))
   } catch (err) {
     showErrors(err)
   } finally {
@@ -215,7 +276,7 @@ async function pickLayer(layer: Layer, file: File) {
 async function setLayer(layer: Layer, data: { loops?: number; smooth?: boolean; enter?: DecorMove; exit?: DecorMove }) {
   if (!style.value) return
   try {
-    take(await openingsApi.setLayer(style.value.id, layer, data))
+    take(await openingsApi.setLayer(style.value.id, layer, data, device.value))
     replay()
   } catch (err) {
     showErrors(err)
@@ -229,7 +290,7 @@ const layerPickers = computed(() => [
 async function clearLayer(layer: Layer) {
   if (!style.value) return
   try {
-    take(await openingsApi.removeLayer(style.value.id, layer))
+    take(await openingsApi.removeLayer(style.value.id, layer, device.value))
   } catch (err) {
     showErrors(err)
   }
@@ -282,6 +343,20 @@ const devices: { value: PreviewDevice; icon: 'phone' | 'tablet' | 'monitor' }[] 
   { value: 'tablet', icon: 'tablet' },
   { value: 'desktop', icon: 'monitor' },
 ]
+const screenName = (screen: OpeningScreen) => t(`openings.screens.${screen}`)
+// The version shown in the Frames and End scene sections (and on the preview): the phone's, or a tablet's or
+// laptop's. Switching drops frames picked for another screen (not while they upload).
+const version = computed(() => (device.value === 'phone' ? null : (style.value?.screens?.[device.value] ?? null)))
+const shownStyle = computed(() => (style.value ? forScreen(style.value, device.value) : null))
+const layersReady = computed(() => device.value === 'phone' || !!version.value)
+function chooseScreen(screen: OpeningScreen) {
+  if (uploading.value || screen === device.value) return
+  device.value = screen
+  picked.value = []
+  done.clear()
+  progress.value = null
+  versionToken = ''
+}
 const previewKey = ref(0)
 const replay = () => previewKey.value++
 // A change of playback starts the preview again (it plays differently).
@@ -386,20 +461,42 @@ watch(
           <details class="section card" open>
             <summary><AppIcon name="image" :size="16" />{{ t('openings.frames') }}</summary>
             <div class="stack">
-              <p v-if="style?.status === 'ready'" class="muted small">{{ t('openings.framesFixed', { n: style.frame_count }) }}</p>
-              <template v-else>
-                <p class="muted small">{{ t('openings.framesHint') }}</p>
-                <div class="row wrap">
-                  <button type="button" class="btn-small" :disabled="uploading" @click="folderInput?.click()"><AppIcon name="file" :size="14" />{{ t('openings.pickFolder') }}</button>
-                  <button type="button" class="btn-small" :disabled="uploading" @click="filesInput?.click()"><AppIcon name="image" :size="14" />{{ t('openings.pickFiles') }}</button>
+              <div class="row screen-bar">
+                <span class="small muted">{{ t('openings.screen') }}</span>
+                <div class="segmented" role="group" :aria-label="t('openings.screen')">
+                  <button v-for="d in devices" :key="d.value" type="button" class="btn-small" :class="{ active: device === d.value }" :aria-pressed="device === d.value" :disabled="uploading && device !== d.value" @click="chooseScreen(d.value)">
+                    <AppIcon :name="d.icon" :size="14" />{{ screenName(d.value) }}
+                  </button>
                 </div>
+              </div>
+              <!-- A tablet or laptop version: optional, changed at any time. -->
+              <template v-if="device !== 'phone'">
+                <p class="muted small">{{ t(`openings.screenHint.${device}`) }} {{ t('openings.screenOptional') }}</p>
+                <p v-if="!style?.frames_url" class="muted small">{{ t('openings.screenNeedsPhone') }}</p>
+                <template v-else>
+                  <p v-if="version && !picked.length" class="small">{{ t('openings.screenHas', { n: version.frame_count, w: version.width, h: version.height }) }}</p>
+                  <div class="row wrap">
+                    <button type="button" class="btn-small" :disabled="uploading" @click="folderInput?.click()"><AppIcon name="file" :size="14" />{{ t('openings.pickFolder') }}</button>
+                    <button type="button" class="btn-small" :disabled="uploading" @click="filesInput?.click()"><AppIcon name="image" :size="14" />{{ t('openings.pickFiles') }}</button>
+                  </div>
+                </template>
+              </template>
+              <p v-else-if="style?.status === 'ready'" class="muted small">{{ t('openings.framesFixed', { n: style.frame_count }) }}</p>
+              <template v-if="device === 'phone' ? style?.status !== 'ready' : !!style?.frames_url">
+                <template v-if="device === 'phone'">
+                  <p class="muted small">{{ t('openings.framesHint') }}</p>
+                  <div class="row wrap">
+                    <button type="button" class="btn-small" :disabled="uploading" @click="folderInput?.click()"><AppIcon name="file" :size="14" />{{ t('openings.pickFolder') }}</button>
+                    <button type="button" class="btn-small" :disabled="uploading" @click="filesInput?.click()"><AppIcon name="image" :size="14" />{{ t('openings.pickFiles') }}</button>
+                  </div>
+                </template>
                 <input ref="folderInput" type="file" webkitdirectory multiple hidden @change="onPick" />
                 <input ref="filesInput" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden @change="onPick" />
                 <p v-if="picked.length" class="small picked">
                   {{ t('openings.picked', { n: picked.length, mb: megabytes(pickedBytes) }) }}
                   <span class="muted">({{ picked[0]!.name }} … {{ picked[picked.length - 1]!.name }})</span>
                 </p>
-                <p v-else-if="style?.frames_url" class="muted small">{{ t('openings.pickAgain', { n: style.frame_count }) }}</p>
+                <p v-else-if="device === 'phone' && style?.frames_url" class="muted small">{{ t('openings.pickAgain', { n: style.frame_count }) }}</p>
                 <div v-if="progress" class="progress" role="progressbar" :aria-valuenow="progress.done" :aria-valuemax="progress.total">
                   <span :style="{ width: `${(progress.done / progress.total) * 100}%` }" />
                 </div>
@@ -411,10 +508,13 @@ watch(
                   <button v-if="uploading" type="button" class="btn-small" @click="cancelUpload">{{ t('common.cancel') }}</button>
                 </div>
               </template>
-              <template v-if="style">
+              <button v-if="device !== 'phone' && version && !uploading" type="button" class="btn-small btn-danger remove-version" @click="removeVersion(device)">
+                <AppIcon name="trash" :size="14" />{{ t('openings.removeScreen', { screen: screenName(device).toLowerCase() }) }}
+              </button>
+              <template v-if="shownStyle && layersReady">
                 <p class="muted small">{{ t('openings.idleHint') }}</p>
                 <OpeningLayerField
-                  :style="style"
+                  :style="shownStyle"
                   layer="idle"
                   :label="t('openings.idleLoop')"
                   :busy="layerBusy === 'idle'"
@@ -430,13 +530,23 @@ watch(
           <details class="section card" open>
             <summary><AppIcon name="palette" :size="16" />{{ t('openings.endScene') }}</summary>
             <div class="stack">
+              <div class="row screen-bar">
+                <span class="small muted">{{ t('openings.screen') }}</span>
+                <div class="segmented" role="group" :aria-label="t('openings.screen')">
+                  <button v-for="d in devices" :key="d.value" type="button" class="btn-small" :class="{ active: device === d.value }" :aria-pressed="device === d.value" :disabled="uploading && device !== d.value" @click="chooseScreen(d.value)">
+                    <AppIcon :name="d.icon" :size="14" />{{ screenName(d.value) }}
+                  </button>
+                </div>
+              </div>
               <p class="muted small">{{ style ? t('openings.endSceneHint') : t('openings.endSceneLater') }}</p>
-              <template v-if="style">
+              <p v-if="style && !layersReady" class="muted small">{{ style.frames_url ? t('openings.screenFramesFirst') : t('openings.screenNeedsPhone') }}</p>
+              <template v-if="shownStyle && layersReady">
                 <p class="muted small">{{ t('openings.animatedHint') }}</p>
+                <p v-if="device !== 'phone'" class="muted small">{{ t('openings.motionShared') }}</p>
                 <OpeningLayerField
                   v-for="{ layer, label } in layerPickers"
-                  :key="layer"
-                  :style="style"
+                  :key="`${device}-${layer}`"
+                  :style="shownStyle"
                   :layer="layer"
                   :label="label"
                   :busy="layerBusy === layer"
@@ -457,7 +567,7 @@ watch(
             <span class="spacer" />
             <div class="segmented" role="group" :aria-label="t('invite.device')">
               <AppTooltip v-for="d in devices" :key="d.value" :text="t(`invite.devices.${d.value}`)">
-                <button type="button" class="btn-icon" :class="{ active: device === d.value }" :aria-label="t(`invite.devices.${d.value}`)" :aria-pressed="device === d.value" @click="device = d.value">
+                <button type="button" class="btn-icon" :class="{ active: device === d.value }" :aria-label="t(`invite.devices.${d.value}`)" :aria-pressed="device === d.value" :disabled="uploading && device !== d.value" @click="chooseScreen(d.value)">
                   <AppIcon :name="d.icon" :size="16" />
                 </button>
               </AppTooltip>
@@ -511,4 +621,7 @@ watch(
 .segmented { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--c-border); border-radius: 10px; }
 .segmented button { border: 0; background: none; display: inline-flex; align-items: center; gap: 4px; }
 .segmented button.active { background: var(--c-primary); color: #fff; }
+.screen-bar { gap: 8px; flex-wrap: wrap; align-items: center; }
+.screen-bar .segmented button { min-height: 0; padding: 4px 10px; gap: 6px; }
+.remove-version { align-self: flex-start; }
 </style>

@@ -303,6 +303,35 @@ describe('InvitationView', () => {
     expect(scene().classes()).toContain('decor-ready') // under the cover: set back to come in again
   })
 
+  it("plays the intro's version nearest the invitation's shape", async () => {
+    const c = config()
+    c.animation.intro = 7
+    const desktop = {
+      frame_count: 3, width: 1920, height: 1080, frames_url: '/media/openings/x/desktop/f-ab12cd34-{n}.webp', background: '/media/d-bg.webp',
+      left: null, right: null, idle: null, idle_frames: null, background_frames: null, left_frames: null, right_frames: null,
+    }
+    const opening = {
+      id: 7, name: 'Curtain', playback: 'scroll' as const, fps: 30, scroll_screens: 3, frame_count: 2, width: 720, height: 1560,
+      frames_url: '/media/openings/x/f{n}.webp', background: '/media/bg.webp', left: null, right: null, screens: { desktop },
+    }
+    const size = (width: number, height: number) => Object.assign(window, { innerWidth: width, innerHeight: height })
+    const shown = (wrapper: ReturnType<typeof mount>) => wrapper.getComponent({ name: 'InviteSequence' }).props('opening').frames_url
+    try {
+      size(1440, 900)
+      const wide = mount(InvitationView, { props: { config: c, images: {}, event, openings: { 7: opening } } })
+      expect(shown(wide)).toBe(desktop.frames_url)
+      expect(wide.get('.scene-front img.scene-bg').attributes('src')).toBe('/media/d-bg.webp')
+      expect(wide.findAll('img.scene-bg').map((i) => i.attributes('src'))).toContain('/media/openings/x/desktop/f-ab12cd34-2.webp') // its last frame behind
+      wide.unmount()
+      size(390, 844)
+      const tall = mount(InvitationView, { props: { config: c, images: {}, event, openings: { 7: opening } } })
+      expect(shown(tall)).toBe(opening.frames_url)
+      tall.unmount()
+    } finally {
+      size(1024, 768)
+    }
+  })
+
   it('has no close button when the opening is turned off', () => {
     const c = config()
     c.animation.enabled = false

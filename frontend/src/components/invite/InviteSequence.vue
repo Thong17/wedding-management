@@ -393,18 +393,21 @@ onMounted(() => {
     resizes.observe(canvas.value)
   }
 })
-// The designer may switch to another animation while this one shows.
+// The designer may switch to another animation while this one shows, and a page turned or resized may switch
+// to another version of it (its tablet or laptop frames): the frame wanted stays as far through as it was.
 watch(
-  () => props.opening.frames_url,
-  () => {
+  () => [props.opening.frames_url, props.opening.frame_count] as const,
+  (_, [, before]) => {
     generation++
     frames.length = ready.length = 0
     loading = 0
     nextToLoad = 0
-    shown = 0
+    shown = before > 1 && count.value > 1 ? Math.round((shown / (before - 1)) * (count.value - 1)) : 0
     drawn = -1
     canvas.value?.getContext('2d')?.clearRect(0, 0, canvas.value.width, canvas.value.height)
     loadMore()
+    // Frames this page already has (a version shown before) are ready at once: drawn now, as none will arrive.
+    draw(shown)
   },
 )
 // A new idle loop (or none): it starts over.

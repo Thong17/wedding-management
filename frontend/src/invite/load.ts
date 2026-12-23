@@ -4,6 +4,7 @@ import type { ApiPublicInvite } from '@/api/types'
 import { loadBackdropFont, loadFonts } from './fonts'
 import { withDefaults } from './config'
 import { frameUrl, lastFrame } from './frames'
+import { forScreen, pickScreen } from './openingScreen'
 
 /**
  * Loading a guest's invitation so it never hangs: the request is retried with a short timeout, the
@@ -77,6 +78,7 @@ export function preloadImage(url: string, timeoutMs = 8000): Promise<void> {
  */
 export function firstAssets(invite: ApiPublicInvite): { fonts: () => Promise<void>; images: string[] } {
   const config = withDefaults(invite)
+  const opening = invite.opening ? forScreen(invite.opening, pickScreen(invite.opening, window.innerWidth, window.innerHeight)) : null
   const url = (id: number | null) => (id != null ? invite.images[String(id)] : undefined)
   const images = [
     config.animation.enabled ? url(config.animation.cover_image) : undefined,
@@ -85,12 +87,13 @@ export function firstAssets(invite: ApiPublicInvite): { fonts: () => Promise<voi
     url(config.content.hero_photo),
     // An intro animation: its first frame (the rest load as it plays), its idle loop's first frame, and its end
     // scene: the last frame behind the invitation and the overlay in front of it.
-    ...(config.animation.intro != null && invite.opening
+    // The version for this screen's shape (its phone, tablet or laptop frames: invite/openingScreen.ts).
+    ...(config.animation.intro != null && opening
       ? [
-          invite.opening.frames_url ? frameUrl(invite.opening.frames_url, 0) : undefined,
-          invite.opening.idle_frames ? frameUrl(invite.opening.idle_frames.frames_url, 0) : undefined,
-          lastFrame(invite.opening) ?? undefined,
-          invite.opening.background ?? undefined,
+          opening.frames_url ? frameUrl(opening.frames_url, 0) : undefined,
+          opening.idle_frames ? frameUrl(opening.idle_frames.frames_url, 0) : undefined,
+          lastFrame(opening) ?? undefined,
+          opening.background ?? undefined,
         ]
       : []),
   ].filter((u): u is string => !!u)

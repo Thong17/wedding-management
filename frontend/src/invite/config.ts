@@ -370,7 +370,16 @@ export interface InviteOpening {
   /** How the left and right decorations come in as the invitation shows, and go as the intro comes back. */
   left_motion?: DecorMotion
   right_motion?: DecorMotion
+  /** Its tablet and laptop versions (frames and end scene of their own), played on a screen nearer their shape
+   * (invite/openingScreen.ts). Absent: the phone's everywhere. */
+  screens?: Partial<Record<OpeningScreenKey, OpeningScreenView>>
 }
+export type OpeningScreenKey = 'tablet' | 'desktop'
+/** A tablet or laptop version: the frame and end-scene fields of InviteOpening, its own. */
+export type OpeningScreenView = Pick<
+  InviteOpening,
+  'frame_count' | 'width' | 'height' | 'frames_url' | 'background' | 'left' | 'right' | 'idle' | 'idle_frames' | 'background_frames' | 'left_frames' | 'right_frames'
+>
 /** An end-scene layer's animation: `frames_url` with "{n}" (0 first), each frame's length in ms, how many
  * times it plays (0: forever) and whether it plays forward then back (smooth). */
 export interface LayerFrames {

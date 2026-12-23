@@ -26,7 +26,8 @@ import type {
   SyncItemPayload,
   SyncItemResult,
 } from './types'
-import type { DecorMove, InviteConfig } from '@/invite/config'
+import type { DecorMove, InviteConfig, OpeningScreenKey } from '@/invite/config'
+import type { OpeningScreen } from '@/invite/openingScreen'
 
 export const authApi = {
   async login(username: string, password: string): Promise<void> {
@@ -333,6 +334,8 @@ const pictureExt = (image: Blob) =>
  * The platform's library of opening animations. Anyone signed in lists the ready, offered ones (the invite
  * designer's choices); the platform admin sees all and changes them.
  */
+/** Where a version's end scene is changed: the animation's own (the phone's), or its tablet's or laptop's. */
+const versionPath = (id: number, screen: OpeningScreen) => (screen === 'phone' ? `/openings/${id}` : `/openings/${id}/screens/${screen}`)
 export const openingsApi = {
   list: () => http.get<ApiOpening[]>('/openings/').then((r) => r.data),
   get: (id: number) => http.get<ApiOpening>(`/openings/${id}/`).then((r) => r.data),
@@ -345,31 +348,42 @@ export const openingsApi = {
     form.append('frame', frame, frame.type === 'image/jpeg' ? `f${n}.jpg` : `f${n}.webp`)
     return http.put(`/openings/${id}/frames/${n}/`, form, { timeout: 60_000, signal })
   },
-  /** The end scene's background, left or right decoration. */
-  uploadLayer(id: number, layer: OpeningLayer, image: Blob) {
+  /** The end scene's background, left or right decoration (of the phone's version, or `screen`'s). */
+  uploadLayer(id: number, layer: OpeningLayer, image: Blob, screen: OpeningScreen = 'phone') {
     const form = new FormData()
     form.append('image', image, `${layer}.${pictureExt(image)}`)
-    return http.put<ApiOpening>(`/openings/${id}/layers/${layer}/`, form, { timeout: 60_000 }).then((r) => r.data)
+    return http.put<ApiOpening>(`${versionPath(id, screen)}/layers/${layer}/`, form, { timeout: 60_000 }).then((r) => r.data)
   },
   /** Frame `n` of a layer's new animation, sent as the set `token` (WebP or PNG). */
-  uploadLayerFrame(id: number, layer: OpeningLayer, token: string, n: number, frame: Blob, signal?: AbortSignal) {
+  uploadLayerFrame(id: number, layer: OpeningLayer, token: string, n: number, frame: Blob, signal?: AbortSignal, screen: OpeningScreen = 'phone') {
     const form = new FormData()
     form.append('frame', frame, `f${n}.${pictureExt(frame)}`)
-    return http.put(`/openings/${id}/layers/${layer}/frames/${token}/${n}/`, form, { timeout: 60_000, signal })
+    return http.put(`${versionPath(id, screen)}/layers/${layer}/frames/${token}/${n}/`, form, { timeout: 60_000, signal })
   },
   /** The layer becomes the animation `token` (every frame sent); `image` is its frame 0, its still. */
-  finishLayer(id: number, layer: OpeningLayer, token: string, durations: number[], image: Blob) {
+  finishLayer(id: number, layer: OpeningLayer, token: string, durations: number[], image: Blob, screen: OpeningScreen = 'phone') {
     const form = new FormData()
     form.append('token', token)
     form.append('durations', JSON.stringify(durations))
     form.append('image', image, `${layer}.${pictureExt(image)}`)
-    return http.post<ApiOpening>(`/openings/${id}/layers/${layer}/finish/`, form, { timeout: 60_000 }).then((r) => r.data)
+    return http.post<ApiOpening>(`${versionPath(id, screen)}/layers/${layer}/finish/`, form, { timeout: 60_000 }).then((r) => r.data)
   },
   /** How an animated layer plays (loops 0: forever; smooth: forward then back), and how the left or right
-   * decoration comes in and goes. */
-  setLayer: (id: number, layer: OpeningLayer, data: { loops?: number; smooth?: boolean; enter?: DecorMove; exit?: DecorMove }) =>
-    http.patch<ApiOpening>(`/openings/${id}/layers/${layer}/`, data).then((r) => r.data),
-  removeLayer: (id: number, layer: OpeningLayer) =>
-    http.delete<ApiOpening>(`/openings/${id}/layers/${layer}/`).then((r) => r.data),
+   * decoration comes in and goes (the same on every screen). */
+  setLayer: (id: number, layer: OpeningLayer, data: { loops?: number; smooth?: boolean; enter?: DecorMove; exit?: DecorMove }, screen: OpeningScreen = 'phone') =>
+    http.patch<ApiOpening>(`${versionPath(id, screen)}/layers/${layer}/`, data).then((r) => r.data),
+  removeLayer: (id: number, layer: OpeningLayer, screen: OpeningScreen = 'phone') =>
+    http.delete<ApiOpening>(`${versionPath(id, screen)}/layers/${layer}/`).then((r) => r.data),
+  /** Frame `n` of a tablet or laptop version's new frames, sent as the set `token` (WebP or JPEG). */
+  uploadScreenFrame(id: number, screen: OpeningScreenKey, token: string, n: number, frame: Blob, signal?: AbortSignal) {
+    const form = new FormData()
+    form.append('frame', frame, frame.type === 'image/jpeg' ? `f${n}.jpg` : `f${n}.webp`)
+    return http.put(`/openings/${id}/screens/${screen}/frames/${token}/${n}/`, form, { timeout: 60_000, signal })
+  },
+  /** The version plays the frames `token` (every one sent); the frames it had go, its end scene stays. */
+  finishScreen: (id: number, screen: OpeningScreenKey, data: { token: string; frame_count: number; width: number; height: number }) =>
+    http.post<ApiOpening>(`/openings/${id}/screens/${screen}/finish/`, data, { timeout: 60_000 }).then((r) => r.data),
+  /** Remove a tablet or laptop version (that screen then plays the nearest version left). */
+  removeScreen: (id: number, screen: OpeningScreenKey) => http.delete<ApiOpening>(`/openings/${id}/screens/${screen}/`).then((r) => r.data),
   finish: (id: number) => http.post<ApiOpening>(`/openings/${id}/finish/`).then((r) => r.data),
 }

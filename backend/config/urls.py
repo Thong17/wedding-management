@@ -17,6 +17,9 @@ from invites.openings import (
     OpeningLayerFrameView,
     OpeningLayerView,
     OpeningListView,
+    OpeningScreenFinishView,
+    OpeningScreenFrameView,
+    OpeningScreenView,
 )
 from invites.guest_views import (
     InvitePhotoOriginalView, InvitePhotosView, InvitePhotoView, InviteRsvpsView, InviteRsvpView, InviteWishesView,
@@ -60,6 +63,17 @@ urlpatterns = [
     path("api/openings/<int:pk>/layers/<str:layer>/frames/<str:token>/<int:n>/", OpeningLayerFrameView.as_view(), name="opening-layer-frame"),
     path("api/openings/<int:pk>/layers/<str:layer>/finish/", OpeningLayerFinishView.as_view(), name="opening-layer-finish"),
     path("api/openings/<int:pk>/finish/", OpeningFinishView.as_view(), name="opening-finish"),
+    # A tablet or laptop version: its frames, and its own end scene (the same layer views, for that screen).
+    path("api/openings/<int:pk>/screens/<str:screen>/", OpeningScreenView.as_view(), name="opening-screen"),
+    path("api/openings/<int:pk>/screens/<str:screen>/frames/<str:token>/<int:n>/", OpeningScreenFrameView.as_view(), name="opening-screen-frame"),
+    path("api/openings/<int:pk>/screens/<str:screen>/finish/", OpeningScreenFinishView.as_view(), name="opening-screen-finish"),
+    path("api/openings/<int:pk>/screens/<str:screen>/layers/<str:layer>/", OpeningLayerView.as_view(), name="opening-screen-layer"),
+    path(
+        "api/openings/<int:pk>/screens/<str:screen>/layers/<str:layer>/frames/<str:token>/<int:n>/",
+        OpeningLayerFrameView.as_view(),
+        name="opening-screen-layer-frame",
+    ),
+    path("api/openings/<int:pk>/screens/<str:screen>/layers/<str:layer>/finish/", OpeningLayerFinishView.as_view(), name="opening-screen-layer-finish"),
     path("api/public/invites/<slug:slug>/", PublicInviteView.as_view(), name="public-invite"),
     # The invitation's functions: what guests send (public), and the organizer's view of it.
     path("api/public/invites/<slug:slug>/rsvp/", PublicRsvpView.as_view(), name="public-invite-rsvp"),

@@ -4,11 +4,13 @@ import InviteSequence from '@/components/invite/InviteSequence.vue'
 import type { InviteOpening } from '@/invite/config'
 import { inviteLabels } from '@/invite/labels'
 
-// jsdom loads no pictures and draws nothing: every frame "loads" at once, and drawing is counted.
+// jsdom loads no pictures and draws nothing: every frame "loads" at once, and drawing is counted. Frames in
+// `cached` are already on the page (loaded before).
+const cached = vi.hoisted(() => new Set<string>())
 vi.mock('@/invite/frames', async (original) => ({
   ...(await original<typeof import('@/invite/frames')>()),
   loadFrame: () => Promise.resolve(true),
-  keptFrame: (url: string) => ({ url, naturalWidth: 9, naturalHeight: 16, complete: false }),
+  keptFrame: (url: string) => ({ url, naturalWidth: 9, naturalHeight: 16, complete: cached.has(url) }),
 }))
 
 const opening = (extra: Partial<InviteOpening> = {}): InviteOpening => ({
@@ -90,5 +92,19 @@ describe('InviteSequence idle loop', () => {
     await wrapper.setProps({ mode: 'opening' })
     vi.advanceTimersByTime(250)
     expect(Number(canvas().dataset.frame)).toBeGreaterThan(0)
+  })
+})
+
+describe('InviteSequence versions', () => {
+  it('draws another version of the animation at once when its frames are already on the page', async () => {
+    const drawn: string[] = []
+    HTMLCanvasElement.prototype.getContext = (() => ({ drawImage: (img: { url: string }) => drawn.push(img.url), clearRect() {} })) as never
+    const { wrapper, canvas } = await mountWith(opening())
+    expect(drawn.at(-1)).toBe('/f0.webp')
+    for (let n = 0; n < 5; n++) cached.add(`/desktop-f${n}.webp`)
+    await wrapper.setProps({ opening: opening({ frames_url: '/desktop-f{n}.webp' }) })
+    expect(drawn.at(-1)).toBe('/desktop-f0.webp')
+    expect(canvas().dataset.frame).toBe('0')
+    cached.clear()
   })
 })

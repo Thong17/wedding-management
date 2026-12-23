@@ -25,7 +25,7 @@ from accounts.uploads import ImageError, image_extension, strip_image_metadata
 from events import access
 
 from .config import opening_id_in
-from .models import EInvite, OpeningStyle
+from .models import EInvite, OpeningScreen, OpeningStyle
 
 MAX_FRAMES = 600
 FRAME_MAX_BYTES = 1536 * 1024
@@ -49,6 +49,9 @@ DEFAULT_MOTION = "fade"
 NUMBERS = {"fps": (12, 60), "scroll_screens": (1, 6), "frame_count": (1, MAX_FRAMES), "width": (1, 4096), "height": (1, 4096)}
 # Settings fixed once the style is ready (they describe its frames).
 FRAME_SETTINGS = ("frame_count", "width", "height")
+# The screens an animation has a version for: the style's own frames and end scene are the phone's; a tablet or
+# laptop version (OpeningScreen) is optional.
+SCREENS = ("phone", *OpeningScreen.Screen.values)
 
 
 def _require_platform_admin(user):
@@ -63,28 +66,38 @@ def _url(request, name):
 def opening_payload(request, style, admin=False):
     """A style as a page plays it: its settings, `frames_url` (with "{n}" for the frame's number, 0 first)
     and its end scene's layers. With `admin`, also its status, whether it's offered and how many invites use it."""
-    frames_url = None
-    if style.frame_ext:
-        # The storage quotes "{" and "}", so the number's place is put in after.
-        first = _url(request, style.frame_name(0))
-        frames_url = first[: -len(f"f0.{style.frame_ext}")] + f"f{{n}}.{style.frame_ext}"
     data = {
         "id": style.id,
         "name": style.name,
         "playback": style.playback,
         "fps": style.fps,
         "scroll_screens": style.scroll_screens,
-        "frame_count": style.frame_count,
-        "width": style.width,
-        "height": style.height,
-        "frames_url": frames_url,
-        **{key: (_url(request, getattr(style, field).name) if getattr(style, field) else None) for key, field in LAYERS.items()},
-        **{f"{key}_frames": _layer_frames_payload(request, style, key) for key in LAYERS},
+        **_version_payload(request, style),
         **{f"{key}_motion": decor_motion(style, key) for key in DECORS},
+        # The tablet and laptop versions with their frames finished (played on a screen closer to their shape).
+        "screens": {v.screen: _version_payload(request, v) for v in style.screens.all() if v.frames_token},
     }
     if admin:
         data.update(status=style.status, active=style.active, in_use=_invites_using(style).count())
     return data
+
+
+def _version_payload(request, target):
+    """A version's frames (`frames_url` with "{n}" for the frame's number, 0 first) and end scene: the style's
+    own (the phone's) or an OpeningScreen's."""
+    frames_url = None
+    if target.frame_ext and (not isinstance(target, OpeningScreen) or target.frames_token):
+        # The storage quotes "{" and "}", so the number's place is put in after.
+        first = _url(request, target.frame_name(0))
+        frames_url = first[: -len(f"0.{target.frame_ext}")] + f"{{n}}.{target.frame_ext}"
+    return {
+        "frame_count": target.frame_count,
+        "width": target.width,
+        "height": target.height,
+        "frames_url": frames_url,
+        **{key: (_url(request, getattr(target, field).name) if getattr(target, field) else None) for key, field in LAYERS.items()},
+        **{f"{key}_frames": _layer_frames_payload(request, target, key) for key in LAYERS},
+    }
 
 
 def _layer_frame_name(style, layer, token, n, ext):
@@ -142,7 +155,8 @@ def openings_for(request, *configs):
     ids = {i for i in (opening_id_in(c) for c in configs) if i is not None}
     if not ids:
         return {}
-    return {str(s.id): opening_payload(request, s) for s in OpeningStyle.objects.filter(id__in=ids, status=OpeningStyle.Status.READY)}
+    styles = OpeningStyle.objects.filter(id__in=ids, status=OpeningStyle.Status.READY).prefetch_related("screens")
+    return {str(s.id): opening_payload(request, s) for s in styles}
 
 
 def _settings(data, style):
@@ -181,7 +195,7 @@ class OpeningListView(APIView):
 
     def get(self, request):
         admin = access.is_platform_admin(request.user)
-        styles = OpeningStyle.objects.all()
+        styles = OpeningStyle.objects.prefetch_related("screens")
         if not admin:
             styles = styles.filter(status=OpeningStyle.Status.READY, active=True)
         return Response([opening_payload(request, s, admin) for s in styles])
@@ -272,12 +286,26 @@ class OpeningFrameView(APIView):
         return Response({"n": n}, status=status.HTTP_201_CREATED)
 
 
-def _layer(request, pk, layer):
-    """The style (locked for the change) and the layer's model field, for a layer named in the URL."""
+def _screen(screen):
+    if screen not in SCREENS:
+        raise ValidationError({"screen": "Choose phone, tablet or desktop."})
+    return screen
+
+
+def _layer(request, pk, layer, screen="phone"):
+    """The style (locked for the change) and what the layer named in the URL belongs to: the style itself for
+    the phone, otherwise that screen's version, which must have its frames first."""
     _require_platform_admin(request.user)
     if layer not in LAYERS:
         raise ValidationError({"layer": "Choose background, left, right or idle."})
-    return get_object_or_404(OpeningStyle.objects.select_for_update(), pk=pk)
+    _screen(screen)
+    style = get_object_or_404(OpeningStyle.objects.select_for_update(), pk=pk)
+    if screen == "phone":
+        return style, style
+    target = style.screens.filter(screen=screen, frames_token__gt="").first()
+    if target is None:
+        raise ValidationError({"screen": "Upload this screen's frames first."})
+    return style, target
 
 
 def _set_layer_file(style, layer, data, ext):
@@ -293,28 +321,31 @@ class OpeningLayerView(APIView):
     (WebP, PNG, JPEG or GIF, up to 5 MB; transparency kept); an animation it was goes. PATCH {loops?, smooth?,
     enter?, exit?} → how an animated layer plays (loops 0: forever; smooth: forward then back) and how the
     left or right decoration comes in and goes (none, fade or slide). DELETE → remove it. All three are
-    optional: without a background, the end scene shows the animation's last frame."""
+    optional: without a background, the end scene shows the animation's last frame.
+
+    On `screens/<screen>/layers/…`, the tablet's or laptop's own end scene (once its frames are there); the
+    decorations' motion is the same on every screen, so it is always kept on the style."""
 
     parser_classes = [MultiPartParser, JSONParser]
 
     @transaction.atomic
-    def put(self, request, pk, layer):
-        style = _layer(request, pk, layer)
+    def put(self, request, pk, layer, screen="phone"):
+        style, target = _layer(request, pk, layer, screen)
         if layer in ANIMATED_ONLY:
             raise ValidationError({"image": "The idle loop must be an animation."})
         data, ext = _picture(request, "image", LAYER_MAX_BYTES, LAYER_TYPES)
-        old = _set_layer_file(style, layer, data, ext)
-        style.layer_frames = {k: v for k, v in (style.layer_frames or {}).items() if k != layer}
-        style.save()
+        old = _set_layer_file(target, layer, data, ext)
+        target.layer_frames = {k: v for k, v in (target.layer_frames or {}).items() if k != layer}
+        target.save()
         if old:
             default_storage.delete(old)
-        _drop_layer_frames(style, layer)
+        _drop_layer_frames(target, layer)
         return Response(opening_payload(request, style, admin=True))
 
     @transaction.atomic
-    def patch(self, request, pk, layer):
-        style = _layer(request, pk, layer)
-        frames = dict(style.layer_frames or {})
+    def patch(self, request, pk, layer, screen="phone"):
+        style, target = _layer(request, pk, layer, screen)
+        frames = dict(target.layer_frames or {})
         motions = dict(style.decor_motion or {})
         data = request.data
         if "loops" in data or "smooth" in data:
@@ -339,20 +370,22 @@ class OpeningLayerView(APIView):
             if data[key] not in MOTIONS:
                 raise ValidationError({key: "Choose none, fade or slide."})
             motions[layer] = {**decor_motion(style, layer), **motions.get(layer, {}), key: data[key]}
-        style.layer_frames = frames
-        style.decor_motion = motions
-        style.save()
+        target.layer_frames = frames
+        target.save()
+        if motions != (style.decor_motion or {}):
+            style.decor_motion = motions
+            style.save()
         return Response(opening_payload(request, style, admin=True))
 
     @transaction.atomic
-    def delete(self, request, pk, layer):
-        style = _layer(request, pk, layer)
-        file = getattr(style, LAYERS[layer])
+    def delete(self, request, pk, layer, screen="phone"):
+        style, target = _layer(request, pk, layer, screen)
+        file = getattr(target, LAYERS[layer])
         if file:
             file.delete(save=False)
-        style.layer_frames = {k: v for k, v in (style.layer_frames or {}).items() if k != layer}
-        style.save()
-        _drop_layer_frames(style, layer)
+        target.layer_frames = {k: v for k, v in (target.layer_frames or {}).items() if k != layer}
+        target.save()
+        _drop_layer_frames(target, layer)
         return Response(opening_payload(request, style, admin=True))
 
 
@@ -370,14 +403,29 @@ class OpeningLayerFrameView(APIView):
     parser_classes = [MultiPartParser]
 
     @transaction.atomic
-    def put(self, request, pk, layer, token, n):
-        style = _layer(request, pk, layer)
+    def put(self, request, pk, layer, token, n, screen="phone"):
+        _, target = _layer(request, pk, layer, screen)
         _token(token)
         if not 0 <= n < MAX_LAYER_FRAMES:
             raise ValidationError({"frame": f"An animated decoration has at most {MAX_LAYER_FRAMES} frames."})
         data, ext = _picture(request, "frame", FRAME_MAX_BYTES, LAYER_FRAME_TYPES)
-        _store(_layer_frame_name(style, layer, token, n, ext), data)
+        _store(_layer_frame_name(target, layer, token, n, ext), data)
         return Response({"n": n}, status=status.HTTP_201_CREATED)
+
+
+def _durations(request):
+    try:
+        durations = json.loads(request.data.get("durations") or "")
+    except ValueError:
+        durations = None
+    low, high = FRAME_MS
+    if (
+        not isinstance(durations, list)
+        or not 2 <= len(durations) <= MAX_LAYER_FRAMES
+        or any(isinstance(d, bool) or not isinstance(d, int) or not low <= d <= high for d in durations)
+    ):
+        raise ValidationError({"durations": f"Give 2 to {MAX_LAYER_FRAMES} frame lengths, each {low} to {high} ms."})
+    return durations
 
 
 class OpeningLayerFinishView(APIView):
@@ -388,29 +436,19 @@ class OpeningLayerFinishView(APIView):
     parser_classes = [MultiPartParser]
 
     @transaction.atomic
-    def post(self, request, pk, layer):
-        style = _layer(request, pk, layer)
+    def post(self, request, pk, layer, screen="phone"):
+        style, target = _layer(request, pk, layer, screen)
         token = _token(request.data.get("token"))
-        try:
-            durations = json.loads(request.data.get("durations") or "")
-        except ValueError:
-            durations = None
-        low, high = FRAME_MS
-        if (
-            not isinstance(durations, list)
-            or not 2 <= len(durations) <= MAX_LAYER_FRAMES
-            or any(isinstance(d, bool) or not isinstance(d, int) or not low <= d <= high for d in durations)
-        ):
-            raise ValidationError({"durations": f"Give 2 to {MAX_LAYER_FRAMES} frame lengths, each {low} to {high} ms."})
-        ext = next((e for e in LAYER_FRAME_TYPES if default_storage.exists(_layer_frame_name(style, layer, token, 0, e))), None)
-        missing = [n for n in range(len(durations)) if not ext or not default_storage.exists(_layer_frame_name(style, layer, token, n, ext))]
+        durations = _durations(request)
+        ext = next((e for e in LAYER_FRAME_TYPES if default_storage.exists(_layer_frame_name(target, layer, token, 0, e))), None)
+        missing = [n for n in range(len(durations)) if not ext or not default_storage.exists(_layer_frame_name(target, layer, token, n, ext))]
         if missing:
             raise ValidationError({"frames": f"{len(missing)} frame(s) are missing, the first is number {missing[0]}. Upload them again."})
         data, image_ext = _picture(request, "image", LAYER_MAX_BYTES, LAYER_TYPES)
-        before = (style.layer_frames or {}).get(layer) or {}
-        old = _set_layer_file(style, layer, data, image_ext)
-        style.layer_frames = {
-            **(style.layer_frames or {}),
+        before = (target.layer_frames or {}).get(layer) or {}
+        old = _set_layer_file(target, layer, data, image_ext)
+        target.layer_frames = {
+            **(target.layer_frames or {}),
             layer: {
                 "token": token,
                 "count": len(durations),
@@ -420,10 +458,99 @@ class OpeningLayerFinishView(APIView):
                 "smooth": before.get("smooth", False),
             },
         }
-        style.save()
+        target.save()
         if old:
             default_storage.delete(old)
-        _drop_layer_frames(style, layer, keep=token)
+        _drop_layer_frames(target, layer, keep=token)
+        return Response(opening_payload(request, style, admin=True))
+
+
+def _version(request, pk, screen):
+    """The style (locked for the change) for a tablet or laptop version named in the URL."""
+    _require_platform_admin(request.user)
+    if screen not in OpeningScreen.Screen.values:
+        raise ValidationError({"screen": "Choose tablet or desktop."})
+    return get_object_or_404(OpeningStyle.objects.select_for_update(), pk=pk)
+
+
+def _version_frame_name(style, screen, token, n, ext):
+    return f"{style.folder}/{screen}/f-{token}-{n}.{ext}"
+
+
+def _drop_version_frames(style, screen, keep=None):
+    """Delete the version's stored frames, except those of the set `keep` (a token)."""
+    folder = f"{style.folder}/{screen}"
+    pattern = re.compile(r"f-([0-9a-f]+)-\d+\.[a-z]+")
+    try:
+        _, files = default_storage.listdir(folder)
+    except (FileNotFoundError, OSError):
+        return
+    for name in files:
+        match = pattern.fullmatch(name)
+        if match and match.group(1) != keep:
+            default_storage.delete(f"{folder}/{name}")
+
+
+class OpeningScreenFrameView(APIView):
+    """PUT multipart {"frame"} → keep frame `n` (0 first) of a tablet or laptop version's new frames, sent as the
+    set `token` (one per upload, made by the page). WebP or JPEG, up to 1.5 MB. Allowed on a ready animation too:
+    the set is only played once finished (OpeningScreenFinishView)."""
+
+    parser_classes = [MultiPartParser]
+
+    @transaction.atomic
+    def put(self, request, pk, screen, token, n):
+        style = _version(request, pk, screen)
+        _token(token)
+        if not 0 <= n < MAX_FRAMES:
+            raise ValidationError({"frame": f"Frame numbers go from 0 to {MAX_FRAMES - 1}."})
+        data, ext = _picture(request, "frame", FRAME_MAX_BYTES, FRAME_TYPES)
+        _store(_version_frame_name(style, screen, token, n, ext), data)
+        return Response({"n": n}, status=status.HTTP_201_CREATED)
+
+
+class OpeningScreenView(APIView):
+    """DELETE → remove a tablet or laptop version: its frames and end scene (that screen then plays the
+    closest version left)."""
+
+    @transaction.atomic
+    def delete(self, request, pk, screen):
+        style = _version(request, pk, screen)
+        version = style.screens.filter(screen=screen).first()
+        if version:
+            version.delete()  # its folder goes too (models._delete_opening_screen_files)
+        return Response(opening_payload(request, style, admin=True))
+
+
+class OpeningScreenFinishView(APIView):
+    """POST {token, frame_count, width, height} → the version plays the frames `token`, every one of which
+    must be there, in one format. The frames it had are deleted; its end scene stays."""
+
+    parser_classes = [JSONParser]
+
+    @transaction.atomic
+    def post(self, request, pk, screen):
+        style = _version(request, pk, screen)
+        token = _token(request.data.get("token"))
+        shape = {}
+        for key in ("frame_count", "width", "height"):
+            value = request.data.get(key)
+            low, high = NUMBERS[key]
+            if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+                raise ValidationError({key: f"A whole number from {low} to {high}."})
+            shape[key] = value
+        ext = next((e for e in FRAME_TYPES if default_storage.exists(_version_frame_name(style, screen, token, 0, e))), None)
+        count = shape["frame_count"]
+        missing = [n for n in range(count) if not ext or not default_storage.exists(_version_frame_name(style, screen, token, n, ext))]
+        if missing:
+            raise ValidationError({"frames": f"{len(missing)} frame(s) are missing, the first is number {missing[0]}. Upload them again."})
+        version, _ = OpeningScreen.objects.get_or_create(style=style, screen=screen)
+        for key, value in shape.items():
+            setattr(version, key, value)
+        version.frame_ext = ext
+        version.frames_token = token
+        version.save()
+        _drop_version_frames(style, screen, keep=token)
         return Response(opening_payload(request, style, admin=True))
 
 

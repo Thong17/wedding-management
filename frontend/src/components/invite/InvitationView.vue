@@ -5,6 +5,7 @@ import { particleColor, particleCount, particleKinds, particleScale, viewIn, typ
 import { CUSTOM_DIVIDER, customOrnamentLook, isCustomDesign } from '@/invite/customOrnaments'
 import { FONT_PAIRINGS, loadFonts } from '@/invite/fonts'
 import { lastFrame } from '@/invite/frames'
+import { forScreen, pickScreen } from '@/invite/openingScreen'
 import { inviteLabels } from '@/invite/labels'
 import { INVITE_SCROLLER } from '@/invite/road'
 import '@/invite/ornate.css'
@@ -54,10 +55,16 @@ const props = withDefaults(
 )
 // The intro animation from the library: its frames play first (before the cover, or the invitation), and its
 // end scene stays behind the invitation. Not known (yet): no intro.
-const intro = computed(() => {
+const introStyle = computed(() => {
   const id = props.config.animation.intro
   return id != null ? props.openings?.[String(id)] ?? null : null
 })
+// The invitation's box (its own, not the window's: the editor shows it in a scaled device), measured as it
+// shows and again as it changes (a phone turned, a window resized). Until then, the window's.
+const box = ref({ width: typeof window === 'undefined' ? 0 : window.innerWidth, height: typeof window === 'undefined' ? 0 : window.innerHeight })
+// The animation's version nearest the box's shape: the phone's, or its tablet or laptop one (openingScreen.ts).
+const introScreen = computed(() => (introStyle.value ? pickScreen(introStyle.value, box.value.width, box.value.height) : 'phone'))
+const intro = computed(() => (introStyle.value ? forScreen(introStyle.value, introScreen.value) : null))
 // The drawn cover that opens (animation.enabled), after the intro if there is one.
 const hasCover = computed(() => props.config.animation.enabled)
 // The cover's decoration, kept in front of the invitation once the cover opens.
@@ -487,6 +494,16 @@ onMounted(() => {
   const show = () => !moved && root.value?.querySelector(`#invite-${props.jumpTo}`)?.scrollIntoView({ block: 'start' })
   for (const ms of JUMP_SETTLE_MS) setTimeout(() => requestAnimationFrame(show), ms)
 })
+let boxes: ResizeObserver | null = null
+onMounted(() => {
+  if (typeof ResizeObserver === 'undefined' || !root.value) return
+  boxes = new ResizeObserver(([entry]) => {
+    const { width, height } = entry!.contentRect
+    if (width > 0 && height > 0 && (width !== box.value.width || height !== box.value.height)) box.value = { width, height }
+  })
+  boxes.observe(root.value)
+})
+onBeforeUnmount(() => boxes?.disconnect())
 onMounted(() => {
   root.value?.addEventListener('wheel', onWheel, { passive: false })
   root.value?.addEventListener('touchstart', onTouchStart, { passive: true })
@@ -561,12 +578,12 @@ defineExpose({ replay, close, phase, language })
     </div>
     <div v-if="intro && (intro.background || intro.left || intro.right)" class="scene scene-front" :class="`decor-${decorState}`" aria-hidden="true">
       <template v-if="intro.background">
-        <InviteDecor v-if="intro.background_frames" class="scene-bg" :frames="intro.background_frames" :poster="intro.background" :playing="decorState === 'in'" />
+        <InviteDecor v-if="intro.background_frames" :key="introScreen" class="scene-bg" :frames="intro.background_frames" :poster="intro.background" :playing="decorState === 'in'" />
         <img v-else class="scene-bg" :src="intro.background" alt="" />
       </template>
       <template v-for="side in (['left', 'right'] as const)" :key="side">
         <template v-if="intro[side]">
-          <InviteDecor v-if="intro[`${side}_frames`]" class="scene-decor" :class="[side, ...motion(side)]" :frames="intro[`${side}_frames`]!" :poster="intro[side]" :playing="decorState === 'in'" />
+          <InviteDecor v-if="intro[`${side}_frames`]" :key="introScreen" class="scene-decor" :class="[side, ...motion(side)]" :frames="intro[`${side}_frames`]!" :poster="intro[side]" :playing="decorState === 'in'" />
           <img v-else class="scene-decor" :class="[side, ...motion(side)]" :src="intro[side]!" alt="" />
         </template>
       </template>
@@ -629,7 +646,7 @@ defineExpose({ replay, close, phase, language })
     <!-- The intro's frames, over everything but the controls. Kept (hidden) once past: a mouse wheel turned on
          and on stays aimed at where it started (the frames), so its scrolling still arrives here and is passed
          on (onWheel). -->
-    <InviteSequence v-if="intro" ref="frames" v-show="introShown" :key="replays" :opening="intro" :mode="introMode" :labels="labels" @open="introStart" @fading="introFading" @done="introDone" @closed="introClosed" />
+    <InviteSequence v-if="intro" ref="frames" :data-screen="introScreen" v-show="introShown" :key="replays" :opening="intro" :mode="introMode" :labels="labels" @open="introStart" @fading="introFading" @done="introDone" @closed="introClosed" />
     <!-- Top right, over the cover and the card: language, sound, and (once open) close. -->
     <div class="controls">
       <button type="button" class="control lang" :aria-label="labels.switchLanguage" :title="labels.switchLanguage" @click="switchLanguage">

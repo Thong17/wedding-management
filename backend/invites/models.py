@@ -185,17 +185,73 @@ class OpeningStyle(models.Model):
         return f"{self.folder}/f{n}.{ext or self.frame_ext}"
 
 
-@receiver(post_delete, sender=OpeningStyle)
-def _delete_opening_files(sender, instance, **kwargs):
-    """Remove the style's whole folder (frames and layers)."""
+class OpeningScreen(models.Model):
+    """A tablet or laptop version of an opening animation: its own frames, idle loop and end scene, played
+    instead of the style's own (the phone version) on a screen whose shape is closer to it. Optional, and added,
+    replaced or removed at any time, also once the style is ready. The decorations' motion stays the style's.
+
+    Offers the attributes the layer code uses on OpeningStyle (folder, the layer fields, layer_frames), so the
+    same views keep its end scene. Its frames are `<folder>/f-<token>-<n>.<ext>`: a new set gets new addresses.
+    """
+
+    class Screen(models.TextChoices):
+        TABLET = "tablet", "Tablet"  # portrait, 3:4
+        DESKTOP = "desktop", "Laptop"  # landscape, 16:9
+
+    style = models.ForeignKey(OpeningStyle, on_delete=models.CASCADE, related_name="screens")
+    screen = models.CharField(max_length=8, choices=Screen.choices)
+    frame_count = models.PositiveSmallIntegerField(default=0)
+    frame_ext = models.CharField(max_length=4, blank=True)
+    width = models.PositiveSmallIntegerField(default=0)
+    height = models.PositiveSmallIntegerField(default=0)
+    # The frame set in use (blank: none finished yet, so the version isn't played).
+    frames_token = models.CharField(max_length=32, blank=True)
+    background = models.FileField(upload_to=opening_layer_path, blank=True)
+    left_decor = models.FileField(upload_to=opening_layer_path, blank=True)
+    right_decor = models.FileField(upload_to=opening_layer_path, blank=True)
+    idle_loop = models.FileField(upload_to=opening_layer_path, blank=True)
+    layer_frames = models.JSONField(default=dict, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [models.UniqueConstraint(fields=["style", "screen"], name="one_opening_screen_each")]
+
+    def __str__(self):
+        return f"{self.style} ({self.screen})"
+
+    @property
+    def folder(self):
+        return f"{self.style.folder}/{self.screen}"
+
+    def frame_name(self, n, ext=None, token=None):
+        return f"{self.folder}/f-{token or self.frames_token}-{n}.{ext or self.frame_ext}"
+
+
+def _delete_folder(folder):
+    """Remove a folder's files, and those of its folders."""
     from django.core.files.storage import default_storage
 
     try:
-        _, files = default_storage.listdir(instance.folder)
+        folders, files = default_storage.listdir(folder)
     except (FileNotFoundError, OSError):
         return
     for name in files:
-        default_storage.delete(f"{instance.folder}/{name}")
+        default_storage.delete(f"{folder}/{name}")
+    for name in folders:
+        _delete_folder(f"{folder}/{name}")
+
+
+@receiver(post_delete, sender=OpeningStyle)
+def _delete_opening_files(sender, instance, **kwargs):
+    """Remove the style's whole folder (frames and layers, and its versions' folders)."""
+    _delete_folder(instance.folder)
+
+
+@receiver(post_delete, sender=OpeningScreen)
+def _delete_opening_screen_files(sender, instance, **kwargs):
+    """Remove the version's folder (its frames and end scene)."""
+    _delete_folder(instance.folder)
 
 
 # What guests send through the invitation's functions (its design's `features`, see invites/config.py). No

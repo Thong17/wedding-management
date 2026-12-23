@@ -330,3 +330,99 @@ class OpeningTests(TempBankQrStorage, APITestCase):
         res = self.client.delete(reverse("opening-layer", args=[pk, "idle"]))
         self.assertEqual((res.data["idle"], res.data["idle_frames"]), (None, None))
         self.assertEqual(self.layer_files(pk, "idle"), [])
+
+    # Tablet and laptop versions: their own frames and end scene, played on a screen closer to their shape.
+
+    def screen_frame(self, pk, screen, token, n, data=WEBP, name="f.webp"):
+        url = reverse("opening-screen-frame", args=[pk, screen, token, n])
+        return self.client.put(url, {"frame": SimpleUploadedFile(name, data)}, format="multipart")
+
+    def finish_screen(self, pk, screen, token, frames, width=1920, height=1080):
+        body = {"token": token, "frame_count": frames, "width": width, "height": height}
+        return self.client.post(reverse("opening-screen-finish", args=[pk, screen]), body, format="json")
+
+    def screen_files(self, pk, screen):
+        folder = os.path.join(MEDIA, OpeningStyle.objects.get(pk=pk).folder, screen)
+        return sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+
+    def test_a_ready_animation_takes_a_laptop_version_that_guests_get(self):
+        pk = self.ready()
+        self.assertEqual(self.client.get(reverse("opening", args=[pk])).data["screens"], {})
+        token = "c0ffee00"
+        for n in range(3):
+            self.assertEqual(self.screen_frame(pk, "desktop", token, n).status_code, 201)
+        # Checked: the screen, the set's name, the format, every frame there, the shape.
+        self.assertEqual(self.screen_frame(pk, "phone", token, 0).status_code, 400)
+        self.assertEqual(self.screen_frame(pk, "watch", token, 0).status_code, 400)
+        self.assertEqual(self.screen_frame(pk, "desktop", "NOT-HEX", 0).status_code, 400)
+        self.assertEqual(self.screen_frame(pk, "desktop", token, 3, PNG, "f.png").status_code, 400)
+        self.assertIn("frames", self.finish_screen(pk, "desktop", token, 4).data)
+        self.assertIn("width", self.finish_screen(pk, "desktop", token, 3, width=0).data)
+        # Not played before it's finished; a layer waits for its frames.
+        self.assertEqual(self.client.get(reverse("opening", args=[pk])).data["screens"], {})
+        res = self.client.put(reverse("opening-screen-layer", args=[pk, "desktop", "background"]), {"image": SimpleUploadedFile("b.png", PNG)}, format="multipart")
+        self.assertIn("screen", res.data)
+
+        res = self.finish_screen(pk, "desktop", token, 3)
+        self.assertEqual(res.status_code, 200)
+        desktop = res.data["screens"]["desktop"]
+        self.assertEqual((desktop["frame_count"], desktop["width"], desktop["height"]), (3, 1920, 1080))
+        self.assertTrue(desktop["frames_url"].endswith(f"/desktop/f-{token}-{{n}}.webp"))
+        self.assertIsNone(desktop["background"])
+        self.assertNotIn("tablet", res.data["screens"])
+        # The phone's (the style's own) are as they were.
+        self.assertEqual(res.data["frame_count"], 2)
+        self.assertIsNotNone(res.data["background"])
+
+        # Its own end scene, and motion shared with the phone's.
+        res = self.client.put(reverse("opening-screen-layer", args=[pk, "desktop", "background"]), {"image": SimpleUploadedFile("b.png", PNG)}, format="multipart")
+        self.assertIsNotNone(res.data["screens"]["desktop"]["background"])
+        url = reverse("opening-screen-layer-frame", args=[pk, "desktop", "idle", "0a1b2c3d", 0])
+        for n in range(2):
+            url = reverse("opening-screen-layer-frame", args=[pk, "desktop", "idle", "0a1b2c3d", n])
+            self.assertEqual(self.client.put(url, {"frame": SimpleUploadedFile("f.webp", WEBP)}, format="multipart").status_code, 201)
+        body = {"token": "0a1b2c3d", "durations": json.dumps([80, 80]), "image": SimpleUploadedFile("f0.webp", WEBP)}
+        res = self.client.post(reverse("opening-screen-layer-finish", args=[pk, "desktop", "idle"]), body, format="multipart")
+        self.assertEqual(res.data["screens"]["desktop"]["idle_frames"]["count"], 2)
+        self.assertIsNone(res.data["idle_frames"])
+        res = self.client.patch(reverse("opening-screen-layer", args=[pk, "desktop", "idle"]), {"loops": 2}, format="json")
+        self.assertEqual(res.data["screens"]["desktop"]["idle_frames"]["loops"], 2)
+        self.client.put(reverse("opening-screen-layer", args=[pk, "desktop", "left"]), {"image": SimpleUploadedFile("l.png", PNG)}, format="multipart")
+        res = self.client.patch(reverse("opening-screen-layer", args=[pk, "desktop", "left"]), {"enter": "slide"}, format="json")
+        self.assertEqual(res.data["left_motion"]["enter"], "slide")
+
+        # Guests get it with the animation.
+        self.client.force_authenticate(self.owner)
+        opening = self.save_invite({"intro": pk}).data["openings"][str(pk)]
+        self.assertEqual(opening["screens"]["desktop"]["frame_count"], 3)
+        self.client.force_authenticate(self.admin)
+
+        # Replaced: new addresses, and the old frames go (its end scene stays).
+        for n in range(2):
+            self.screen_frame(pk, "desktop", "beef0001", n, JPEG, "f.jpg")
+        res = self.finish_screen(pk, "desktop", "beef0001", 2)
+        desktop = res.data["screens"]["desktop"]
+        self.assertTrue(desktop["frames_url"].endswith("/desktop/f-beef0001-{n}.jpg"))
+        self.assertIsNotNone(desktop["background"])
+        self.assertFalse([f for f in self.screen_files(pk, "desktop") if f.startswith(f"f-{token}-")])
+
+        # Removed: its files go, and the screen plays the closest version left.
+        res = self.client.delete(reverse("opening-screen", args=[pk, "desktop"]))
+        self.assertEqual(res.data["screens"], {})
+        self.assertEqual(self.screen_files(pk, "desktop"), [])
+
+    def test_only_the_platform_admin_changes_a_version_and_deleting_the_animation_takes_them(self):
+        pk = self.ready()
+        for n in range(2):
+            self.screen_frame(pk, "tablet", "aa00aa00", n)
+        self.assertEqual(self.finish_screen(pk, "tablet", "aa00aa00", 2, 1536, 2048).status_code, 200)
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(self.screen_frame(pk, "tablet", "bb00bb00", 0).status_code, 403)
+        self.assertEqual(self.finish_screen(pk, "tablet", "aa00aa00", 2).status_code, 403)
+        self.assertEqual(self.client.delete(reverse("opening-screen", args=[pk, "tablet"])).status_code, 403)
+        self.client.force_authenticate(self.admin)
+        self.assertEqual(self.client.delete(reverse("opening-screen", args=[pk, "watch"])).status_code, 400)
+        self.assertTrue(self.screen_files(pk, "tablet"))
+        folder = os.path.join(MEDIA, OpeningStyle.objects.get(pk=pk).folder)
+        self.assertEqual(self.client.delete(reverse("opening", args=[pk])).status_code, 204)
+        self.assertFalse(os.path.isdir(folder) and any(files for _, _, files in os.walk(folder)))
