@@ -91,10 +91,69 @@ function newSet() {
   if (reduced) draw()
 }
 
+// The soft shapes (glow, star glow, snowflake, petal), each drawn once in the particles' colour onto a small
+// canvas of its own and then stamped at each particle's size and strength, rather than a new gradient made for
+// every particle on every frame (which, with many particles, was a good part of a phone's work while the intro
+// played). Made again when the colour changes. None where the browser can't (then drawn as before).
+const SPRITE = 192
+interface Sprites { glow: HTMLCanvasElement[]; starGlow: HTMLCanvasElement; snow: HTMLCanvasElement; petal: HTMLCanvasElement }
+// The glow's middle stop is a fixed strength while its centre grows with the energy (calm 1, bursting 3.5): one
+// glow sprite for each of these energies, the nearest used, so a burst glows as it did.
+const GLOW_ENERGIES = [1, 1.5, 2, 2.5, 3, 3.5]
+let sprites: Sprites | null = null
+let spritesColor = ''
+function sprite(paint: (ctx: CanvasRenderingContext2D, r: number) => void): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null
+  const c = document.createElement('canvas')
+  c.width = c.height = SPRITE
+  const ctx = c.getContext('2d')
+  if (!ctx || typeof ctx.createRadialGradient !== 'function') return null
+  paint(ctx, SPRITE / 2)
+  return c
+}
+function radial(stops: [number, number][]) {
+  return (ctx: CanvasRenderingContext2D, r: number) => {
+    const g = ctx.createRadialGradient(r, r, 0, r, r, r)
+    for (const [at, alpha] of stops) g.addColorStop(at, hexA(props.color, alpha))
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, r * 2, r * 2)
+  }
+}
+function spritesNow(): Sprites | null {
+  if (spritesColor === props.color) return sprites
+  spritesColor = props.color
+  // The glow's middle stop at its share of the centre's strength at that energy (0.18 of 0.55 + 0.12 × energy).
+  const glows = GLOW_ENERGIES.map((e) => sprite(radial([[0, 1], [0.35, Math.min(1, 0.18 / Math.min(1, 0.55 + e * 0.12))], [1, 0]])))
+  const glow = glows.every(Boolean) ? (glows as HTMLCanvasElement[]) : null
+  const starGlow = sprite(radial([[0, 1], [1, 0]]))
+  const snow = sprite(radial([[0, 0.9], [0.6, 0.45], [1, 0]]))
+  const petal = sprite((ctx, r) => {
+    ctx.translate(r, r)
+    const g = ctx.createLinearGradient(0, -r, 0, r)
+    g.addColorStop(0, hexA(props.color, 0.95))
+    g.addColorStop(1, hexA(props.color, 0.55))
+    ctx.fillStyle = g
+    ctx.beginPath()
+    ctx.moveTo(0, -r)
+    ctx.bezierCurveTo(r * 0.9, -r * 0.5, r * 0.7, r * 0.7, 0, r)
+    ctx.bezierCurveTo(-r * 0.7, r * 0.7, -r * 0.9, -r * 0.5, 0, -r)
+    ctx.fill()
+  })
+  sprites = glow && starGlow && snow && petal ? { glow, starGlow, snow, petal } : null
+  return sprites
+}
+/** A sprite stamped centred on (x, y), `r` its radius, at `alpha`. */
+function stamp(ctx: CanvasRenderingContext2D, img: HTMLCanvasElement, x: number, y: number, r: number, alpha: number) {
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha))
+  ctx.drawImage(img, x - r, y - r, r * 2, r * 2)
+  ctx.globalAlpha = 1
+}
+
 function draw() {
   const ctx = canvas.value?.getContext('2d')
   if (!ctx) return
   ctx.clearRect(0, 0, width, height)
+  const sp = spritesNow()
   energy += ((props.burst ? 3.5 : 1) - energy) * 0.05
   for (const s of sparks) {
     const down = falls(s.kind)
@@ -110,19 +169,25 @@ function draw() {
       continue
     }
     if (s.kind === 'petals') {
-      drawPetal(ctx, s)
+      drawPetal(ctx, s, sp)
       continue
     }
     if (s.kind === 'stars') {
-      drawStar(ctx, s)
+      drawStar(ctx, s, sp)
       continue
     }
     if (s.kind === 'snow') {
-      drawSnow(ctx, s)
+      if (sp) stamp(ctx, sp.snow, s.x, s.y, s.r * 1.3, 1)
+      else drawSnow(ctx, s)
       continue
     }
     const twinkle = 0.45 + 0.55 * Math.abs(Math.sin(s.phase))
     const glow = s.r * (4 + energy)
+    if (sp) {
+      const nearest = Math.max(0, Math.min(GLOW_ENERGIES.length - 1, Math.round((energy - 1) / 0.5)))
+      stamp(ctx, sp.glow[nearest], s.x, s.y, glow, Math.min(1, twinkle * (0.55 + energy * 0.12)))
+      continue
+    }
     const g = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, glow)
     g.addColorStop(0, hexA(props.color, Math.min(1, twinkle * (0.55 + energy * 0.12))))
     g.addColorStop(0.35, hexA(props.color, twinkle * 0.18))
@@ -147,13 +212,18 @@ function drawFlake(ctx: CanvasRenderingContext2D, s: Spark) {
 }
 
 /** A petal: a soft teardrop turning as it falls, lighter at its tip, flipping so it narrows. */
-function drawPetal(ctx: CanvasRenderingContext2D, s: Spark) {
+function drawPetal(ctx: CanvasRenderingContext2D, s: Spark, sp: Sprites | null) {
   const flip = Math.cos(s.phase * 1.3)
   const r = s.r * 1.6
   ctx.save()
   ctx.translate(s.x, s.y)
   ctx.rotate(s.phase * 0.8)
   ctx.scale(Math.max(0.25, Math.abs(flip)), 1)
+  if (sp) {
+    ctx.drawImage(sp.petal, -r, -r, r * 2, r * 2)
+    ctx.restore()
+    return
+  }
   const g = ctx.createLinearGradient(0, -r, 0, r)
   g.addColorStop(0, hexA(props.color, 0.95))
   g.addColorStop(1, hexA(props.color, 0.55))
@@ -167,16 +237,19 @@ function drawPetal(ctx: CanvasRenderingContext2D, s: Spark) {
 }
 
 /** A star: a four-pointed glint with a soft glow, twinkling. */
-function drawStar(ctx: CanvasRenderingContext2D, s: Spark) {
+function drawStar(ctx: CanvasRenderingContext2D, s: Spark, sp: Sprites | null) {
   const twinkle = 0.35 + 0.65 * Math.abs(Math.sin(s.phase))
   const r = s.r * (1.6 + twinkle)
-  const glow = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, r * 1.6)
-  glow.addColorStop(0, hexA(props.color, twinkle * 0.35))
-  glow.addColorStop(1, hexA(props.color, 0))
-  ctx.fillStyle = glow
-  ctx.beginPath()
-  ctx.arc(s.x, s.y, r * 1.6, 0, Math.PI * 2)
-  ctx.fill()
+  if (sp) stamp(ctx, sp.starGlow, s.x, s.y, r * 1.6, twinkle * 0.35)
+  else {
+    const glow = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, r * 1.6)
+    glow.addColorStop(0, hexA(props.color, twinkle * 0.35))
+    glow.addColorStop(1, hexA(props.color, 0))
+    ctx.fillStyle = glow
+    ctx.beginPath()
+    ctx.arc(s.x, s.y, r * 1.6, 0, Math.PI * 2)
+    ctx.fill()
+  }
   ctx.fillStyle = hexA(props.color, Math.min(1, twinkle + 0.15))
   ctx.beginPath()
   for (let i = 0; i < 8; i++) {

@@ -12,6 +12,46 @@ vi.mock('@/invite/frames', async (original) => ({
   loadFrame: () => Promise.resolve(true),
   keptFrame: (url: string) => ({ url, naturalWidth: 9, naturalHeight: 16, complete: cached.has(url) }),
 }))
+// The intro's frames (frameWindow.ts): each ready a moment after the window is made, or from the start if
+// `cached`. Drawn pictures carry their address.
+vi.mock('@/invite/frameWindow', async (original) => {
+  class FakeWindow {
+    private done = new Set<number>()
+    constructor(
+      private template: string,
+      private count: number,
+      _size: number,
+      onReady: (n: number) => void,
+    ) {
+      for (let n = 0; n < count; n++) if (cached.has(this.url(n))) this.done.add(n)
+      void Promise.resolve().then(() => {
+        for (let n = 0; n < count; n++) {
+          this.done.add(n)
+          onReady(n)
+        }
+      })
+    }
+    url(n: number) {
+      return this.template.replace('{n}', String(n))
+    }
+    want() {}
+    get(n: number) {
+      return this.done.has(n) ? { url: this.url(n), width: 9, height: 16 } : undefined
+    }
+    ready(n: number) {
+      return this.done.has(n)
+    }
+    nearest(n: number) {
+      for (let d = 0; d < this.count; d++) for (const i of [n - d, n + d]) if (this.get(i)) return { n: i, picture: this.get(i) }
+      return null
+    }
+    get decoded() {
+      return this.done.size
+    }
+    dispose() {}
+  }
+  return { ...(await original<typeof import('@/invite/frameWindow')>()), FrameWindow: FakeWindow }
+})
 
 const opening = (extra: Partial<InviteOpening> = {}): InviteOpening => ({
   id: 1, name: 'Curtain', playback: 'autoplay', fps: 10, scroll_screens: 3, frame_count: 5, width: 9, height: 16,
@@ -34,6 +74,7 @@ const labels = inviteLabels('en', 'classic')
 async function mountWith(o: InviteOpening) {
   const wrapper = mount(InviteSequence, { props: { opening: o, mode: 'idle', labels } })
   await flushPromises()
+  vi.advanceTimersByTime(20) // a screen refresh: the first frame is painted
   const canvas = () => wrapper.get('canvas').element as HTMLCanvasElement
   return { wrapper, canvas }
 }
@@ -92,6 +133,28 @@ describe('InviteSequence idle loop', () => {
     await wrapper.setProps({ mode: 'opening' })
     vi.advanceTimersByTime(250)
     expect(Number(canvas().dataset.frame)).toBeGreaterThan(0)
+  })
+})
+
+describe('InviteSequence painting', () => {
+  it('paints once per screen refresh, however many scroll events, and not again for the frame showing', async () => {
+    const drawn: string[] = []
+    HTMLCanvasElement.prototype.getContext = (() => ({ drawImage: (img: { url: string }) => drawn.push(img.url), clearRect() {} })) as never
+    Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get: () => 3200 })
+    const { wrapper } = await mountWith(opening({ playback: 'scroll' }))
+    const scroller = wrapper.get('.scroller').element as HTMLElement
+    drawn.length = 0
+    for (const top of [600, 1200, 1800]) {
+      scroller.scrollTop = top
+      await wrapper.get('.scroller').trigger('scroll')
+    }
+    expect(drawn).toEqual([]) // not yet: at the next refresh
+    vi.advanceTimersByTime(20)
+    expect(drawn).toEqual(['/f3.webp']) // once, the frame at the last scroll (1800 of 2400: 3 of 0–4)
+    await wrapper.get('.scroller').trigger('scroll') // the same place
+    vi.advanceTimersByTime(20)
+    expect(drawn).toEqual(['/f3.webp'])
+    delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight
   })
 })
 

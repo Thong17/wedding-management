@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { InviteOpening } from '@/invite/config'
 import { frameOfStep, lastStep, rewindFrame, rewindLength } from '@/invite/decorPlayback'
 import { frameAt, frameUrl, keptFrame, loadFrame } from '@/invite/frames'
+import { FrameWindow, windowSize, type Picture } from '@/invite/frameWindow'
 import type { InviteLabels } from '@/invite/labels'
 
 /**
@@ -15,7 +16,7 @@ import type { InviteLabels } from '@/invite/labels'
  *
  * Closing (the invitation's close button, mode "closing"): autoplay plays the frames backwards; scroll comes
  * back on its last frame, so scrolling up plays the curtain closed again. Either way `closed` follows.
- * Frames load in order in the background; one not loaded yet shows the nearest earlier one.
+ * Frames load in the background (frameWindow.ts); one not ready yet shows the nearest one that is.
  *
  * An idle loop (opening.idle_frames) plays on the first screen instead of frame 0, until the guest scrolls or
  * taps: it then runs back to its own frame 0 (at most decorPlayback.REWIND_MAX_MS, the scrolling held meanwhile)
@@ -33,76 +34,76 @@ const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduce
 const count = computed(() => Math.max(1, props.opening.frame_count))
 const scrolls = computed(() => props.opening.playback === 'scroll')
 
-// The frames, loaded in order, a few at a time; `ready[n]` once decoded. Loaded frames are kept for the page
-// (frames.ts keeps them), so the player coming back (the close button) has them at once, rather than drawing each one as it
-// arrives, which would show the sequence playing forwards before it plays back.
-const frames: HTMLImageElement[] = []
-const ready: boolean[] = []
-let loading = 0
-let nextToLoad = 0
+// The frames (frameWindow.ts): each downloaded once for the page and kept compressed, and only those around the
+// one showing kept decoded, so a phone never runs short of memory and has to decode them again mid-swipe.
+let frames: FrameWindow | null = null
 let disposed = false
-// Bumped when the designer switches to another animation: loads still coming in for the old one are ignored.
-let generation = 0
-function loadMore() {
+function makeFrames() {
+  frames?.dispose()
   const template = props.opening.frames_url
-  if (!template) return
-  const gen = generation
-  while (!disposed && loading < 6 && nextToLoad < count.value) {
-    const n = nextToLoad++
-    const url = frameUrl(template, n)
-    const kept = keptFrame(url)
-    if (kept?.complete) {
-      // Loaded before (or failed before: then it stays missing, and the nearest earlier frame shows).
-      frames[n] = kept
-      ready[n] = kept.naturalWidth > 0
-      continue
-    }
-    const load = loadFrame(url)
-    frames[n] = keptFrame(url)!
-    loading++
-    load.then((ok) => {
-      if (disposed || gen !== generation) return
-      loading--
-      ready[n] = ok
-      if (ok && n <= shown && n > drawn) draw(shown) // nearer to the frame wanted than the one showing
-      loadMore()
-    })
-  }
+  frames = template ? new FrameWindow(template, count.value, windowSize(props.opening.width, props.opening.height), arrived) : null
 }
-/** Resolves once the last frame is loaded (or after `ms`, so closing never waits forever). */
+/** A frame became ready: painted if it is nearer the one wanted than the one showing. */
+function arrived(n: number) {
+  if (looping) return // the loop shows: the frames are painted once it is over
+  if (drawn < 0 || Math.abs(n - shown) < Math.abs(drawn - shown)) schedulePaint()
+}
+/** Resolves once the last frame is ready (or after `ms`, so closing never waits forever). */
 function lastFrameReady(ms = 3000): Promise<void> {
+  frames?.want(count.value - 1, -1)
   const until = performance.now() + ms
   return new Promise((resolve) => {
-    const check = () => (ready[count.value - 1] || disposed || performance.now() > until ? resolve() : setTimeout(check, 40))
+    const check = () => (!frames || frames.ready(count.value - 1) || disposed || performance.now() > until ? resolve() : setTimeout(check, 40))
     check()
   })
 }
 
 const canvas = ref<HTMLCanvasElement | null>(null)
 let shown = 0 // the frame wanted
-let drawn = -1 // the frame actually on the canvas
-/** Draw frame `n` (or the nearest earlier one loaded), "cover" fit into the canvas. */
-function draw(n: number) {
+let drawn = -1 // the frame actually on the canvas (-1: none, or something else painted over it)
+let direction: 1 | -1 = 1 // which way the frames are moving
+let paintRaf = 0
+/**
+ * Show frame `n` (or the nearest one ready). Painted at the next screen refresh, once however many scroll events
+ * come before it, and not at all if it is the frame already showing; `now`: painted at once (inside a
+ * requestAnimationFrame already, or before something that needs it shown).
+ */
+function draw(n: number, now = false) {
+  if (n !== shown) direction = n > shown ? 1 : -1
   shown = n
+  frames?.want(n, direction)
+  if (now) paintNow()
+  else schedulePaint()
+}
+function schedulePaint() {
+  if (!paintRaf) {
+    paintRaf = requestAnimationFrame(() => {
+      paintRaf = 0
+      paintNow()
+    })
+  }
+}
+/** Paint the frame wanted (or the nearest one ready); `force`: even if it is the one showing (a resized canvas). */
+function paintNow(force = false) {
   if (looping) {
     paintLoop(loopShown) // the loop shows meanwhile (and is drawn again after a resize)
     return
   }
-  let i = n
-  while (i > 0 && !ready[i]) i--
-  const img = frames[i]
-  if (!img || !ready[i] || !paint(img)) return
-  drawn = i
-  canvas.value!.dataset.frame = String(i) // which frame shows (for tests and debugging)
+  const hit = frames?.nearest(shown)
+  if (!hit || (hit.n === drawn && !force) || !paint(hit.picture)) return
+  drawn = hit.n
+  canvas.value!.dataset.frame = String(hit.n) // which frame shows (for tests and debugging)
+  canvas.value!.dataset.decoded = String(frames!.decoded) // how many are kept decoded
 }
 /** A picture "cover" fit into the canvas. */
-function paint(img: HTMLImageElement): boolean {
+function paint(img: Picture): boolean {
   const el = canvas.value
   const ctx = el?.getContext('2d')
-  if (!el || !ctx || !img.naturalWidth) return false
-  const scale = Math.max(el.width / img.naturalWidth, el.height / img.naturalHeight)
-  const w = img.naturalWidth * scale
-  const h = img.naturalHeight * scale
+  const [width, height] = 'naturalWidth' in img ? [img.naturalWidth, img.naturalHeight] : [img.width, img.height]
+  if (!el || !ctx || !width) return false
+  const scale = Math.max(el.width / width, el.height / height)
+  const w = width * scale
+  const h = height * scale
   ctx.drawImage(img, (el.width - w) / 2, (el.height - h) / 2, w, h)
   return true
 }
@@ -140,6 +141,7 @@ function loadLoop() {
 function paintLoop(n: number) {
   const img = idle.value && loopReady[n] ? keptFrame(loopUrl(n)) : undefined
   if (!img || !paint(img)) return
+  drawn = -1 // painted over the frame
   loopShown = n
   canvas.value!.dataset.idle = String(n)
 }
@@ -229,7 +231,7 @@ function fit() {
   const ratio = Math.min(2, window.devicePixelRatio || 1)
   el.width = Math.max(1, Math.round(el.clientWidth * ratio))
   el.height = Math.max(1, Math.round(el.clientHeight * ratio))
-  draw(shown)
+  paintNow(true) // resizing cleared it
 }
 
 // Scroll: progress through the spacer below the sticky canvas.
@@ -265,7 +267,7 @@ function play(forward: boolean, then: () => void, most = Infinity) {
   const duration = Math.min(most, (count.value / Math.max(1, props.opening.fps)) * 1000)
   const step = (now: number) => {
     const t = Math.min(1, (now - start) / duration)
-    draw(frameAt(forward ? t : 1 - t, count.value))
+    draw(frameAt(forward ? t : 1 - t, count.value), true)
     if (t < 1) raf = requestAnimationFrame(step)
     else then()
   }
@@ -305,7 +307,7 @@ watch(
       fading.value = true
       await lastFrameReady()
       if (props.mode !== 'closing') return
-      draw(count.value - 1)
+      draw(count.value - 1, true)
       await nextTick()
       requestAnimationFrame(() => (fading.value = false))
       const back = () => {
@@ -350,7 +352,7 @@ async function showEnd() {
   if (el) el.scrollTop = Math.floor(room * BACK_AT)
   await lastFrameReady(1500)
   if (turn !== showing || disposed || props.mode !== 'idle') return
-  if (el && room > 0) draw(frameAt(el.scrollTop / room, count.value)) // where it is (maybe scrolled meanwhile)
+  if (el && room > 0) draw(frameAt(el.scrollTop / room, count.value), true) // where it is (maybe scrolled meanwhile)
   requestAnimationFrame(() => (fading.value = false))
   if (scrolls.value) hintGone.value = false // back in it: the hint shows again, as it does for a tap one
 }
@@ -385,8 +387,8 @@ function onKey(e: KeyboardEvent) {
 }
 
 onMounted(() => {
+  makeFrames()
   fit()
-  loadMore()
   loadLoop()
   if (typeof ResizeObserver !== 'undefined' && canvas.value) {
     resizes = new ResizeObserver(fit)
@@ -398,16 +400,11 @@ onMounted(() => {
 watch(
   () => [props.opening.frames_url, props.opening.frame_count] as const,
   (_, [, before]) => {
-    generation++
-    frames.length = ready.length = 0
-    loading = 0
-    nextToLoad = 0
     shown = before > 1 && count.value > 1 ? Math.round((shown / (before - 1)) * (count.value - 1)) : 0
     drawn = -1
-    canvas.value?.getContext('2d')?.clearRect(0, 0, canvas.value.width, canvas.value.height)
-    loadMore()
-    // Frames this page already has (a version shown before) are ready at once: drawn now, as none will arrive.
-    draw(shown)
+    // The frame showing stays until the new frames' first one is ready (no blank canvas meanwhile).
+    makeFrames()
+    draw(shown, true)
   },
 )
 // A new idle loop (or none): it starts over.
@@ -421,6 +418,8 @@ watch(
 )
 onBeforeUnmount(() => {
   disposed = true
+  frames?.dispose()
+  cancelAnimationFrame(paintRaf)
   cancelAnimationFrame(raf)
   cancelAnimationFrame(loopRaf)
   clearTimeout(idleTimer)
