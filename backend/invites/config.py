@@ -123,6 +123,12 @@ def _number(low, high):
     return check
 
 
+def _optional_number(low, high):
+    """A whole number from low to high, or None (not set: the page's own)."""
+    number = _number(low, high)
+    return lambda value, field: None if value is None else number(value, field)
+
+
 def _text(max_length):
     def check(value, field):
         if value is None:
@@ -263,8 +269,9 @@ SCHEMA = {
         # How far the cover's and the ornate card's corner ornaments sit from their border, as a percentage of their size
         # (negative = closer, toward the edge).
         "ornate_spacing": (0, _number(-30, 20)),
-        # The space from the screen's top to the open invitation's card, in pixels (0 = against the edge).
-        "space_top_px": (20, _number(0, 100)),
+        # The space from the screen's top to the open invitation's card, in pixels (0 = against the edge); None (not
+        # set): as before, growing with the screen's width (16 to 56 px).
+        "space_top_px": (None, _optional_number(0, 100)),
         # The space from the last card (the service card) to the screen's bottom: a percentage of the usual space.
         "space_bottom": (100, _number(0, 300)),
         # Which part of the main photo shows in its arch: 0–100 % across and down (50 = centre).

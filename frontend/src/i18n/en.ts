@@ -810,6 +810,7 @@ export default {
     coverNamesSize: "Names size on the cover ({n}%)",
     ornateSpacing: "Cover & card corner spacing ({n})",
     spaceTop: "Space at the top of the screen ({n}px)",
+    spaceTopAuto: "Space at the top of the screen (automatic)",
     spaceBottom: "Space at the bottom of the screen ({n}%)",
     heroX: "Photo position: left ↔ right ({n}%)",
     heroY: "Photo position: top ↕ bottom ({n}%)",

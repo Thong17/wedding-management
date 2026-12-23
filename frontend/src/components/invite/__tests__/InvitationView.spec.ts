@@ -50,6 +50,10 @@ describe('InvitationView', () => {
     expect(card.text()).toContain('Sokha Hotel') // the event's venue
   })
 
+  it('keeps the usual space at the top of the invitation until the design sets one', () => {
+    expect(mount(InvitationView, { props: { config: config(), images: {}, event } }).find('.scroll').attributes('style') ?? '').not.toContain('--space-top')
+  })
+
   it('sets the space at the top and bottom of the invitation from the design', () => {
     const c = config()
     c.design.space_top_px = 100

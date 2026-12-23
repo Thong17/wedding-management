@@ -51,8 +51,10 @@ export default defineConfig({
           {
             // Invitation pictures: a new file name on every upload, so a cached one is never stale. Not the
             // songs: audio is fetched in ranges, which a cached copy can't answer (the browser's own HTTP
-            // cache keeps them instead).
-            urlPattern: ({ url }) => url.pathname.startsWith('/media/invites/') && !/\.(mp3|m4a|ogg|wav)$/i.test(url.pathname),
+            // cache keeps them instead). Nor guests' photos (invites/<event>/guests/): a wedding's worth of them would
+            // push the invitations' own pictures out of the cache.
+            urlPattern: ({ url }) =>
+              url.pathname.startsWith('/media/invites/') && !url.pathname.includes('/guests/') && !/\.(mp3|m4a|ogg|wav)$/i.test(url.pathname),
             handler: 'CacheFirst',
             options: {
               cacheName: 'invite-images',
@@ -73,8 +75,9 @@ export default defineConfig({
             },
           },
           {
-            // A published invitation: the latest when the network answers within 4 s, else the last copy.
-            urlPattern: ({ url }) => url.pathname.startsWith('/api/public/invites/'),
+            // A published invitation: the latest when the network answers within 4 s, else the last copy. Not what
+            // guests send and read (rsvp/, wishes/, photos/): always asked of the server, and kept out of this cache.
+            urlPattern: ({ url }) => /^\/api\/public\/invites\/[^/]+\/?$/.test(url.pathname),
             handler: 'NetworkFirst',
             options: {
               cacheName: 'invite-data',

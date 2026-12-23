@@ -768,8 +768,12 @@ function replaySide() {
               </label>
               <!-- The space at the top and bottom of the open invitation. -->
               <label>
-                {{ t('invite.spaceTop', { n: draft.design.space_top_px }) }}
-                <input v-model.number="draft.design.space_top_px" type="range" min="0" max="100" step="2" class="volume" />
+                <!-- Not set: as before, growing with the screen's width; Default puts it back. -->
+                <span class="row">
+                  {{ draft.design.space_top_px == null ? t('invite.spaceTopAuto') : t('invite.spaceTop', { n: draft.design.space_top_px }) }}
+                  <button v-if="draft.design.space_top_px != null" type="button" class="btn-small" @click="draft.design.space_top_px = null">{{ t('invite.particleColorDefault') }}</button>
+                </span>
+                <input :value="draft.design.space_top_px ?? 20" type="range" min="0" max="100" step="2" class="volume" @input="draft.design.space_top_px = Number(($event.target as HTMLInputElement).value)" />
               </label>
               <label>
                 {{ t('invite.spaceBottom', { n: draft.design.space_bottom }) }}

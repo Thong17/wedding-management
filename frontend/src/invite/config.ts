@@ -223,8 +223,8 @@ export interface InviteConfig {
     cover_title_font_en: CoverTitleFont
     /** How far the cover's and the ornate card's corner ornaments sit from their border, as a percentage of their size, -30–20 (0 = the style's own). */
     ornate_spacing: number
-    /** The space from the screen's top to the open invitation, in pixels, 0–100. */
-    space_top_px: number
+    /** The space from the screen's top to the open invitation, in pixels, 0–100; null: as before (growing with the width, 16–56 px). */
+    space_top_px: number | null
     /** The space below the invitation's end (its service card), as a percentage of the usual space, 0–300. */
     space_bottom: number
     /** Which part of the main photo shows: 0–100 % across and down (50 = centre). */
@@ -436,7 +436,7 @@ export function defaultConfig(): InviteConfig {
       cover_title_font_km: 'default',
       cover_title_font_en: 'default',
       ornate_spacing: 0,
-      space_top_px: 20,
+      space_top_px: null,
       space_bottom: 100,
       hero_x: 50,
       hero_y: 50,

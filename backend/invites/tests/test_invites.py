@@ -141,7 +141,8 @@ class InviteTests(TempBankQrStorage, APITestCase):
 
     def test_the_space_at_the_top_and_bottom_of_the_invitation_is_kept_and_checked(self):
         design = lambda res: (res.data["draft"]["design"]["space_top_px"], res.data["draft"]["design"]["space_bottom"])
-        self.assertEqual(design(self.save({"design": {}})), (20, 100))  # a design from before
+        self.assertEqual(design(self.save({"design": {}})), (None, 100))  # a design from before: as it was
+        self.assertEqual(design(self.save({"design": {"space_top_px": None}})), (None, 100))
         res = self.save({"design": {"space_top_px": 100, "space_bottom": 250}})
         self.assertEqual(res.status_code, 200, res.data)
         self.assertEqual(design(res), (100, 250))
