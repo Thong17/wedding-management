@@ -139,6 +139,16 @@ class InviteTests(TempBankQrStorage, APITestCase):
         self.assertEqual(res.status_code, 200, res.data)
         self.assertEqual((res.data["draft"]["design"]["names_size"], res.data["draft"]["design"]["cover_names_size"]), (130, 90))
 
+    def test_the_space_at_the_top_and_bottom_of_the_invitation_is_kept_and_checked(self):
+        design = lambda res: (res.data["draft"]["design"]["space_top_px"], res.data["draft"]["design"]["space_bottom"])
+        self.assertEqual(design(self.save({"design": {}})), (20, 100))  # a design from before
+        res = self.save({"design": {"space_top_px": 100, "space_bottom": 250}})
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(design(res), (100, 250))
+        for key, bad in (("space_top_px", -2), ("space_top_px", 102), ("space_top_px", 1.5), ("space_bottom", 310), ("space_bottom", "50")):
+            with self.subTest(key=key, bad=bad):
+                self.assertEqual(self.save({"design": {key: bad}}).status_code, 400)
+
     def test_saving_keeps_valid_values_drops_unknown_keys_and_fills_defaults(self):
         res = self.save({"design": {"background": "#112233", "nonsense": 1}, "content": {"text": {"en": {"greeting": "  Welcome  "}}}})
         self.assertEqual(res.status_code, 200)

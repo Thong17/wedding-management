@@ -597,7 +597,7 @@ defineExpose({ replay, close, phase, language })
          (no cover) as the intro's frames dissolve. -->
     <!-- Not scrollable while hidden (a finger that drew the intro back and then on again would otherwise pan
          it under the frames, to be put back at its top as they dissolve: a jump); scrollable once it shows. -->
-    <div ref="scroll" class="scroll" :class="{ still: !scrollable }" :inert="!shownInvitation || undefined">
+    <div ref="scroll" class="scroll" :class="{ still: !scrollable }" :style="{ '--space-top': `${config.design.space_top_px}px`, '--space-bottom': config.design.space_bottom / 100 }" :inert="!shownInvitation || undefined">
       <div
         class="stage"
         :class="{ revealing, leaving: phase === 'closing', hidden: !(phase === 'open' || phase === 'opening' || phase === 'closing' || handover) }"
@@ -711,7 +711,8 @@ defineExpose({ replay, close, phase, language })
   overscroll-behavior: none;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none; /* scrolls by touch, wheel and keys, without a bar */
-  padding: clamp(16px, 5cqi, 56px) clamp(12px, 4cqi, 48px) clamp(32px, 8cqi, 80px);
+  /* Above: as much as the organizer sets (design.space_top_px); below: their share of the usual (space_bottom). */
+  padding: var(--space-top, 20px) clamp(12px, 4cqi, 48px) calc(clamp(32px, 8cqi, 80px) * var(--space-bottom, 1));
 }
 .stage { opacity: 0; transition: opacity 0.5s ease; }
 .fonts-ready .stage { opacity: 1; }

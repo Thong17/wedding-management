@@ -9,6 +9,11 @@ describe('invite config', () => {
     expect(withDefaults({}).design.cover_names_size).toBe(100)
   })
 
+  it('keeps the usual space at the top and bottom of the invitation in older designs', () => {
+    expect(withDefaults({}).design).toMatchObject({ space_top_px: 20, space_bottom: 100 })
+    expect(withDefaults({ design: { space_top_px: 100, space_bottom: 250 } } as never).design).toMatchObject({ space_top_px: 100, space_bottom: 250 })
+  })
+
   it('keeps the text entrance as before and no intro animation in older designs', () => {
     expect(withDefaults({}).design).toMatchObject({ reveal_effect: 'fade_up', reveal_sequence: true })
     expect(withDefaults({}).animation.intro).toBeNull()

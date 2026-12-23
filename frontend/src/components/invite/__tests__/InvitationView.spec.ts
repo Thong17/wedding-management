@@ -50,6 +50,15 @@ describe('InvitationView', () => {
     expect(card.text()).toContain('Sokha Hotel') // the event's venue
   })
 
+  it('sets the space at the top and bottom of the invitation from the design', () => {
+    const c = config()
+    c.design.space_top_px = 100
+    c.design.space_bottom = 250
+    const style = mount(InvitationView, { props: { config: c, images: {}, event } }).find('.scroll').attributes('style')
+    expect(style).toContain('--space-top: 100px')
+    expect(style).toContain('--space-bottom: 2.5')
+  })
+
   it('switches between English and Khmer with the language button', async () => {
     const c = config()
     c.animation.enabled = false

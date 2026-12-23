@@ -766,6 +766,15 @@ function replaySide() {
                 {{ t('invite.ornateSpacing', { n: draft.design.ornate_spacing }) }}
                 <input v-model.number="draft.design.ornate_spacing" type="range" min="-30" max="20" step="1" class="volume" />
               </label>
+              <!-- The space at the top and bottom of the open invitation. -->
+              <label>
+                {{ t('invite.spaceTop', { n: draft.design.space_top_px }) }}
+                <input v-model.number="draft.design.space_top_px" type="range" min="0" max="100" step="2" class="volume" />
+              </label>
+              <label>
+                {{ t('invite.spaceBottom', { n: draft.design.space_bottom }) }}
+                <input v-model.number="draft.design.space_bottom" type="range" min="0" max="300" step="10" class="volume" />
+              </label>
               <fieldset class="checks">
                 <legend>{{ t('invite.ornateFrames') }}</legend>
                 <label class="full-row">{{ t('invite.ornateStyle') }} <AppSelect v-model="draft.design.ornate_style" :options="ornateStyleOptions" /></label>
