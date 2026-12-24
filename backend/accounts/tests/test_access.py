@@ -465,7 +465,7 @@ class PasswordTests(Base):
         url = "/api/auth/password/"
         self.assertEqual(self.client.post(url, {"current_password": "wrong", "new_password": "New-password-42"}, format="json").status_code, 400)
         self.assertEqual(self.client.post(url, {"current_password": "pw-123456", "new_password": "short"}, format="json").status_code, 400)
-        self.assertEqual(self.client.post(url, {"current_password": "pw-123456", "new_password": "New-password-42"}, format="json").status_code, 204)
+        self.assertEqual(self.client.post(url, {"current_password": "pw-123456", "new_password": "New-password-42"}, format="json").status_code, 200)
         self.customer.refresh_from_db()
         self.assertTrue(self.customer.check_password("New-password-42"))
 

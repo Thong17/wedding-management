@@ -24,6 +24,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "rest_framework",
+    "rest_framework_simplejwt.token_blacklist",
     "corsheaders",
     "accounts",
     "events",
@@ -82,6 +83,14 @@ else:
             "NAME": Path(os.environ.get("DJANGO_DB_PATH", BASE_DIR / "db.sqlite3")),
         }
     }
+
+CACHES = {
+    # Per worker process, as before (the guests' throttles).
+    "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
+    # Shared by every worker and kept over restarts: the login limits (accounts.login_guard). Its table is made
+    # by a migration (accounts 0004).
+    "shared": {"BACKEND": "django.core.cache.backends.db.DatabaseCache", "LOCATION": "shared_cache"},
+}
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -155,7 +164,11 @@ SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=30),
     # Long refresh lifetime: a manager may be offline for a whole wedding day.
     "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
+    # Not rotated: see accounts/tokens.py.
     "ROTATE_REFRESH_TOKENS": False,
+    # Tokens carry a mark of the password: changing or resetting it ends every login made before.
+    "CHECK_REVOKE_TOKEN": True,
+    "TOKEN_REFRESH_SERIALIZER": "accounts.tokens.RefreshSerializer",
 }
 
 CORS_ALLOWED_ORIGINS = os.environ.get(

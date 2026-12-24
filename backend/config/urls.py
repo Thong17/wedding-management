@@ -3,9 +3,11 @@ from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
-from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
+from rest_framework_simplejwt.views import TokenRefreshView
 
 from accounts.api import ClientDocumentViewSet, ClientViewSet, UserViewSet
+from accounts.login_guard import guard_admin_login
+from accounts.tokens import LoginView, LogoutView
 from accounts.views import change_password, health, me
 from events.views import EventViewSet, GuestViewSet, RoleViewSet, permission_catalog
 from gifts.views import GiftDeskFeedView, GiftDeskListView, GiftSyncView, GiftViewSet
@@ -27,6 +29,9 @@ from invites.guest_views import (
 )
 from invites.views import BankQrFileView, BankQrUploadView, InviteAudioView, InviteBankQrLockView, InviteImageView, InviteOrnamentView, InvitePublishView, InviteUnpublishView, InviteView, PublicInviteView
 
+# Django admin's login under the same limits on password guessing as the app's (accounts.login_guard).
+admin.site.login = guard_admin_login(admin.site.login)
+
 router = DefaultRouter()
 router.register(r"events", EventViewSet, basename="event")
 router.register(r"events/(?P<event_pk>\d+)/guests", GuestViewSet, basename="event-guest")
@@ -39,8 +44,9 @@ router.register(r"roles", RoleViewSet, basename="role")
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/health/", health, name="health"),
-    path("api/auth/token/", TokenObtainPairView.as_view(), name="token_obtain_pair"),
+    path("api/auth/token/", LoginView.as_view(), name="token_obtain_pair"),
     path("api/auth/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
+    path("api/auth/logout/", LogoutView.as_view(), name="logout"),
     path("api/auth/me/", me, name="me"),
     path("api/auth/password/", change_password, name="change-password"),
     path("api/permissions/", permission_catalog, name="permission-catalog"),
