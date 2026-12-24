@@ -144,6 +144,7 @@ export default {
     username: 'Username',
     password: 'Password',
     wrong: 'Wrong username or password.',
+    tooMany: 'Too many wrong passwords. Wait 15 minutes and try again.',
     signingIn: 'Signing in…',
     signIn: 'Sign in',
     onlineNote: 'You must be online to sign in. After that, the gift desk works offline.',

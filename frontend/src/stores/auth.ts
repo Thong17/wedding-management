@@ -89,6 +89,8 @@ export const useAuthStore = defineStore('auth', () => {
 
   /** Clears credentials only. Locally stored gift transactions are never touched. */
   function logout() {
+    // The server forgets the refresh token too (in the background: logging out never waits on the network).
+    void authApi.logout(tokens.refresh)
     tokens.clear()
     user.value = null
     sessionExpired.value = false

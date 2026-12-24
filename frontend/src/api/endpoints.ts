@@ -34,9 +34,20 @@ export const authApi = {
     const { data } = await axios.post(`${API_URL}/auth/token/`, { username, password }, { timeout: 15_000 })
     tokens.set(data.access, data.refresh)
   },
+  /** Ends the refresh token on the server, so a copy of it can't be used. Never fails: the device logs out anyway. */
+  async logout(refresh: string | null): Promise<void> {
+    if (!refresh) return
+    await axios.post(`${API_URL}/auth/logout/`, { refresh }, { timeout: 10_000 }).catch(() => undefined)
+  },
   me: () => http.get<ApiUser>('/auth/me/').then((r) => r.data),
-  changePassword: (currentPassword: string, newPassword: string) =>
-    http.post('/auth/password/', { current_password: currentPassword, new_password: newPassword }),
+  /** The new password ends every other login; this device carries on with the new pair the server sends. */
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    const { data } = await http.post<{ access?: string; refresh?: string }>('/auth/password/', {
+      current_password: currentPassword,
+      new_password: newPassword,
+    })
+    if (data?.access) tokens.set(data.access, data.refresh)
+  },
   updateMe(update: ProfileUpdate) {
     const form = new FormData()
     if (update.username !== undefined) form.append('username', update.username)
