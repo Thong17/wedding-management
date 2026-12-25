@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { InviteOpening } from '@/invite/config'
-import { frameOfStep, lastStep, rewindFrame, rewindLength } from '@/invite/decorPlayback'
-import { frameAt, frameUrl, keptFrame, loadFrame } from '@/invite/frames'
-import { FrameWindow, windowSize, type Picture } from '@/invite/frameWindow'
+import { frameOfStep, lastStep, rewindFrame, rewindFrames, rewindLength, upcomingFrames } from '@/invite/decorPlayback'
+import { frameAt } from '@/invite/frames'
+import { FrameWindow, LOOP_BUDGET, windowSize, type Picture } from '@/invite/frameWindow'
 import type { InviteLabels } from '@/invite/labels'
 
 /**
@@ -86,7 +86,7 @@ function schedulePaint() {
 /** Paint the frame wanted (or the nearest one ready); `force`: even if it is the one showing (a resized canvas). */
 function paintNow(force = false) {
   if (looping) {
-    paintLoop(loopShown) // the loop shows meanwhile (and is drawn again after a resize)
+    paintLoop(loopShown, force) // the loop shows meanwhile (and is drawn again after a resize)
     return
   }
   const hit = frames?.nearest(shown)
@@ -108,11 +108,14 @@ function paint(img: Picture): boolean {
   return true
 }
 
-// The idle loop: its frames (loaded two at a time, frame 0 first), and playing them (see decorPlayback).
+// The idle loop: its frames (frameWindow.ts: downloaded in order, along with the intro's, and only the next few
+// it plays kept decoded), and playing them (see decorPlayback).
 const IDLE_BACK_MS = 600
 const idle = computed(() => (reduced ? null : props.opening.idle_frames ?? null))
-const loopUrl = (n: number) => frameUrl(idle.value!.frames_url, n)
-let loopReady: boolean[] = []
+let loopFrames: FrameWindow | null = null
+let loopSize = 8
+let loopCanStart = false // its frame 0 has been ready
+let loopDrawn = -1 // the loop's frame on the canvas (-1: none, or the intro's frames painted over it)
 let looping = false // the loop shows, instead of frame 0
 let loopShown = 0
 let loopStep = 0
@@ -122,32 +125,40 @@ let afterRewind: (() => void) | null = null
 let loopRaf = 0
 let idleTimer: ReturnType<typeof setTimeout> | undefined
 function loadLoop() {
+  loopFrames?.dispose()
+  loopFrames = null
+  loopDrawn = -1
+  loopCanStart = false
   const loop = idle.value
   if (!loop) return
-  const loaded: boolean[] = (loopReady = [])
-  let next = 0
-  const worker = async () => {
-    while (!disposed && loaded === loopReady && next < loop.count) {
-      const n = next++
-      const ok = await loadFrame(loopUrl(n))
-      if (loaded !== loopReady) return // another loop since
-      loaded[n] = ok
-      if (n === 0 && ok && atStart()) startLoop()
-    }
-  }
-  void worker()
-  void worker()
+  loopSize = windowSize(props.opening.width, props.opening.height, LOOP_BUDGET)
+  const mine = (loopFrames = new FrameWindow(loop.frames_url, loop.count, loopSize, (n) => {
+    if (n !== 0 || loopFrames !== mine) return
+    loopCanStart = true
+    if (!looping && atStart()) startLoop()
+  }, { played: true }))
 }
-function paintLoop(n: number) {
-  const img = idle.value && loopReady[n] ? keptFrame(loopUrl(n)) : undefined
+/** Keeps the frames the loop shows next decoded (running back: those back to its frame 0). */
+function wantLoop(rewindingFrom?: number) {
+  const loop = idle.value
+  if (!loop) return
+  if (rewindingFrom != null) loopFrames?.keep(rewindFrames(rewindingFrom, loopSize))
+  else loopFrames?.keep(upcomingFrames(looping ? loopStep : 0, loop.count, loop.loops, loop.smooth, loopSize))
+}
+/** Paint the loop's frame n (if ready); `force`: even if it is the one showing (a resized canvas). */
+function paintLoop(n: number, force = false) {
+  if (n === loopDrawn && !force) return
+  const img = loopFrames?.get(n)
   if (!img || !paint(img)) return
   drawn = -1 // painted over the frame
+  loopDrawn = n
   loopShown = n
   canvas.value!.dataset.idle = String(n)
 }
 /** On the first screen, waiting for the guest: where the loop plays. */
 function atStart() {
-  if (!idle.value || !loopReady[0] || props.mode !== 'idle' || fading.value) return false
+  // Its frame 0 there (once it is, the loop may start again while it decodes again: it waits on it).
+  if (!idle.value || !(loopFrames?.get(0) || loopCanStart) || props.mode !== 'idle' || fading.value) return false
   // Not while hidden (the invitation open over it): it would play there for nothing.
   if (!scroller.value?.clientHeight) return false
   return scrolls.value ? (scroller.value?.scrollTop ?? 0) <= 1 : shown === 0
@@ -160,6 +171,7 @@ function startLoop() {
   loopStepStart = performance.now()
   loopRewind = null
   afterRewind = null
+  wantLoop()
   paintLoop(0)
   loopRaf = requestAnimationFrame(loopTick)
 }
@@ -169,6 +181,7 @@ function loopTick(now: number) {
   if (!loop || !looping) return
   if (loopRewind) {
     const n = rewindFrame(loopRewind.from, now - loopRewind.start, loopRewind.length)
+    wantLoop(n)
     paintLoop(n)
     if (n === 0) return endLoop()
   } else {
@@ -176,11 +189,12 @@ function loopTick(now: number) {
     const last = lastStep(count, loops, smooth)
     const length = (k: number) => durations[frameOfStep(k, count, smooth)] ?? 100
     if (now - loopStepStart > length(loopStep) + 1000) loopStepStart = now // back from a hidden tab
-    // A frame not loaded yet holds the loop there; one that failed to load is passed over.
-    while (loopStep < last && loopReady[frameOfStep(loopStep, count, smooth)] !== undefined && now - loopStepStart >= length(loopStep)) {
+    // A frame not ready yet holds the loop there; one that failed to load is passed over.
+    while (loopStep < last && loopFrames?.ready(frameOfStep(loopStep, count, smooth)) && now - loopStepStart >= length(loopStep)) {
       loopStepStart += length(loopStep)
       loopStep++
     }
+    wantLoop()
     paintLoop(frameOfStep(loopStep, count, smooth))
     if (loopStep >= last) return // a finite play holds its last frame
   }
@@ -191,6 +205,8 @@ function endLoop() {
   cancelAnimationFrame(loopRaf)
   looping = false
   loopRewind = null
+  loopDrawn = -1
+  wantLoop() // ready to play again from its start
   delete canvas.value?.dataset.idle
   draw(shown)
   const then = afterRewind
@@ -412,13 +428,13 @@ watch(
   () => idle.value?.frames_url,
   () => {
     stopLoop()
-    loopReady = []
     loadLoop()
   },
 )
 onBeforeUnmount(() => {
   disposed = true
   frames?.dispose()
+  loopFrames?.dispose()
   cancelAnimationFrame(paintRaf)
   cancelAnimationFrame(raf)
   cancelAnimationFrame(loopRaf)

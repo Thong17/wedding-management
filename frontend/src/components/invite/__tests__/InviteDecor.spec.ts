@@ -2,13 +2,55 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import InviteDecor from '@/components/invite/InviteDecor.vue'
 
-// jsdom loads no pictures and draws nothing: every frame "loads" at once (but those listed in `broken`).
-const broken = new Set<string>()
+// jsdom loads no pictures and draws nothing: the poster "loads" at once, and every frame is ready a moment after
+// the frames are made (but those listed in `broken`, which can't be loaded). What each player keeps is noted.
+const broken = vi.hoisted(() => new Set<string>())
+const kept = vi.hoisted(() => [] as number[][])
+const made = vi.hoisted(() => [] as { priority?: number; played?: boolean }[]) // each one's options, its priority kept up to date
 vi.mock('@/invite/frames', async (original) => ({
   ...(await original<typeof import('@/invite/frames')>()),
-  loadFrame: (url: string) => Promise.resolve(!broken.has(url)),
+  loadFrame: () => Promise.resolve(true),
   keptFrame: (url: string) => ({ url, naturalWidth: 9, naturalHeight: 16, complete: true }),
 }))
+vi.mock('@/invite/frameWindow', async (original) => {
+  class FakeWindow {
+    private done = new Set<number>()
+    private options: { priority?: number; played?: boolean }
+    constructor(
+      private template: string,
+      count: number,
+      _size: number,
+      onReady: (n: number) => void,
+      options: { priority?: number; played?: boolean } = {},
+    ) {
+      this.options = options
+      made.push(options)
+      void Promise.resolve().then(() => {
+        for (let n = 0; n < count; n++) {
+          this.done.add(n)
+          onReady(n)
+        }
+      })
+    }
+    url(n: number) {
+      return this.template.replace('{n}', String(n))
+    }
+    set priority(priority: number) {
+      this.options.priority = priority
+    }
+    keep(frames: number[]) {
+      kept.push(frames)
+    }
+    get(n: number) {
+      return this.done.has(n) && !broken.has(this.url(n)) ? { url: this.url(n), width: 9, height: 16 } : undefined
+    }
+    ready(n: number) {
+      return this.done.has(n)
+    }
+    dispose() {}
+  }
+  return { ...(await original<typeof import('@/invite/frameWindow')>()), FrameWindow: FakeWindow }
+})
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance'] })
@@ -17,6 +59,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   broken.clear()
+  kept.length = 0
+  made.length = 0
 })
 
 const frames = (durations: number[]) => ({ frames_url: '/d-f{n}.webp', count: durations.length, durations, loops: 0, smooth: false })
@@ -33,6 +77,21 @@ const advance = async (ms: number) => {
 }
 
 describe('InviteDecor', () => {
+  it('downloads after the intro until it plays, and keeps only the frames it plays next decoded', async () => {
+    const { LATER, NOW } = await import('@/invite/frameWindow')
+    const wrapper = mount(InviteDecor, { props: { frames: frames(Array(12).fill(100)), poster: null, playing: false } })
+    await flushPromises()
+    expect(made).toEqual([{ priority: LATER, played: true }]) // the intro still shows
+    await wrapper.setProps({ playing: true }) // the invitation is open: it shows
+    expect(made).toEqual([{ priority: NOW, played: true }])
+    const frame = () => wrapper.get('canvas').attributes('data-frame')
+    await advance(250)
+    expect(frame()).toBe('2')
+    expect(kept.at(-1)?.slice(0, 3)).toEqual([2, 3, 4]) // from the frame showing on
+    expect(kept.at(-1)!.length).toBeLessThan(12)
+  })
+
+
   it('plays a frame longer than a second, and on past it', async () => {
     const { frame } = await play([100, 1500, 100])
     await advance(150)
