@@ -117,6 +117,7 @@ const km: typeof en = {
   },
   app: {
     brand: 'តុការ',
+    version: 'កំណែ {version}',
     events: 'កម្មវិធី',
     sync: 'សមកាលកម្ម',
     roles: 'តួនាទី',

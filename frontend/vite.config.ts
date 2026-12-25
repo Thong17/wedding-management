@@ -2,9 +2,12 @@
 import { fileURLToPath, URL } from 'node:url'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite'
+import pkg from './package.json' with { type: 'json' }
 import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
+  // The release (package.json's version), shown at the bottom of the app's pages and of the admins' side menu.
+  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   plugins: [
     vue(),
     // The service worker only caches the app shell (so the gift desk can reload
