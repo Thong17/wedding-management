@@ -97,6 +97,8 @@ def _version_payload(request, target):
         "frames_url": frames_url,
         **{key: (_url(request, getattr(target, field).name) if getattr(target, field) else None) for key, field in LAYERS.items()},
         **{f"{key}_frames": _layer_frames_payload(request, target, key) for key in LAYERS},
+        # The overlay in front of the words (see-through), or behind them (OpeningStyle.background_front).
+        "background_front": target.background_front,
     }
 
 
@@ -319,8 +321,9 @@ def _set_layer_file(style, layer, data, ext):
 class OpeningLayerView(APIView):
     """PUT multipart {"image"} → set the end scene's background, left or right decoration as a still picture
     (WebP, PNG, JPEG or GIF, up to 5 MB; transparency kept); an animation it was goes. PATCH {loops?, smooth?,
-    enter?, exit?} → how an animated layer plays (loops 0: forever; smooth: forward then back) and how the
-    left or right decoration comes in and goes (none, fade or slide). DELETE → remove it. All three are
+    enter?, exit?, front?} → how an animated layer plays (loops 0: forever; smooth: forward then back) and how the
+    left or right decoration comes in and goes (none, fade or slide); for the background (the overlay), whether
+    it is drawn in front of the words (see-through) or behind them (front: false; kept when it is removed). DELETE → remove it. All three are
     optional: without a background, the end scene shows the animation's last frame.
 
     On `screens/<screen>/layers/…`, the tablet's or laptop's own end scene (once its frames are there); the
@@ -370,6 +373,12 @@ class OpeningLayerView(APIView):
             if data[key] not in MOTIONS:
                 raise ValidationError({key: "Choose none, fade or slide."})
             motions[layer] = {**decor_motion(style, layer), **motions.get(layer, {}), key: data[key]}
+        if "front" in data:
+            if layer != "background":
+                raise ValidationError({"front": "Only the overlay is drawn in front of or behind the words."})
+            if not isinstance(data["front"], bool):
+                raise ValidationError({"front": "Must be true or false."})
+            target.background_front = data["front"]
         target.layer_frames = frames
         target.save()
         if motions != (style.decor_motion or {}):

@@ -151,6 +151,9 @@ class OpeningStyle(models.Model):
     background = models.FileField(upload_to=opening_layer_path, blank=True)
     left_decor = models.FileField(upload_to=opening_layer_path, blank=True)
     right_decor = models.FileField(upload_to=opening_layer_path, blank=True)
+    # The overlay ("background") in front of the invitation's words, so it must be see-through in the middle;
+    # False: drawn behind the words instead, over the last frame (any picture, e.g. a full texture).
+    background_front = models.BooleanField(default=True, db_default=True)
     # A loop shown on the intro's first screen until the guest scrolls or taps (always an animation: this is its
     # frame 0; its frames are in layer_frames["idle"]).
     idle_loop = models.FileField(upload_to=opening_layer_path, blank=True)
@@ -211,6 +214,7 @@ class OpeningScreen(models.Model):
     right_decor = models.FileField(upload_to=opening_layer_path, blank=True)
     idle_loop = models.FileField(upload_to=opening_layer_path, blank=True)
     layer_frames = models.JSONField(default=dict, blank=True)
+    background_front = models.BooleanField(default=True, db_default=True)  # as on the style, for this version's overlay
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

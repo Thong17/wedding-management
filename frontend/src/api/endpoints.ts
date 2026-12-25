@@ -381,7 +381,7 @@ export const openingsApi = {
   },
   /** How an animated layer plays (loops 0: forever; smooth: forward then back), and how the left or right
    * decoration comes in and goes (the same on every screen). */
-  setLayer: (id: number, layer: OpeningLayer, data: { loops?: number; smooth?: boolean; enter?: DecorMove; exit?: DecorMove }, screen: OpeningScreen = 'phone') =>
+  setLayer: (id: number, layer: OpeningLayer, data: { loops?: number; smooth?: boolean; enter?: DecorMove; exit?: DecorMove; front?: boolean }, screen: OpeningScreen = 'phone') =>
     http.patch<ApiOpening>(`${versionPath(id, screen)}/layers/${layer}/`, data).then((r) => r.data),
   removeLayer: (id: number, layer: OpeningLayer, screen: OpeningScreen = 'phone') =>
     http.delete<ApiOpening>(`${versionPath(id, screen)}/layers/${layer}/`).then((r) => r.data),

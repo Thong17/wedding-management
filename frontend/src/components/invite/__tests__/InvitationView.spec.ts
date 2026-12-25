@@ -345,6 +345,41 @@ describe('InvitationView', () => {
     }
   })
 
+  it("draws the intro's overlay in front of the words, or behind them when its screen's version says so", () => {
+    const c = config()
+    c.animation.intro = 7
+    const desktop = {
+      frame_count: 3, width: 1920, height: 1080, frames_url: '/media/openings/x/desktop/f-ab12cd34-{n}.webp', background: '/media/d-bg.webp',
+      background_front: true, left: null, right: null, idle: null, idle_frames: null, background_frames: null, left_frames: null, right_frames: null,
+    }
+    const opening = {
+      id: 7, name: 'Curtain', playback: 'scroll' as const, fps: 30, scroll_screens: 3, frame_count: 2, width: 720, height: 1560,
+      frames_url: '/media/openings/x/f{n}.webp', background: '/media/bg.webp', background_front: false, left: '/media/l.webp', right: null,
+      screens: { desktop },
+    }
+    const size = (width: number, height: number) => Object.assign(window, { innerWidth: width, innerHeight: height })
+    try {
+      size(390, 844)
+      const phone = mount(InvitationView, { props: { config: c, images: {}, event, openings: { 7: opening } } })
+      // Behind the words: over the last frame, in the scene under the invitation; the decoration stays in front.
+      expect(phone.findAll('.scene:not(.scene-front) img.scene-bg').map((i) => i.attributes('src'))).toEqual(['/media/openings/x/f1.webp', '/media/bg.webp'])
+      expect(phone.find('.scene-front img.scene-bg').exists()).toBe(false)
+      expect(phone.find('.scene-front img.scene-decor.left').exists()).toBe(true)
+      phone.unmount()
+      size(1440, 900)
+      const wide = mount(InvitationView, { props: { config: c, images: {}, event, openings: { 7: opening } } })
+      expect(wide.get('.scene-front img.scene-bg').attributes('src')).toBe('/media/d-bg.webp') // the laptop's own: in front
+      wide.unmount()
+      // Older data without the setting: in front, as before.
+      size(390, 844)
+      const older = mount(InvitationView, { props: { config: c, images: {}, event, openings: { 7: { ...opening, background_front: undefined } } } })
+      expect(older.get('.scene-front img.scene-bg').attributes('src')).toBe('/media/bg.webp')
+      older.unmount()
+    } finally {
+      size(1024, 768)
+    }
+  })
+
   it('has no close button when the opening is turned off', () => {
     const c = config()
     c.animation.enabled = false

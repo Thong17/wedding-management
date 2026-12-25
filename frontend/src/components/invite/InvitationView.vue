@@ -75,6 +75,8 @@ const coverDecor = computed(() => {
 })
 // The end scene keeps the animation's last frame behind the invitation.
 const sceneBg = computed(() => (intro.value ? lastFrame(intro.value) : null))
+// The overlay in front of the words (see-through), unless this screen's version puts it behind them.
+const overlayInFront = computed(() => intro.value?.background_front !== false)
 // The Custom frame design: the organizer's own corner, top ornament and divider (classes and CSS variables).
 const customLook = computed(() => customOrnamentLook(props.config.design, props.ornaments ?? undefined))
 // The Custom design is drawn in gold (Colorful tones have their own coloured pictures): it shows as Plain.
@@ -572,12 +574,17 @@ defineExpose({ replay, close, phase, language })
     :lang="language"
   >
     <!-- The intro animation's end scene: its last frame behind the invitation; its overlay (see-through in the
-         middle) and its decorations at the left and right edges in front of it (the words scroll under them). -->
+         middle) and its decorations at the left and right edges in front of it (the words scroll under them).
+         An overlay set to go behind the words (background_front: false) is drawn over the last frame instead. -->
     <div v-if="intro" class="scene" aria-hidden="true">
       <img v-if="sceneBg" class="scene-bg" :src="sceneBg" alt="" />
+      <template v-if="intro.background && !overlayInFront">
+        <InviteDecor v-if="intro.background_frames" :key="introScreen" class="scene-bg" :frames="intro.background_frames" :poster="intro.background" :playing="decorState === 'in'" />
+        <img v-else class="scene-bg" :src="intro.background" alt="" />
+      </template>
     </div>
-    <div v-if="intro && (intro.background || intro.left || intro.right)" class="scene scene-front" :class="`decor-${decorState}`" aria-hidden="true">
-      <template v-if="intro.background">
+    <div v-if="intro && ((intro.background && overlayInFront) || intro.left || intro.right)" class="scene scene-front" :class="`decor-${decorState}`" aria-hidden="true">
+      <template v-if="intro.background && overlayInFront">
         <InviteDecor v-if="intro.background_frames" :key="introScreen" class="scene-bg" :frames="intro.background_frames" :poster="intro.background" :playing="decorState === 'in'" />
         <img v-else class="scene-bg" :src="intro.background" alt="" />
       </template>
