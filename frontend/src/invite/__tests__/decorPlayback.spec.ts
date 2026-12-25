@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { REWIND_MAX_MS, cycleLength, frameOfStep, lastStep, rewindFrame, rewindLength } from '../decorPlayback'
+import { REWIND_MAX_MS, cycleLength, frameOfStep, lastStep, rewindFrame, rewindFrames, rewindLength, upcomingFrames } from '../decorPlayback'
 
 const frames = (count: number, smooth: boolean, steps: number) => Array.from({ length: steps }, (_, k) => frameOfStep(k, count, smooth))
 
@@ -33,5 +33,14 @@ describe('decoration playback', () => {
     expect(rewindFrame(30, 200, 400)).toBe(15)
     expect(rewindFrame(30, 400, 400)).toBe(0)
     expect(rewindFrame(5, 10, 0)).toBe(0)
+  })
+
+  it('lists the frames a play shows next, round the loop and back, never past its end', () => {
+    expect(upcomingFrames(3, 5, 0, false, 4)).toEqual([3, 4, 0, 1]) // forever: round again
+    expect(upcomingFrames(3, 5, 1, false, 4)).toEqual([3, 4]) // once: it ends on the last frame
+    expect(upcomingFrames(3, 5, 0, true, 4)).toEqual([3, 4, 2, 1]) // smooth: back down
+    expect(upcomingFrames(0, 2, 0, false, 8)).toEqual([0, 1]) // each frame once
+    expect(rewindFrames(3, 8)).toEqual([3, 2, 1, 0])
+    expect(rewindFrames(9, 3)).toEqual([9, 8, 7])
   })
 })

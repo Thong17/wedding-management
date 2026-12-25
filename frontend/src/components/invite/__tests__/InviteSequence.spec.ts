@@ -4,15 +4,10 @@ import InviteSequence from '@/components/invite/InviteSequence.vue'
 import type { InviteOpening } from '@/invite/config'
 import { inviteLabels } from '@/invite/labels'
 
-// jsdom loads no pictures and draws nothing: every frame "loads" at once, and drawing is counted. Frames in
-// `cached` are already on the page (loaded before).
+// jsdom loads no pictures and draws nothing: drawing is counted. Frames in `cached` are already on the page
+// (loaded before).
 const cached = vi.hoisted(() => new Set<string>())
-vi.mock('@/invite/frames', async (original) => ({
-  ...(await original<typeof import('@/invite/frames')>()),
-  loadFrame: () => Promise.resolve(true),
-  keptFrame: (url: string) => ({ url, naturalWidth: 9, naturalHeight: 16, complete: cached.has(url) }),
-}))
-// The intro's frames (frameWindow.ts): each ready a moment after the window is made, or from the start if
+// The intro's and its idle loop's frames (frameWindow.ts): each ready a moment after the window is made, or from the start if
 // `cached`. Drawn pictures carry their address.
 vi.mock('@/invite/frameWindow', async (original) => {
   class FakeWindow {
@@ -35,6 +30,7 @@ vi.mock('@/invite/frameWindow', async (original) => {
       return this.template.replace('{n}', String(n))
     }
     want() {}
+    keep() {}
     get(n: number) {
       return this.done.has(n) ? { url: this.url(n), width: 9, height: 16 } : undefined
     }

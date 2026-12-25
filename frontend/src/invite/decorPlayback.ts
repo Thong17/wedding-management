@@ -25,6 +25,25 @@ export function lastStep(count: number, loops: number, smooth: boolean): number 
   return loops * cycleLength(count, smooth) + (smooth && count > 1 ? 1 : 0) - 1
 }
 
+/** The frames a play shows next, from step `k` on, in order: at most `size` of them, none past its last step. */
+export function upcomingFrames(k: number, count: number, loops: number, smooth: boolean, size: number): number[] {
+  const last = lastStep(count, loops, smooth)
+  const frames: number[] = []
+  for (let step = k; step <= last && frames.length < size; step++) {
+    const n = frameOfStep(step, count, smooth)
+    if (!frames.includes(n)) frames.push(n)
+    if (step - k >= 2 * count) break // every frame is in already
+  }
+  return frames
+}
+
+/** The frames a rewind from frame `from` shows: from, from-1, … 0, at most `size` of them. */
+export function rewindFrames(from: number, size: number): number[] {
+  const frames: number[] = []
+  for (let n = from; n >= 0 && frames.length < size; n--) frames.push(n)
+  return frames
+}
+
 /** A rewind runs this many times faster than the frames play, and never longer than REWIND_MAX_MS (the
  * intro's frames fading back in over it). */
 export const REWIND_SPEED = 3

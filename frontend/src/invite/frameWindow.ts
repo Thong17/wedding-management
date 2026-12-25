@@ -1,12 +1,19 @@
 /**
- * An opening animation's frames for its player (InviteSequence), kept so a phone never runs short of memory:
- * every frame is downloaded once for the page and kept compressed (a few tens of KB each), and only the frames
- * around the one showing are kept decoded, ready to draw (an ImageBitmap each, a few MB). Keeping them all
- * decoded (121 frames of 720×1280 are about 450 MB) made Safari on an iPhone throw some away and decode them again
- * in the middle of a swipe, which is what made the intro lag.
+ * An opening animation's frames for its players (the intro, its idle loop and the end scene's animated layers),
+ * kept so a phone never runs short of memory: every frame is downloaded once for the page and kept compressed
+ * (a few tens of KB each), and only the frames around the one showing are kept decoded, ready to draw (an
+ * ImageBitmap each, a few MB). Keeping them all decoded (121 frames of 720×1280 are about 450 MB) made Safari on
+ * an iPhone throw some away and decode them again in the middle of a swipe, which is what made the intro lag.
  *
- * Frames download coarse to fine (frame 0 and the last first, then every 16th, every 8th, …), and those around
- * the frame wanted first of all, so a fast swipe always finds one near and the rest fill in behind it.
+ * Downloads: one queue for the whole page, a few at a time, so what shows now isn't held up by what shows later.
+ * Each player has a priority: the intro and its idle loop first (they share the connection), the end scene's
+ * layers once those are all downloaded (an animated overlay can be many times the intro's size, and shows only
+ * once the invitation is open). Within a player:
+ * - the intro (scrubbed back and forth: `want`) downloads coarse to fine (frame 0 and the last first, then every
+ *   16th, every 8th, …), those around the frame wanted first of all, so a fast swipe always finds one near and
+ *   the rest fill in behind it;
+ * - a loop (played in time: `keep`) downloads in order, the frames it plays next first.
+ *
  * A browser that can't decode them itself (no createImageBitmap), or a frame that can't be fetched, falls back
  * to a plain picture (<img>) for that frame.
  */
@@ -14,19 +21,24 @@
 /** A frame ready to draw. */
 export type Picture = ImageBitmap | HTMLImageElement
 
-/** How much decoded frames may take, per player. */
-const BUDGET_BYTES = 100 * 1024 * 1024
+/** How much decoded frames may take: the intro's, and each loop's (an idle loop, an end-scene layer). */
+export const INTRO_BUDGET = 100 * 1024 * 1024
+export const LOOP_BUDGET = 40 * 1024 * 1024
 const MIN_WINDOW = 8
-/** Downloads at once, and decodes at once (decoding runs off the page's own thread). */
+/** Downloads at once, for the whole page; decodes at once, per player (decoding runs off the page's own thread). */
 const PARALLEL_FETCHES = 6
 const PARALLEL_DECODES = 2
 /** Of the frames kept decoded, the share ahead of the frame wanted, in the direction it moves. */
 const AHEAD = 0.7
 
+/** Download priorities: lower first. */
+export const NOW = 0
+export const LATER = 1
+
 /** How many frames to keep decoded: as many as fit in the budget, at least MIN_WINDOW. */
-export function windowSize(width: number, height: number): number {
+export function windowSize(width: number, height: number, budget = INTRO_BUDGET): number {
   const bytes = Math.max(1, width || 720) * Math.max(1, height || 1280) * 4
-  return Math.max(MIN_WINDOW, Math.floor(BUDGET_BYTES / bytes))
+  return Math.max(MIN_WINDOW, Math.floor(budget / bytes))
 }
 
 /** The frames to keep decoded around `n`, moving in `direction` (1 forward, -1 back): [first, last]. */
@@ -74,23 +86,90 @@ export function frameBlob(url: string): Promise<Blob | null> {
   }
   return blob
 }
-/** A download already done (or failed), without waiting: undefined while it isn't. */
+/** Downloads done (or failed), and those under way, for the whole page. */
 const DONE = new Map<string, Blob | null>()
-function settledBlob(url: string): Blob | null | undefined {
-  return DONE.get(url)
+const LOADING = new Set<string>()
+
+/**
+ * The players on the page, asked for their next download by priority. Within one: first the frames each shows
+ * next (those it keeps decoded), taking turns; then the rest, an intro's before a loop's (a loop's next frames
+ * keep coming first as it plays, so the rest of it can wait for the intro's).
+ */
+const PLAYERS = new Set<FrameWindow>()
+let turn = 0
+function nextDownload(): string | null {
+  const players = [...PLAYERS]
+  for (const priority of [...new Set(players.map((p) => p.priority))].sort((a, b) => a - b)) {
+    const group = players.filter((p) => p.priority === priority)
+    const passes: [FrameWindow[], boolean][] = [
+      [group, false],
+      [group.filter((p) => !p.played), true],
+      [group.filter((p) => p.played), true],
+    ]
+    for (const [some, rest] of passes) {
+      for (let k = 0; k < some.length; k++) {
+        const url = some[(turn + k) % some.length].nextDownload(rest)
+        if (url) {
+          turn++
+          return url
+        }
+      }
+    }
+  }
+  return null
 }
+/**
+ * Start the downloads most needed, as many as may run. A moment later, not at once: the players made together
+ * (a page's end scene is made just before its intro) are all there by then, so the first turn is the intro's.
+ */
+let queued = false
+function download() {
+  if (queued) return
+  queued = true
+  queueMicrotask(() => {
+    queued = false
+    startDownloads()
+  })
+}
+function startDownloads() {
+  while (LOADING.size < PARALLEL_FETCHES) {
+    const url = nextDownload()
+    if (!url) return
+    LOADING.add(url)
+    void frameBlob(url).then((blob) => {
+      DONE.set(url, blob)
+      LOADING.delete(url)
+      for (const player of [...PLAYERS]) player.downloaded()
+      startDownloads()
+    })
+  }
+}
+
+/** Whether a frame has downloaded (or failed to): for tests. */
+export const isDownloaded = (url: string) => DONE.has(url)
 
 const canDecode = () => typeof createImageBitmap === 'function'
 
+export interface FrameWindowOptions {
+  /** Its downloads' turn: NOW (the default: the intro, its idle loop) or LATER (the end scene, until it shows). */
+  priority?: number
+  /** Played in time (a loop: `keep`), not scrubbed back and forth (the intro: `want`): downloaded in order. */
+  played?: boolean
+}
+
 export class FrameWindow {
+  private turnOf: number
+  readonly played: boolean
   private bitmaps = new Map<number, ImageBitmap>()
   private pictures = new Map<number, HTMLImageElement>() // the fallback: plain pictures, also kept only in the window
   private decoding = new Set<number>()
-  private fetching = new Set<number>()
   private missing = new Set<number>() // couldn't be loaded at all: passed over (the nearest one shows)
   private order: number[]
   private at = 0
   private direction: 1 | -1 = 1
+  private listed: number[] | null = null // `keep`: the frames a play needs next, most needed first
+  private kept = new Set<number>()
+  private complete = false // every frame downloaded (or failed to): nothing more to ask for
   private disposed = false
 
   /** `onReady(n)`: frame n became ready to draw. */
@@ -99,20 +178,47 @@ export class FrameWindow {
     private count: number,
     private size: number,
     private onReady: (n: number) => void,
+    options: FrameWindowOptions = {},
   ) {
-    this.order = loadOrder(count)
+    this.turnOf = options.priority ?? NOW
+    this.played = !!options.played
+    this.order = this.played ? Array.from({ length: count }, (_, i) => i) : loadOrder(count)
+    if (this.played) this.listed = this.order.slice(0, size)
+    PLAYERS.add(this)
     this.pump()
+  }
+
+  /** Its downloads' turn (NOW or LATER): an end scene's comes forward once it shows. */
+  get priority(): number {
+    return this.turnOf
+  }
+  set priority(priority: number) {
+    if (priority === this.turnOf) return
+    this.turnOf = priority
+    download()
   }
 
   private url(n: number) {
     return this.template.replace('{n}', String(n))
   }
 
-  /** The frame wanted now, and which way it is moving: keeps the frames around it decoded. */
+  /** The frame wanted now, and which way it is moving: keeps the frames around it decoded (the intro). */
   want(n: number, direction: 1 | -1 = this.direction) {
-    if (n === this.at && direction === this.direction) return
-    this.at = Math.max(0, Math.min(this.count - 1, n))
+    n = Math.max(0, Math.min(this.count - 1, n))
+    if (!this.listed && n === this.at && direction === this.direction) return
+    this.listed = null
+    this.at = n
     this.direction = direction
+    this.pump()
+  }
+
+  /** The frames a play needs next, most needed first: keeps those decoded, and only those (a loop). */
+  keep(frames: number[]) {
+    const list: number[] = []
+    for (const n of frames) if (n >= 0 && n < this.count && !list.includes(n) && list.length < this.size) list.push(n)
+    const before = this.listed
+    if (before && list.length === before.length && list.every((n, i) => n === before[i])) return
+    this.listed = list
     this.pump()
   }
 
@@ -124,6 +230,7 @@ export class FrameWindow {
     return img?.complete && img.naturalWidth ? img : undefined
   }
 
+  /** Frame n is ready to draw, or can't be loaded at all (passed over). */
   ready(n: number): boolean {
     return !!this.get(n) || this.missing.has(n)
   }
@@ -148,13 +255,32 @@ export class FrameWindow {
 
   dispose() {
     this.disposed = true
+    PLAYERS.delete(this)
     for (const bitmap of this.bitmaps.values()) bitmap.close()
     this.bitmaps.clear()
     this.pictures.clear()
+    download() // its turn goes to the others
   }
 
-  /** The window's frames, nearest to the frame wanted first (those ahead before those as far behind). */
-  private nearFirst(): number[] {
+  /** Its next download (for the page's queue): of the frames it keeps, or (`rest`) of all of them, in its order. */
+  nextDownload(rest = true): string | null {
+    if (this.disposed || this.complete) return null
+    for (const i of rest ? this.order : this.downloadFirst()) {
+      const url = this.url(i)
+      if (!DONE.has(url) && !LOADING.has(url)) return url
+    }
+    if (rest) this.complete = this.order.every((i) => DONE.has(this.url(i)))
+    return null
+  }
+
+  /** A download finished (any player's): decode what it may have brought. */
+  downloaded() {
+    this.pump()
+  }
+
+  /** The frames to keep decoded, most needed first: a play's next ones, or the intro's around the frame wanted. */
+  private wanted(): number[] {
+    if (this.listed) return this.listed
     const [lo, hi] = windowRange(this.at, this.direction, this.count, this.size)
     const near: number[] = []
     for (let i = lo; i <= hi; i++) near.push(i)
@@ -165,27 +291,37 @@ export class FrameWindow {
     return near.sort((a, b) => distance(a) - distance(b))
   }
 
-  /** The downloaded frame nearest to the one wanted (the earlier of two as near), or null while none is. */
+  /** The intro: the window's frames coarse to fine (so a few spread over it come in first); a play: in its order. */
+  private downloadFirst(): number[] {
+    const wanted = this.wanted()
+    if (this.listed) return wanted
+    const distance = (i: number) => Math.abs(i - this.at)
+    return [...wanted].sort((a, b) => coarseness(a) - coarseness(b) || distance(a) - distance(b))
+  }
+
+  /** The intro: the downloaded frame nearest to the one wanted (the earlier of two as near), or null while none is. */
   private nearestDownloaded(): number | null {
     for (let d = 0; d < this.count; d++) {
       for (const i of [this.at - d, this.at + d]) {
-        if (i >= 0 && i < this.count && settledBlob(this.url(i))) return i
+        if (i >= 0 && i < this.count && DONE.get(this.url(i))) return i
       }
     }
     return null
   }
 
   /**
-   * Drop what has left the window, then start the downloads and decodes most needed. The downloaded frame
-   * nearest to the one wanted is always kept too, even outside the window: when the guest scrolls past what has
-   * downloaded so far, it is what shows, rather than nothing new until the frames around arrive.
+   * Drop what is no longer wanted, then start the downloads and decodes most needed. For the intro, the
+   * downloaded frame nearest to the one wanted is always kept too, even outside the window: when the guest
+   * scrolls past what has downloaded so far, it is what shows, rather than nothing new until the frames around
+   * arrive. A play instead waits on the frame it needs.
    */
   private pump() {
     if (this.disposed) return
-    const near = this.nearFirst()
-    const anchor = this.nearestDownloaded()
-    const keep = new Set(near)
+    const wanted = this.wanted()
+    const anchor = this.listed ? null : this.nearestDownloaded()
+    const keep = new Set(wanted)
     if (anchor != null) keep.add(anchor)
+    this.kept = keep
     for (const [i, bitmap] of this.bitmaps) {
       if (!keep.has(i)) {
         bitmap.close()
@@ -194,44 +330,24 @@ export class FrameWindow {
     }
     for (const i of this.pictures.keys()) if (!keep.has(i)) this.pictures.delete(i)
 
-    // Downloads: the window's frames first, coarse to fine there too (so a few spread over it come in first),
-    // then the rest of the sequence coarse to fine.
-    const distance = (i: number) => Math.abs(i - this.at)
-    const windowFirst = [...near].sort((a, b) => coarseness(a) - coarseness(b) || distance(a) - distance(b))
-    for (const i of [...windowFirst, ...this.order]) {
-      if (this.fetching.size >= PARALLEL_FETCHES) break
-      this.fetch(i)
-    }
-    // Decodes: the nearest downloaded frame, then the window's frames that are downloaded, nearest first.
-    for (const i of anchor != null ? [anchor, ...near] : near) {
+    download()
+    // Decodes: the nearest downloaded frame, then the frames wanted that are downloaded, most needed first.
+    for (const i of anchor != null ? [anchor, ...wanted] : wanted) {
       if (this.decoding.size >= PARALLEL_DECODES) break
       this.decode(i)
     }
   }
 
-  private fetch(n: number) {
-    const url = this.url(n)
-    if (this.fetching.has(n) || DONE.has(url)) return
-    this.fetching.add(n)
-    void frameBlob(url).then((blob) => {
-      DONE.set(url, blob)
-      this.fetching.delete(n)
-      this.pump()
-    })
-  }
-
   private decode(n: number) {
     if (this.bitmaps.has(n) || this.pictures.has(n) || this.decoding.has(n) || this.missing.has(n)) return
-    const url = this.url(n)
-    const blob = settledBlob(url)
+    const blob = DONE.get(this.url(n))
     if (blob === undefined) return // not downloaded yet
     if (!blob || !canDecode()) return this.fallback(n)
     this.decoding.add(n)
     createImageBitmap(blob).then(
       (bitmap) => {
         this.decoding.delete(n)
-        const [lo, hi] = windowRange(this.at, this.direction, this.count, this.size)
-        if (this.disposed || ((n < lo || n > hi) && n !== this.nearestDownloaded())) bitmap.close() // no longer wanted
+        if (this.disposed || !this.kept.has(n)) bitmap.close() // no longer wanted
         else {
           this.bitmaps.set(n, bitmap)
           this.onReady(n)

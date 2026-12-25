@@ -1,6 +1,6 @@
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { FrameWindow, loadOrder, windowRange, windowSize } from '@/invite/frameWindow'
+import { FrameWindow, LATER, LOOP_BUDGET, loadOrder, windowRange, windowSize } from '@/invite/frameWindow'
 
 describe('frame window helpers', () => {
   it('downloads the first and last frames first, then coarse to fine, each frame once', () => {
@@ -24,18 +24,22 @@ describe('frame window helpers', () => {
     expect(windowSize(1920, 1080)).toBe(12)
     expect(windowSize(4000, 4000)).toBe(8)
     expect(windowSize(0, 0)).toBe(28) // not known: as a phone's frames
+    expect(windowSize(720, 1280, LOOP_BUDGET)).toBe(11) // a loop's: about 40 MB
   })
 })
 
 describe('FrameWindow', () => {
   const closed: string[] = []
+  const fetched: string[] = []
   let failing = new Set<string>()
   beforeEach(() => {
     closed.length = 0
+    fetched.length = 0
     failing = new Set()
-    vi.stubGlobal('fetch', (url: string) =>
-      Promise.resolve(failing.has(url) ? { ok: false } : { ok: true, blob: () => Promise.resolve({ url }) }),
-    )
+    vi.stubGlobal('fetch', (url: string) => {
+      fetched.push(url)
+      return Promise.resolve(failing.has(url) ? { ok: false } : { ok: true, blob: () => Promise.resolve({ url }) })
+    })
     vi.stubGlobal('createImageBitmap', (blob: { url: string }) =>
       Promise.resolve({ url: blob.url, width: 9, height: 16, close: () => closed.push(blob.url) }),
     )
@@ -80,6 +84,53 @@ describe('FrameWindow', () => {
     expect(frames.get(1)).toMatchObject({ url: '/c/f1.webp' })
     const picture = (frames as unknown as { pictures: Map<number, HTMLImageElement> }).pictures.get(2)
     expect(picture?.src).toContain('/c/f2.webp')
+    frames.dispose()
+  })
+
+  it("downloads the end scene's frames only once the intro's are all in, even when the end scene is made first", async () => {
+    const scene = new FrameWindow('/later/f{n}.webp', 4, 8, () => {}, { priority: LATER, played: true })
+    const intro = new FrameWindow('/now/f{n}.webp', 20, 8, () => {})
+    await settle()
+    expect(fetched).toHaveLength(24)
+    const firstLater = fetched.findIndex((url) => url.startsWith('/later/'))
+    expect(fetched.slice(0, firstLater).filter((url) => url.startsWith('/now/'))).toHaveLength(20)
+    expect(fetched.slice(firstLater)).toEqual(['/later/f0.webp', '/later/f1.webp', '/later/f2.webp', '/later/f3.webp']) // in order
+    scene.dispose()
+    intro.dispose()
+  })
+
+  it("downloads what each shows next first, then the rest of the intro before the rest of a loop", async () => {
+    const intro = new FrameWindow('/i/f{n}.webp', 20, 4, () => {})
+    const loop = new FrameWindow('/l/f{n}.webp', 10, 2, () => {}, { played: true })
+    await settle()
+    expect(fetched.slice(0, 6).filter((url) => url.startsWith('/l/'))).toEqual(['/l/f0.webp', '/l/f1.webp']) // its next frames, early
+    const lastIntro = Math.max(...fetched.map((url, i) => (url.startsWith('/i/') ? i : -1)))
+    expect(fetched.indexOf('/l/f2.webp')).toBeGreaterThan(lastIntro) // the rest of it after the whole intro
+    intro.dispose()
+    loop.dispose()
+  })
+
+  it("brings an end scene's downloads forward once it shows", async () => {
+    const intro = new FrameWindow('/i2/f{n}.webp', 30, 4, () => {})
+    const scene = new FrameWindow('/s2/f{n}.webp', 3, 8, () => {}, { priority: LATER, played: true })
+    scene.priority = 0 // the invitation is open
+    await settle()
+    expect(fetched.findIndex((url) => url.startsWith('/s2/'))).toBeLessThan(10)
+    intro.dispose()
+    scene.dispose()
+  })
+
+  it('keeps decoded just the frames a play needs next', async () => {
+    const frames = new FrameWindow('/loop/f{n}.webp', 30, 4, () => {}, { played: true })
+    await settle()
+    expect([0, 1, 2, 3].every((n) => frames.get(n))).toBe(true)
+    expect(frames.decoded).toBe(4)
+    frames.keep([10, 11, 12, 13, 14, 15]) // at most the window's size
+    await settle()
+    expect([10, 11, 12, 13].every((n) => frames.get(n))).toBe(true)
+    expect(frames.get(14)).toBeUndefined()
+    expect(frames.decoded).toBe(4)
+    expect(closed).toContain('/loop/f0.webp')
     frames.dispose()
   })
 })
