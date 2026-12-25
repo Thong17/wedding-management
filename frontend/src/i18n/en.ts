@@ -117,6 +117,7 @@ export default {
   },
   app: {
     brand: 'Wedding Desk',
+    version: 'Version {version}',
     events: 'Events',
     sync: 'Sync',
     roles: 'Roles',
