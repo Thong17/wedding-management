@@ -8,11 +8,12 @@ import type { DecorMove } from '@/invite/config'
 
 /**
  * One picture layer of a library intro animation, in its editor: the picture (still or animated), the upload's
- * progress, and its settings: how an animation plays (Loop, Smooth loop) and, for the left and right
- * decorations, how they come in and go.
+ * progress, and its settings: how an animation plays (Loop, Smooth loop), for the overlay whether it is
+ * see-through in front of the words or behind them, and for the left and right decorations, how they come in
+ * and go.
  */
 type Layer = 'background' | 'left' | 'right' | 'idle'
-type Settings = { loops?: number; smooth?: boolean; enter?: DecorMove; exit?: DecorMove }
+type Settings = { loops?: number; smooth?: boolean; enter?: DecorMove; exit?: DecorMove; front?: boolean }
 const props = defineProps<{
   style: ApiOpening
   layer: Layer
@@ -28,6 +29,15 @@ const decor = computed(() => (props.layer === 'left' || props.layer === 'right' 
 const motion = computed(() => (decor.value ? props.style[`${decor.value}_motion`] : undefined))
 const motionOptions = computed(() => (['none', 'fade', 'slide'] as const).map((value) => ({ value, label: t(`openings.motion.${value}`) })))
 
+// Ticked back on, the editor checks the picture is see-through first; until it says so, the box shows the
+// setting as saved.
+function setFront(e: Event) {
+  const input = e.target as HTMLInputElement
+  const front = input.checked
+  input.checked = props.style.background_front !== false
+  emit('set', { front })
+}
+
 // A whole number 0–1000; anything else is put back as it was.
 function setLoops(e: Event) {
   const input = e.target as HTMLInputElement
@@ -40,6 +50,13 @@ function setLoops(e: Event) {
 <template>
   <div class="layer">
     <InviteImagePicker :label="label" :url="style[layer] ?? null" :busy="busy" accept="image/png,image/webp,image/gif" contain @pick="emit('pick', $event)" @clear="emit('clear')" />
+    <!-- The overlay: see-through, in front of the words (as before), or behind them, where it may be opaque.
+         Shown before a picture is chosen too: untick it first to upload an opaque one. -->
+    <label v-if="layer === 'background'" class="check">
+      <input type="checkbox" :checked="style.background_front !== false" :disabled="busy" @change="setFront" />
+      {{ t('openings.overlayFront') }}
+    </label>
+    <p v-if="layer === 'background'" class="muted small">{{ style.background_front === false ? t('openings.overlayBehindHint') : t('openings.overlayFrontHint') }}</p>
     <div v-if="busy && progress" class="progress" role="progressbar" :aria-valuenow="progress.done" :aria-valuemax="progress.total">
       <span :style="{ width: `${(100 * progress.done) / progress.total}%` }" />
     </div>

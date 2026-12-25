@@ -331,6 +331,35 @@ class OpeningTests(TempBankQrStorage, APITestCase):
         self.assertEqual((res.data["idle"], res.data["idle_frames"]), (None, None))
         self.assertEqual(self.layer_files(pk, "idle"), [])
 
+    def test_the_overlay_goes_in_front_of_the_words_or_behind_them_on_each_screen(self):
+        pk = self.ready()
+        url = reverse("opening-layer", args=[pk, "background"])
+        self.assertIs(self.client.get(reverse("opening", args=[pk])).data["background_front"], True)  # as before
+        self.assertIn("front", self.client.patch(url, {"front": "no"}, format="json").data)
+        self.assertIn("front", self.client.patch(reverse("opening-layer", args=[pk, "left"]), {"front": False}, format="json").data)
+        res = self.client.patch(url, {"front": False}, format="json")
+        self.assertEqual(res.status_code, 200)
+        self.assertIs(res.data["background_front"], False)
+        # Kept when the picture is replaced or removed (it is how this animation's overlay is meant).
+        self.layer(pk, "background")
+        self.client.delete(url)
+        self.assertIs(self.client.get(reverse("opening", args=[pk])).data["background_front"], False)
+
+        # A laptop version has its own, the phone's staying as it is.
+        token = "c0ffee00"
+        for n in range(3):
+            self.screen_frame(pk, "desktop", token, n)
+        self.finish_screen(pk, "desktop", token, 3)
+        self.assertIs(self.client.get(reverse("opening", args=[pk])).data["screens"]["desktop"]["background_front"], True)
+        res = self.client.patch(reverse("opening-screen-layer", args=[pk, "desktop", "background"]), {"front": False}, format="json")
+        self.assertIs(res.data["screens"]["desktop"]["background_front"], False)
+        res = self.client.patch(url, {"front": True}, format="json")
+        self.assertEqual((res.data["background_front"], res.data["screens"]["desktop"]["background_front"]), (True, False))
+
+        # Guests get it with the invitation (only by the platform admin, as the rest of the animation).
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(self.client.patch(url, {"front": False}, format="json").status_code, 403)
+
     # Tablet and laptop versions: their own frames and end scene, played on a screen closer to their shape.
 
     def screen_frame(self, pk, screen, token, n, data=WEBP, name="f.webp"):

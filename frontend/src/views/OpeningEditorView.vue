@@ -202,7 +202,8 @@ async function removeVersion(screen: OpeningScreenKey) {
 }
 
 // The end scene: converted like the frames, transparency kept. The overlay is drawn over the invitation, so
-// it must be see-through somewhere (an opaque picture would hide the words).
+// it must be see-through somewhere (an opaque picture would hide the words), unless it is set to go behind
+// the words (background_front: false), where any picture will do.
 // The idle loop (on the intro's first screen) is uploaded the same way, as an animation only.
 type Layer = 'background' | 'left' | 'right' | 'idle'
 const layerBusy = ref<Layer | null>(null)
@@ -213,6 +214,8 @@ async function pickLayer(layer: Layer, file: File) {
   if (!style.value) return
   const id = style.value.id
   const screen = device.value
+  // Only an overlay in front of the words must be see-through (each screen's version has its own setting).
+  const mustSeeThrough = layer === 'background' && shownStyle.value?.background_front !== false
   layerBusy.value = layer
   layerProgress.value = null
   try {
@@ -242,7 +245,7 @@ async function pickLayer(layer: Layer, file: File) {
       }
     }
     if (animation) {
-      if (layer === 'background' && !animation.transparent) {
+      if (mustSeeThrough && !animation.transparent) {
         toast(t('openings.overlayOpaque'), 'error')
         return
       }
@@ -260,7 +263,7 @@ async function pickLayer(layer: Layer, file: File) {
       return
     }
     const { blob, transparent } = await convertPicture(file, { alpha: true })
-    if (layer === 'background' && !transparent) {
+    if (mustSeeThrough && !transparent) {
       toast(t('openings.overlayOpaque'), 'error')
       return
     }
@@ -273,13 +276,29 @@ async function pickLayer(layer: Layer, file: File) {
   }
 }
 // How an animated layer plays, and how a decoration comes in and goes: saved at once, then played again.
-async function setLayer(layer: Layer, data: { loops?: number; smooth?: boolean; enter?: DecorMove; exit?: DecorMove }) {
+async function setLayer(layer: Layer, data: { loops?: number; smooth?: boolean; enter?: DecorMove; exit?: DecorMove; front?: boolean }) {
   if (!style.value) return
   try {
+    // Back in front of the words: the picture already there must be see-through, as on upload.
+    if (data.front && shownStyle.value?.background && !(await seeThrough(shownStyle.value.background))) {
+      toast(t('openings.overlayOpaque'), 'error')
+      return
+    }
     take(await openingsApi.setLayer(style.value.id, layer, data, device.value))
     replay()
   } catch (err) {
     showErrors(err)
+  }
+}
+// Whether a stored picture has a see-through part (a small copy is enough). One that can't be read is taken
+// as it is: it was accepted before.
+async function seeThrough(url: string): Promise<boolean> {
+  try {
+    const response = await fetch(url)
+    if (!response.ok) return true
+    return (await convertPicture(await response.blob(), { alpha: true, maxSide: 256 })).transparent
+  } catch {
+    return true
   }
 }
 const layerPickers = computed(() => [
