@@ -221,6 +221,10 @@ export interface InviteConfig {
     cover_title_size_en: number
     cover_title_font_km: CoverTitleFont
     cover_title_font_en: CoverTitleFont
+    /** Or in the invitation's own font (font), over cover_title_font_*: a key of its own, so an older version (which
+     * ignores it) still shows the heading. New invitations start with it (the server's default); older ones don't. */
+    cover_title_follow_km: boolean
+    cover_title_follow_en: boolean
     /** How far the cover's and the ornate card's corner ornaments sit from their border, as a percentage of their size, -30–20 (0 = the style's own). */
     ornate_spacing: number
     /** The space from the screen's top to the open invitation, in pixels, 0–100; null: as before (growing with the width, 16–56 px). */
@@ -243,6 +247,9 @@ export interface InviteConfig {
   content: {
     /** The language the invitation opens in; guests can switch. */
     language: InviteLanguage
+    /** The opened invitation locked to one language: shown only in it, without the button to switch ("": guests
+     * can switch). The cover has its own (animation.cover_language_lock). */
+    language_lock: '' | InviteLanguage
     text: Record<InviteLanguage, InviteText>
     /** The programme: parts of the day, each with its moments. */
     timeline: ProgrammePart[]
@@ -291,6 +298,21 @@ export interface InviteConfig {
     cover_guest_name_size: number
     /** On a card: how far the name moves up (minus) or down, in % of the card's height (−30–30). */
     cover_guest_name_y: number
+    /** The cover locked to one language, apart from the opened invitation's (content.language_lock); "": guests
+     * can switch. */
+    cover_language_lock: '' | InviteLanguage
+    /** The cover's border and its ornaments (the invitation's frame style), or a plain cover. */
+    cover_border: boolean
+    /** How far each line of the cover moves up (minus) or down, in % of the cover's height (−50–50): the heading,
+     * the couple's names, the guest lines and "tap to open"; per language, as the words differ in each. */
+    cover_title_y_km: number
+    cover_title_y_en: number
+    cover_names_y_km: number
+    cover_names_y_en: number
+    cover_guest_y_km: number
+    cover_guest_y_en: number
+    cover_hint_y_km: number
+    cover_hint_y_en: number
     cover_image: number | null
     /** A see-through picture (PNG or WebP) drawn in front of the cover's words, or null. */
     cover_decor: number | null
@@ -438,6 +460,8 @@ export function defaultConfig(): InviteConfig {
       cover_title_size_en: 100,
       cover_title_font_km: 'default',
       cover_title_font_en: 'default',
+      cover_title_follow_km: false,
+      cover_title_follow_en: false,
       ornate_spacing: 0,
       space_top_px: null,
       space_bottom: 100,
@@ -453,6 +477,7 @@ export function defaultConfig(): InviteConfig {
     },
     content: {
       language: 'km',
+      language_lock: '',
       text: { km: emptyText(), en: emptyText() },
       timeline: [],
       hero_photo: null,
@@ -483,6 +508,16 @@ export function defaultConfig(): InviteConfig {
       cover_guest_card_size: 80,
       cover_guest_name_size: 100,
       cover_guest_name_y: 0,
+      cover_language_lock: '',
+      cover_border: true,
+      cover_title_y_km: 0,
+      cover_title_y_en: 0,
+      cover_names_y_km: 0,
+      cover_names_y_en: 0,
+      cover_guest_y_km: 0,
+      cover_guest_y_en: 0,
+      cover_hint_y_km: 0,
+      cover_hint_y_en: 0,
       cover_image: null,
       emblem_image: null,
     },
@@ -516,6 +551,14 @@ function guestNameSize(stored: Partial<InviteConfig['animation']> | undefined): 
 }
 
 type StoredContent = Partial<InviteConfig['content']> & Partial<InviteText>
+
+/** The language the cover is locked to (none without the cover), and the opened invitation's; "" for none. */
+export const coverLanguageLock = (config: InviteConfig): '' | InviteLanguage => (config.animation.enabled ? config.animation.cover_language_lock : '')
+export const contentLanguageLock = (config: InviteConfig): '' | InviteLanguage => config.content.language_lock
+/** The language an invitation shows first: the cover's (or, without one, the opened invitation's) lock, else the
+ * one it opens in. */
+export const openingLanguage = (config: InviteConfig): InviteLanguage =>
+  (config.animation.enabled ? coverLanguageLock(config) : contentLanguageLock(config)) || config.content.language
 
 /** A complete design from a stored or partial one (sections and keys missing from it get defaults). */
 /** The particles' shapes for a design (none chosen: confetti with the Gala frames, else glowing sparks). */
@@ -563,6 +606,7 @@ export function withDefaults(config: (Partial<Omit<InviteConfig, 'content'>> & {
     },
     content: {
       language,
+      language_lock: stored.language_lock ?? '',
       text: { km: words(text.km), en: words(text.en) },
       timeline: (stored.timeline ?? []).map(completePart),
       hero_photo: stored.hero_photo ?? null,

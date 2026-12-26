@@ -676,6 +676,46 @@ class InviteTests(TempBankQrStorage, APITestCase):
         self.assertFalse(frame(self.save({"animation": {"cover_frame": False}})))
         self.assertTrue(frame(self.save({"animation": {"cover_frame": True}})))
 
+    def test_a_new_cover_heading_takes_the_invitation_s_font_and_an_older_one_keeps_its_own(self):
+        keys = ("cover_title_follow_km", "cover_title_follow_en", "cover_title_font_km", "cover_title_font_en")
+        fonts = lambda res: tuple(res.data["draft"]["design"][k] for k in keys)
+        # A new invitation follows its font; its own font stays one an older version knows ("default").
+        self.assertEqual(fonts(self.client.get(self.url)), (True, True, "default", "default"))
+        self.assertEqual(fonts(self.save({"design": {}}, revision=0)), (False, False, "default", "default"))  # saved without them
+        res = self.save({"design": {"cover_title_follow_km": True, "cover_title_follow_en": False, "cover_title_font_en": "romantic"}})
+        self.assertEqual(fonts(res), (True, False, "default", "romantic"))
+        for value in ("invitation",):  # not a font: following is its own key
+            with self.subTest(value=value):
+                self.assertEqual(self.save({"design": {"cover_title_font_km": value}}).status_code, 400)
+        self.assertEqual(self.save({"design": {"cover_title_follow_km": "yes"}}).status_code, 400)
+
+    def test_the_cover_can_go_without_its_border_and_move_its_lines_up_or_down(self):
+        keys = ("cover_border", "cover_title_y_km", "cover_names_y_km", "cover_guest_y_en", "cover_hint_y_en")
+        anim = lambda res: tuple(res.data["draft"]["animation"][k] for k in keys)
+        self.assertEqual(anim(self.client.get(self.url)), (True, 0, 0, 0, 0))  # the cover as it was
+        res = self.save({"animation": {"cover_border": False, "cover_title_y_km": -10, "cover_names_y_km": 5, "cover_guest_y_en": 50, "cover_hint_y_en": -50}}, revision=0)
+        self.assertEqual(anim(res), (False, -10, 5, 50, -50))
+        # Each language has its own: the other language's stay put.
+        other = ("cover_title_y_en", "cover_names_y_en", "cover_guest_y_km", "cover_hint_y_km")
+        self.assertEqual([res.data["draft"]["animation"][k] for k in other], [0, 0, 0, 0])
+        for field, value in (("cover_border", "no"), ("cover_title_y_km", -51), ("cover_names_y_en", 51), ("cover_guest_y_km", 60), ("cover_hint_y_en", -70)):
+            with self.subTest(field=field, value=value):
+                res = self.save({"animation": {field: value}})
+                self.assertEqual(res.status_code, 400)
+                self.assertIn(f"animation.{field}", res.data)
+
+    def test_the_cover_and_the_opened_invitation_each_lock_to_a_language(self):
+        locks = lambda res: (res.data["draft"]["animation"]["cover_language_lock"], res.data["draft"]["content"]["language_lock"])
+        self.assertEqual(locks(self.client.get(self.url)), ("", ""))  # guests can switch, as before
+        res = self.save({"animation": {"cover_language_lock": "en"}, "content": {"language_lock": "km"}}, revision=0)
+        self.assertEqual(locks(res), ("en", "km"))  # each its own
+        self.assertEqual(locks(self.save({"animation": {"cover_language_lock": ""}, "content": {"language_lock": "km"}})), ("", "km"))
+        for section, field in (("animation", "cover_language_lock"), ("content", "language_lock")):
+            with self.subTest(field=field):
+                res = self.save({section: {field: "fr"}})
+                self.assertEqual(res.status_code, 400)
+                self.assertIn(f"{section}.{field}", res.data)
+
     def test_the_end_scene_card_has_a_blur_and_a_colour(self):
         keys = ("card_blur", "card_color", "card_opacity")
         anim = lambda res: tuple(res.data["draft"]["animation"][k] for k in keys)

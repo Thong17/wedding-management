@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { InviteAudio, saveSoundPreference, soundPreference, type SoundSettings } from '@/invite/audio'
-import { particleColor, particleCount, particleKinds, particleScale, viewIn, type BankQrFiles, type Feature, type OpenBankQr, type InviteConfig, type InviteImages, type InviteLanguage, type InviteOpenings, type InviteOrnaments } from '@/invite/config'
+import { contentLanguageLock, coverLanguageLock, particleColor, particleCount, particleKinds, particleScale, viewIn, type BankQrFiles, type Feature, type OpenBankQr, type InviteConfig, type InviteImages, type InviteLanguage, type InviteOpenings, type InviteOrnaments } from '@/invite/config'
 import { CUSTOM_DIVIDER, customOrnamentLook, isCustomDesign } from '@/invite/customOrnaments'
 import { FONT_PAIRINGS, loadFonts } from '@/invite/fonts'
 import { lastFrame } from '@/invite/frames'
@@ -100,25 +100,61 @@ const coverShown = computed(() => phase.value === 'cover' || phase.value === 'op
 const revealing = ref(false)
 
 // In English, a Khmer pairing switches to its Latin fonts (see FontPairing.latin).
-const pairing = computed(() => {
+function pairingIn(lang: InviteLanguage) {
   const fonts = FONT_PAIRINGS[props.config.design.font] ?? FONT_PAIRINGS.classic
-  return language.value === 'en' && fonts.latin ? { ...fonts, ...fonts.latin } : fonts
-})
-// Guests can switch between Khmer and English; it opens in the design's language.
-const language = ref<InviteLanguage>(props.language ?? props.config.content.language)
+  return lang === 'en' && fonts.latin ? { ...fonts, ...fonts.latin } : fonts
+}
+// Guests can switch between Khmer and English (`chosen`); it opens in the design's language (the designer: the one
+// being written). The cover and the opened invitation can each be locked to one language (coverLanguageLock,
+// contentLanguageLock), in the designer's preview too: that part then shows only it, without the button while it
+// is in front. Both show while the cover opens, each in its own language.
+const coverLock = computed(() => coverLanguageLock(props.config))
+const contentLock = computed(() => contentLanguageLock(props.config))
+const chosen = ref<InviteLanguage>(props.language ?? props.config.content.language)
 watch(
   () => props.language ?? props.config.content.language,
-  (lang) => (language.value = lang),
+  (lang) => (chosen.value = lang),
 )
-function switchLanguage() {
-  language.value = language.value === 'km' ? 'en' : 'km'
+const coverLanguage = computed(() => coverLock.value || chosen.value)
+const contentLanguage = computed(() => contentLock.value || chosen.value)
+// The part in front: the intro and the cover until it opens (with no cover, the invitation from the start).
+const coverInFront = computed(() => hasCover.value && phase.value !== 'open' && phase.value !== 'opening')
+const language = computed(() => (coverInFront.value ? coverLanguage.value : contentLanguage.value))
+const locked = computed(() => !!(coverInFront.value ? coverLock.value : contentLock.value))
+// The language button's width follows its word: measured as it comes and goes, so its space opens and closes
+// over the whole move (as the close button's fixed width does), then let go so a new word fits.
+function langWidth(el: Element) {
+  const button = el as HTMLElement
+  // Coming in it is squeezed and shrunk (lang-btn-enter-from): measured for a moment at its full size, with no transition
+  // (else its padding and border would start sliding back from that moment: a flicker), then settled squeezed
+  // before the transition comes back. Its layout width (the designer's preview is scaled), a pixel over its rounding,
+  // so letting go at the end (langFree) moves nothing.
+  const squeezed = ['maxWidth', 'paddingInline', 'borderWidth', 'transform'] as const
+  button.style.transition = 'none'
+  squeezed.forEach((key, i) => (button.style[key] = ['none', '11px', '1px', 'none'][i]))
+  button.style.setProperty('--lang-width', `${button.offsetWidth + 1}px`)
+  squeezed.forEach((key) => (button.style[key] = ''))
+  void button.offsetWidth
+  button.style.transition = ''
 }
+function langFree(el: Element) {
+  ;(el as HTMLElement).style.removeProperty('--lang-width')
+}
+function switchLanguage() {
+  chosen.value = language.value === 'km' ? 'en' : 'km'
+}
+// The controls in the language in front; the cover and the invitation each in its own.
 const labels = computed(() => inviteLabels(language.value, props.config.template))
-const content = computed(() => viewIn(props.config, language.value, props.event))
-// The guest's name from the link, in the language shown (else the other), for the functions' forms.
+const coverLabels = computed(() => inviteLabels(coverLanguage.value, props.config.template))
+const coverView = computed(() => viewIn(props.config, coverLanguage.value, props.event))
+const coverPairing = computed(() => pairingIn(coverLanguage.value))
+const contentLabels = computed(() => inviteLabels(contentLanguage.value, props.config.template))
+const content = computed(() => viewIn(props.config, contentLanguage.value, props.event))
+const contentPairing = computed(() => pairingIn(contentLanguage.value))
+// The guest's name from the link, in the invitation's language (else the other), for the functions' forms.
 const guestNameShown = computed(() => {
   const given = props.guestName
-  return (language.value === 'km' ? given?.km || given?.en : given?.en || given?.km) ?? ''
+  return (contentLanguage.value === 'km' ? given?.km || given?.en : given?.en || given?.km) ?? ''
 })
 
 // Sound: the chime as it opens and closes, and the background music. Created on the first tap (browsers
@@ -608,15 +644,16 @@ defineExpose({ replay, close, phase, language })
       <div
         class="stage"
         :class="{ revealing, leaving: phase === 'closing', hidden: !(phase === 'open' || phase === 'opening' || phase === 'closing' || handover) }"
+        :lang="contentLanguage"
         :style="{ transformOrigin: zoomOrigin }" @animationend.self="revealing = false">
         <InviteCard
           :config="config"
           :content="content"
           :images="images"
           :bank-qr-files="bankQrFiles ?? {}"
-          :labels="labels"
-          :names-font="pairing.names"
-          :text-font="pairing.text"
+          :labels="contentLabels"
+          :names-font="contentPairing.names"
+          :text-font="contentPairing.text"
           :active="phase === 'open' || phase === 'opening' || phase === 'closing' || handover"
           :settled="phase === 'open'"
           :slug="slug"
@@ -624,7 +661,7 @@ defineExpose({ replay, close, phase, language })
           @open-qr="bankQr = $event"
           @open-photo="openPhoto"
         />
-        <InviteService :labels="labels" :style="{ fontFamily: pairing.text }" />
+        <InviteService :labels="contentLabels" :style="{ fontFamily: contentPairing.text }" />
       </div>
     </div>
     <!-- The drawn cover, under the intro's frames while they play (so it is simply there as they dissolve).
@@ -634,12 +671,13 @@ defineExpose({ replay, close, phase, language })
       v-if="hasCover"
       v-show="phase !== 'open'"
       :config="config"
-      :names="content"
+      :names="coverView"
       :guest-name="guestName"
       :images="images"
       :ornaments="ornaments"
-      :labels="labels"
-      :names-font="pairing.names"
+      :labels="coverLabels"
+      :names-font="coverPairing.names"
+      :lang="coverLanguage"
       :fonts-ready="fontsReady"
       :mode="coverMode"
       :shown="phase !== 'intro' && phase !== 'intro-back'"
@@ -656,13 +694,16 @@ defineExpose({ replay, close, phase, language })
     <InviteSequence v-if="intro" ref="frames" :data-screen="introScreen" v-show="introShown" :key="replays" :opening="intro" :mode="introMode" :labels="labels" @open="introStart" @fading="introFading" @done="introDone" @closed="introClosed" />
     <!-- Top right, over the cover and the card: language, sound, and (once open) close. -->
     <div class="controls">
-      <button type="button" class="control lang" :aria-label="labels.switchLanguage" :title="labels.switchLanguage" @click="switchLanguage">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="12" cy="12" r="9" />
-          <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
-        </svg>
-        <span class="lang-name" :lang="language === 'km' ? 'en' : 'km'">{{ labels.otherLanguage }}</span>
-      </button>
+      <!-- Hidden while the part in front is locked to one language: it comes and goes as the close button does. -->
+      <Transition name="lang-btn" @enter="langWidth" @after-enter="langFree" @before-leave="langWidth">
+        <button v-if="!locked" type="button" class="control lang" :aria-label="labels.switchLanguage" :title="labels.switchLanguage" @click="switchLanguage">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+          </svg>
+          <span class="lang-name" :lang="language === 'km' ? 'en' : 'km'">{{ labels.otherLanguage }}</span>
+        </button>
+      </Transition>
       <button
         v-if="hasSound"
         type="button"
@@ -684,8 +725,8 @@ defineExpose({ replay, close, phase, language })
         </button>
       </Transition>
     </div>
-    <InviteLightbox :photos="photos" :index="photoIndex" :labels="labels" @close="photoIndex = null" @step="photoIndex = $event" />
-    <InviteQrDialog :qr="bankQr" :ornate="config.design.ornate_frames.includes('gifts')" :labels="labels" :text-font="pairing.text" @close="bankQr = null" />
+    <InviteLightbox :photos="photos" :index="photoIndex" :labels="contentLabels" @close="photoIndex = null" @step="photoIndex = $event" />
+    <InviteQrDialog :qr="bankQr" :ornate="config.design.ornate_frames.includes('gifts')" :labels="contentLabels" :text-font="contentPairing.text" @close="bankQr = null" />
   </div>
 </template>
 
@@ -822,6 +863,9 @@ defineExpose({ replay, close, phase, language })
 }
 /* Spacing as a margin rather than gap, so the close button can grow its space smoothly (below). */
 .control + .control { margin-left: 8px; }
+/* The language button (first) keeps its own space on its right, so that space closes with it as it goes. */
+.lang:last-child { margin-right: 0; }
+.lang + .control { margin-left: 0; }
 .control {
   height: 44px;
   min-width: 44px;
@@ -844,6 +888,8 @@ defineExpose({ replay, close, phase, language })
 .control:hover { background: var(--paper); transform: translateY(-1px); }
 .control:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .control svg { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+/* After .control, whose 44px minimum would otherwise hold it open as it comes and goes. */
+.lang { max-width: var(--lang-width, none); min-width: 0; overflow: hidden; white-space: nowrap; margin-right: 8px; }
 .lang-name { font-family: 'Apple Khmer', 'Suwannaphum', 'Noto Serif Khmer', 'Cormorant Garamond', Georgia, serif; font-size: 0.85rem; font-weight: 400; line-height: 1; }
 .lang-name:lang(en) { font-weight: 600; letter-spacing: 0.04em; }
 .lang-name:lang(km) { font-size: 1rem; line-height: 1.4; }
@@ -864,6 +910,21 @@ defineExpose({ replay, close, phase, language })
 }
 .control.close-btn-enter-from,
 .control.close-btn-leave-to { width: 0; min-width: 0; padding-inline: 0; margin-left: 0; border-width: 0; opacity: 0; transform: scale(0.6); }
+/* The language button the same way; its width follows its word, so its max-width opens and closes. */
+.lang-btn-enter-active {
+  transition:
+    max-width 0.35s cubic-bezier(0.3, 0, 0.2, 1), margin 0.35s cubic-bezier(0.3, 0, 0.2, 1),
+    padding 0.35s cubic-bezier(0.3, 0, 0.2, 1), border-width 0.35s cubic-bezier(0.3, 0, 0.2, 1),
+    opacity 0.3s ease 0.15s, transform 0.3s ease 0.15s;
+}
+.lang-btn-leave-active {
+  transition:
+    opacity 0.2s ease, transform 0.2s ease,
+    max-width 0.4s cubic-bezier(0.4, 0, 0.2, 1) 0.15s, margin 0.4s cubic-bezier(0.4, 0, 0.2, 1) 0.15s,
+    padding 0.4s cubic-bezier(0.4, 0, 0.2, 1) 0.15s, border-width 0.4s cubic-bezier(0.4, 0, 0.2, 1) 0.15s;
+}
+.control.lang-btn-enter-from,
+.control.lang-btn-leave-to { max-width: 0; min-width: 0; padding-inline: 0; margin-right: 0; border-width: 0; opacity: 0; transform: scale(0.6); }
 
 @media (prefers-reduced-motion: reduce) {
   .stage.revealing, .stage.leaving { animation: none; }

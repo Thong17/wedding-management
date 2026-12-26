@@ -77,6 +77,68 @@ describe('InvitationView', () => {
     expect(wrapper.get('button.lang').text()).toBe('EN')
   })
 
+  it('locks the cover and the opened invitation each to its own language', async () => {
+    const c = config() // opens in English
+    c.animation.cover_language_lock = 'km'
+    c.content.language_lock = 'en'
+    const wrapper = mount(InvitationView, { props: { config: c, images: {}, event } })
+    expect(wrapper.find('button.lang').exists()).toBe(false) // the cover is locked
+    expect(wrapper.get('.invitation').attributes('lang')).toBe('km')
+    expect(wrapper.get('.cover .names').text()).toContain('សុខា')
+    expect(wrapper.get('.invite-card').text()).toContain('Sokha') // under the cover, already in its own
+    await wrapper.get('.cover').trigger('click')
+    vi.advanceTimersByTime(2600)
+    await nextTick()
+    expect(wrapper.get('.invitation').attributes('lang')).toBe('en')
+    expect(wrapper.get('.invite-card').text()).toContain('Sokha')
+    expect(wrapper.find('button.lang').exists()).toBe(false) // the invitation is locked too
+    // The designer's preview (the language being written given) follows the invitation's lock.
+    const preview = mount(InvitationView, { props: { config: c, images: {}, event, language: 'km', startOpen: true } })
+    expect(preview.get('.invite-card').text()).toContain('Sokha')
+  })
+
+  it('with only the cover locked, guests switch once it is open', async () => {
+    const c = config()
+    c.animation.cover_language_lock = 'km'
+    const wrapper = mount(InvitationView, { props: { config: c, images: {}, event } })
+    expect(wrapper.find('button.lang').exists()).toBe(false)
+    expect(wrapper.get('.cover .names').text()).toContain('សុខា')
+    await wrapper.get('.cover').trigger('click')
+    vi.advanceTimersByTime(2600)
+    await nextTick()
+    expect(wrapper.get('.invite-card').text()).toContain('Sokha') // the language it opens in
+    await wrapper.get('button.lang').trigger('click')
+    expect(wrapper.get('.invite-card').text()).toContain('សុខា')
+  })
+
+  it('with only the opened invitation locked, guests switch the cover alone', async () => {
+    const c = config()
+    c.content.language_lock = 'km'
+    const wrapper = mount(InvitationView, { props: { config: c, images: {}, event } })
+    expect(wrapper.get('.cover .names').text()).toContain('Sokha')
+    await wrapper.get('button.lang').trigger('click')
+    expect(wrapper.get('.cover .names').text()).toContain('សុខា')
+    await wrapper.get('button.lang').trigger('click')
+    await wrapper.get('.cover').trigger('click')
+    vi.advanceTimersByTime(2600)
+    await nextTick()
+    expect(wrapper.get('.invite-card').text()).toContain('សុខា')
+    expect(wrapper.find('button.lang').exists()).toBe(false)
+  })
+
+  it('without the cover that opens, the cover lock does nothing and the invitation lock still holds', () => {
+    const c = config()
+    c.animation.enabled = false
+    c.animation.cover_language_lock = 'km'
+    const free = mount(InvitationView, { props: { config: c, images: {}, event } })
+    expect(free.find('button.lang').exists()).toBe(true)
+    expect(free.get('.invitation').attributes('lang')).toBe('en')
+    c.content.language_lock = 'km'
+    const locked = mount(InvitationView, { props: { config: c, images: {}, event } })
+    expect(locked.find('button.lang').exists()).toBe(false)
+    expect(locked.get('.invite-card').text()).toContain('សុខា')
+  })
+
   it('has a sound button unless the design has no sound at all', async () => {
     const c = config()
     const wrapper = mount(InvitationView, { props: { config: c, images: {}, event } })

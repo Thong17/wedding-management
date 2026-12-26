@@ -30,7 +30,9 @@
   -webkit-text-size-adjust: 100%;
 }
 
-:root[data-theme='dark'] {
+/* .theme-dark: a part of a page in the dark theme's colors whatever the theme (the designer's opening panels). */
+:root[data-theme='dark'],
+.theme-dark {
   color-scheme: dark;
   --c-toast-ink: #16101a; /* status colors are light here, so toasts need dark text */
   --c-bg: #17131a;
@@ -51,6 +53,7 @@
   --c-info-soft: #1b2a40;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 2px 8px rgb(0 0 0 / 0.25);
 }
+.theme-dark { color: var(--c-text); background: var(--c-bg); }
 
 :root[data-theme='blue'] {
   --c-bg: #f4f7fc;

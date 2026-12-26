@@ -261,11 +261,16 @@ SCHEMA = {
         # design without it takes names_size (see clean_config).
         "cover_names_size": (100, _number(60, 160)),
         # The cover's heading, per language like its words: its size (a percentage of its usual size; Khmer is
-        # drawn larger) and its font ("default": as before; or a font pairing's names font).
+        # drawn larger) and its font ("default": as before, in spaced capitals; or a font pairing's names font).
         "cover_title_size_km": (100, _number(60, 160)),
         "cover_title_size_en": (100, _number(60, 160)),
         "cover_title_font_km": ("default", _choice(("default",) + FONTS)),
         "cover_title_font_en": ("default", _choice(("default",) + FONTS)),
+        # Or in the invitation's own font (design.font), over cover_title_font_*: a key of its own, so a version
+        # before it (which drops keys it doesn't know) still shows the heading, as before. A new invitation starts
+        # with it (see default_config); one saved without it keeps its heading as it was.
+        "cover_title_follow_km": (False, _bool),
+        "cover_title_follow_en": (False, _bool),
         # How far the cover's and the ornate card's corner ornaments sit from their border, as a percentage of their size
         # (negative = closer, toward the edge).
         "ornate_spacing": (0, _number(-30, 20)),
@@ -289,6 +294,9 @@ SCHEMA = {
     },
     "content": {
         "language": ("km", _choice(LANGUAGES)),
+        # The opened invitation locked to one language ("km" or "en"): shown only in that one, without the button
+        # to switch; "" lets guests switch. The cover has its own (animation.cover_language_lock).
+        "language_lock": ("", _choice(("",) + LANGUAGES)),
         "timeline": ([], _timeline),
         # A big faint number behind the names (e.g. "10" for a 10th anniversary) and its small raised suffix
         # ("th"), on the cover and the card; empty shows nothing. The same in both languages.
@@ -327,6 +335,21 @@ SCHEMA = {
         # how far it moves up (minus) or down, in % of the card's height.
         "cover_guest_name_size": (100, _number(50, 160)),
         "cover_guest_name_y": (0, _number(-30, 30)),
+        # The cover locked to one language ("km" or "en"), apart from the opened invitation's
+        # (content.language_lock); "" lets guests switch.
+        "cover_language_lock": ("", _choice(("",) + LANGUAGES)),
+        # The cover's border and its ornaments (the invitation's frame style), or a plain cover.
+        "cover_border": (True, _bool),
+        # How far each line of the cover moves up (minus) or down, in % of the cover's height: the heading, the
+        # couple's names, the guest lines and "tap to open"; per language, as the words differ in each.
+        "cover_title_y_km": (0, _number(-50, 50)),
+        "cover_title_y_en": (0, _number(-50, 50)),
+        "cover_names_y_km": (0, _number(-50, 50)),
+        "cover_names_y_en": (0, _number(-50, 50)),
+        "cover_guest_y_km": (0, _number(-50, 50)),
+        "cover_guest_y_en": (0, _number(-50, 50)),
+        "cover_hint_y_km": (0, _number(-50, 50)),
+        "cover_hint_y_en": (0, _number(-50, 50)),
     },
     "audio": {
         "music": ("musicbox", _choice(MUSIC)),
@@ -484,6 +507,8 @@ def default_config(event=None):
             config[section][key] = [] if many else None
     config["content"]["bank_qrs"] = []
     config["animation"]["intro"] = None
+    # A new invitation's cover heading in the invitation's font (older ones keep theirs: see clean_config).
+    config["design"].update(cover_title_follow_km=True, cover_title_follow_en=True)
     config["features"] = default_features()
     if config["template"] in TEMPLATE_DEFAULTS:
         looks, title, programme = TEMPLATE_DEFAULTS[config["template"]]
@@ -575,6 +600,10 @@ def clean_config(data, files, event=None, bank_qr_ids=frozenset(), legacy_bank_i
         for key, (default, check) in fields.items():
             if key in given:
                 config[section][key] = check(given[key], f"{section}.{key}")
+    # The cover heading used to be in spaced capitals unless given a font: an older design keeps it so.
+    for key in ("cover_title_follow_km", "cover_title_follow_en"):
+        if key not in (data.get("design") or {}):
+            config["design"][key] = False
     # One names size used to cover both the card and the cover: an older design keeps its cover names as they were.
     if "cover_names_size" not in (data.get("design") or {}):
         config["design"]["cover_names_size"] = config["design"]["names_size"]

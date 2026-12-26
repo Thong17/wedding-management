@@ -122,7 +122,7 @@ async function load() {
   void loadOpenings()
   try {
     apply(await invitesApi.get(props.event.id))
-    editLang.value = draft.value.content.language
+    editLang.value = draft.value.content.language_lock || draft.value.content.language // locked: that language
   } catch (err) {
     loadError.value = errorMessage(err)
   } finally {
@@ -397,7 +397,10 @@ function removeGallery(index: number) {
 // Options for the selects.
 const fontOptions = computed(() => FONTS.map((f) => ({ value: f, label: t(`invite.fonts.${f}`) })))
 const coverTitleFontOptions = computed(() =>
-  COVER_TITLE_FONTS.map((f) => ({ value: f, label: f === 'default' ? t('invite.coverTitleDefaultFont') : t(`invite.fonts.${f}`) })),
+  (['invitation', ...COVER_TITLE_FONTS] as const).map((f) => ({
+    value: f,
+    label: f === 'default' ? t('invite.coverTitleDefaultFont') : f === 'invitation' ? t('invite.coverTitleInvitationFont') : t(`invite.fonts.${f}`),
+  })),
 )
 const cardOptions = computed(() => CARD_STYLES.map((s) => ({ value: s, label: t(`invite.cards.${s}`) })))
 const ornateStyleOptions = computed(() => ORNATE_STYLES.map((s) => ({ value: s, label: t(`invite.ornateStyles.${s}`) })))
@@ -437,6 +440,32 @@ const introChoice = computed({
   set: (value: string) => (draft.value.animation.intro = value === 'none' ? null : Number(value)),
 })
 const hasIntro = computed(() => draft.value.animation.intro != null)
+// Guests can switch languages, or the cover and the opened invitation are each locked to one
+// (animation.cover_language_lock, content.language_lock; the select can't hold "").
+const lockSelect = (get: () => '' | InviteLanguage, set: (lock: '' | InviteLanguage) => void) =>
+  computed({ get: () => get() || 'both', set: (value: string) => set(value === 'both' ? '' : (value as InviteLanguage)) })
+const coverLanguageLock = lockSelect(
+  () => draft.value.animation.cover_language_lock,
+  (lock) => (draft.value.animation.cover_language_lock = lock),
+)
+const contentLanguageLock = lockSelect(
+  () => draft.value.content.language_lock,
+  (lock) => (draft.value.content.language_lock = lock),
+)
+// The opened invitation locked: its words are written in that language, as the preview (open) shows it.
+watch(
+  () => draft.value.content.language_lock,
+  (lock) => {
+    if (lock) editLang.value = lock
+  },
+)
+const languageLockOptions = computed(() => ['both', 'en', 'km'].map((value) => ({ value, label: t(`invite.languageLocks.${value}`) })))
+// The cover's lines, each moved up or down on its own, in the cover's language (animation.cover_<line>_y_km / _en).
+const COVER_LINES = ['title', 'names', 'guest', 'hint'] as const
+const coverLineKey = (line: (typeof COVER_LINES)[number]) => `cover_${line}_y_${coverLang.value}` as const
+function resetCoverLines() {
+  for (const line of COVER_LINES) draft.value.animation[coverLineKey(line)] = 0
+}
 const revealOptions = computed(() => REVEAL_EFFECTS.map((e) => ({ value: e, label: t(`invite.reveals.${e}`) })))
 // The particles' colour shown in the picker: the organizer's, else the invitation's accent colour.
 const particleColorShown = computed({
@@ -462,19 +491,36 @@ const own = (key: string) => t(`invite.${draft.value.template}.${key}`)
 const editLang = ref<InviteLanguage>('km')
 const otherLang = computed<InviteLanguage>(() => (editLang.value === 'km' ? 'en' : 'km'))
 const words = computed(() => draft.value.content.text[editLang.value])
-// The cover heading's font in the language being edited (design.cover_title_font_km / _en).
+// The cover's words, heading size and font: in the language being written (the cover panel's tabs, the same as
+// Content's), or the one the cover is locked to (its tabs then hidden).
+const coverLang = computed<InviteLanguage>(() => draft.value.animation.cover_language_lock || editLang.value)
+const coverWords = computed(() => draft.value.content.text[coverLang.value])
+const coverDefaults = computed(() => inviteLabels(coverLang.value, draft.value.template))
+// The cover heading's font in the cover's language: "invitation" for the invitation's own
+// (design.cover_title_follow_km / _en), else design.cover_title_font_km / _en.
 const coverTitleFont = computed({
-  get: () => (editLang.value === 'km' ? draft.value.design.cover_title_font_km : draft.value.design.cover_title_font_en),
-  set: (f: CoverTitleFont) => {
-    if (editLang.value === 'km') draft.value.design.cover_title_font_km = f
-    else draft.value.design.cover_title_font_en = f
+  get: (): CoverTitleFont | 'invitation' => {
+    const design = draft.value.design
+    if (coverLang.value === 'km' ? design.cover_title_follow_km : design.cover_title_follow_en) return 'invitation'
+    return coverLang.value === 'km' ? design.cover_title_font_km : design.cover_title_font_en
+  },
+  set: (f: CoverTitleFont | 'invitation') => {
+    const design = draft.value.design
+    const follow = f === 'invitation'
+    if (coverLang.value === 'km') {
+      design.cover_title_follow_km = follow
+      if (!follow) design.cover_title_font_km = f
+    } else {
+      design.cover_title_follow_en = follow
+      if (!follow) design.cover_title_font_en = f
+    }
   },
 })
-// The cover heading's size in the language being edited (design.cover_title_size_km / _en).
+// The cover heading's size in the cover's language (design.cover_title_size_km / _en).
 const coverTitleSize = computed({
-  get: () => (editLang.value === 'km' ? draft.value.design.cover_title_size_km : draft.value.design.cover_title_size_en),
+  get: () => (coverLang.value === 'km' ? draft.value.design.cover_title_size_km : draft.value.design.cover_title_size_en),
   set: (n: number) => {
-    if (editLang.value === 'km') draft.value.design.cover_title_size_km = n
+    if (coverLang.value === 'km') draft.value.design.cover_title_size_km = n
     else draft.value.design.cover_title_size_en = n
   },
 })
@@ -586,7 +632,9 @@ function replaySide() {
           <details class="section card" open>
             <summary><AppIcon name="gift" :size="16" />{{ t('invite.opening') }}</summary>
             <div class="stack">
-              <!-- The intro animation from the library: it plays first, before the cover (or the invitation). -->
+              <!-- The intro animation from the library: it plays first, before the cover (or the invitation). Its own
+                   dark panel, as is the cover's below. -->
+              <div class="opening-panel theme-dark stack">
               <label>{{ t('invite.introAnimation') }} <AppSelect v-model="introChoice" :options="introOptions" /></label>
               <template v-if="hasIntro">
                 <p class="muted small">{{ t('invite.introHint') }}</p>
@@ -608,9 +656,32 @@ function replaySide() {
                     <input v-model.number="draft.animation.card_opacity" type="range" min="0" max="90" step="2" class="volume" />
                   </label>
               </template>
+              </div>
               <!-- The drawn cover that opens, and everything on it. -->
+              <div class="opening-panel theme-dark stack">
               <label class="check"><input v-model="draft.animation.enabled" type="checkbox" />{{ t('invite.openingOn') }}</label>
               <template v-if="draft.animation.enabled">
+                <!-- The cover in both languages (guests switch), or locked to one (the opened invitation has its own). -->
+                <label>{{ t('invite.coverLanguageLock') }} <AppSelect v-model="coverLanguageLock" :options="languageLockOptions" /></label>
+                <p v-if="draft.animation.cover_language_lock" class="muted small">{{ t('invite.coverLanguageLockHint') }}</p>
+                <!-- The cover's words, heading size and font are written per language: these tabs are Content's (the
+                     preview follows them); hidden while the cover is locked to one language, which they then are in. -->
+                <div v-if="!draft.animation.cover_language_lock" class="tabs lang-tabs" role="tablist" :aria-label="t('invite.writingIn')">
+                  <button
+                    v-for="l in LANGUAGES"
+                    :key="l"
+                    type="button"
+                    role="tab"
+                    :aria-selected="editLang === l"
+                    :class="{ active: editLang === l }"
+                    @click="editLang = l"
+                  >
+                    {{ t(`invite.languages.${l}`) }}
+                  </button>
+                </div>
+                <!-- The heading at the top of the closed cover: its words and font, in the cover's language. -->
+                <label>{{ t('invite.coverTitle') }} <input v-model="coverWords.cover_title" maxlength="80" :placeholder="coverDefaults.invitation" /></label>
+                <label>{{ t('invite.coverTitleFont') }} <AppSelect v-model="coverTitleFont" :options="coverTitleFontOptions" /></label>
                 <label>{{ t('invite.openingStyle') }} <AppSelect v-model="draft.animation.style" :options="openingOptions" /></label>
                 <label class="color">
                   {{ t('invite.coverColor') }}
@@ -618,6 +689,15 @@ function replaySide() {
                 </label>
                 <label class="check"><input v-model="draft.animation.cover_guest" type="checkbox" />{{ t('invite.coverGuest') }}</label>
                 <p v-if="draft.animation.cover_guest" class="muted small">{{ t('invite.coverGuestHint') }}</p>
+                <!-- The heading's size (in the cover's language), then the names': just above the guest name's (below, with the guest lines shown). -->
+                <label v-if="!draft.animation.cover_guest">
+                  {{ t('invite.coverTitleSize', { n: coverTitleSize }) }}
+                  <input v-model.number="coverTitleSize" type="range" min="60" max="160" step="5" class="volume" />
+                </label>
+                <label v-if="!draft.animation.cover_guest">
+                  {{ t('invite.coverNamesSize', { n: draft.design.cover_names_size }) }}
+                  <input v-model.number="draft.design.cover_names_size" type="range" min="60" max="160" step="5" class="volume" />
+                </label>
                 <template v-if="draft.animation.cover_guest">
                   <InviteImagePicker
                     :label="t('invite.guestCard')"
@@ -640,6 +720,14 @@ function replaySide() {
                     </label>
                   </template>
                   <label>
+                    {{ t('invite.coverTitleSize', { n: coverTitleSize }) }}
+                    <input v-model.number="coverTitleSize" type="range" min="60" max="160" step="5" class="volume" />
+                  </label>
+                  <label>
+                    {{ t('invite.coverNamesSize', { n: draft.design.cover_names_size }) }}
+                    <input v-model.number="draft.design.cover_names_size" type="range" min="60" max="160" step="5" class="volume" />
+                  </label>
+                  <label>
                     {{ t('invite.guestNameSize', { n: draft.animation.cover_guest_name_size }) }}
                     <input v-model.number="draft.animation.cover_guest_name_size" type="range" min="50" max="160" step="5" class="volume" />
                   </label>
@@ -652,7 +740,7 @@ function replaySide() {
                   @pick="upload($event, 'cover')"
                   @clear="draft.animation.cover_image = null"
                 />
-                <label v-if="draft.animation.cover_image != null && draft.animation.cover_decor == null" class="check">
+                <label v-if="draft.animation.cover_image != null && draft.animation.cover_decor == null && draft.animation.cover_border" class="check">
                   <input v-model="draft.animation.cover_frame" type="checkbox" />{{ t('invite.coverFrame') }}
                 </label>
                 <InviteImagePicker
@@ -675,7 +763,18 @@ function replaySide() {
                   @pick="upload($event, 'emblem')"
                   @clear="draft.animation.emblem_image = null"
                 />
+                <!-- The cover's border, and where each of its lines sits. -->
+                <label class="check"><input v-model="draft.animation.cover_border" type="checkbox" />{{ t('invite.coverBorder') }}</label>
+                <p class="muted small">{{ t('invite.coverPositionsHint') }}</p>
+                <label v-for="line in COVER_LINES" :key="line">
+                  {{ t(`invite.coverY.${line}`, { n: draft.animation[coverLineKey(line)] }) }}
+                  <input v-model.number="draft.animation[coverLineKey(line)]" type="range" min="-50" max="50" step="1" class="volume" />
+                </label>
+                <button v-if="COVER_LINES.some((line) => draft.animation[coverLineKey(line)])" type="button" class="btn-small" @click="resetCoverLines">
+                  {{ t('invite.coverYReset') }}
+                </button>
               </template>
+              </div>
               <!-- The particles: on the cover and over the intro, then behind the open invitation. -->
               <template v-if="draft.animation.enabled || hasIntro">
                 <label class="check"><input v-model="draft.animation.particles" type="checkbox" />{{ t('invite.particles') }}</label>
@@ -744,10 +843,6 @@ function replaySide() {
                 </label>
               </div>
               <label>{{ t('invite.font') }} <AppSelect v-model="draft.design.font" :options="fontOptions" /></label>
-              <label>
-                {{ t('invite.coverNamesSize', { n: draft.design.cover_names_size }) }}
-                <input v-model.number="draft.design.cover_names_size" type="range" min="60" max="160" step="5" class="volume" />
-              </label>
               <label>
                 {{ t('invite.namesSize', { n: draft.design.names_size }) }}
                 <input v-model.number="draft.design.names_size" type="range" min="60" max="160" step="5" class="volume" />
@@ -840,6 +935,9 @@ function replaySide() {
                 </button>
               </div>
               <label>{{ t('invite.language') }} <AppSelect v-model="draft.content.language" :options="languageOptions" /></label>
+              <!-- The opened invitation in both languages (guests switch), or locked to one (the cover has its own). -->
+              <label>{{ t('invite.languageLock') }} <AppSelect v-model="contentLanguageLock" :options="languageLockOptions" /></label>
+              <p v-if="draft.content.language_lock" class="muted small">{{ t('invite.languageLockHint') }}</p>
               <div class="row two">
                 <label class="grow">{{ birthday ? own('name') : t('invite.groom') }} <input v-model="words.partner1" maxlength="80" :placeholder="otherWords.partner1" /></label>
                 <label class="grow">{{ birthday ? own('milestone') : t('invite.bride') }}
@@ -852,14 +950,6 @@ function replaySide() {
               </div>
               <p class="muted small">{{ t('invite.backdropHint') }}</p>
               <label>{{ t('invite.titleField') }} <input v-model="words.title" maxlength="120" :placeholder="defaults.defaultTitle" /></label>
-              <!-- The heading at the top of the closed cover: its words (per language), size (per language) and font. -->
-              <label>{{ t('invite.coverTitle') }} <input v-model="words.cover_title" maxlength="80" :placeholder="defaults.invitation" /></label>
-              <!-- Its size in the language being edited (each language has its own). -->
-              <label>
-                {{ t('invite.coverTitleSize', { n: coverTitleSize }) }}
-                <input v-model.number="coverTitleSize" type="range" min="60" max="160" step="5" class="volume" />
-              </label>
-              <label>{{ t('invite.coverTitleFont') }} <AppSelect v-model="coverTitleFont" :options="coverTitleFontOptions" /></label>
               <label>
                 {{ t('invite.greeting') }}
                 <textarea v-model="words.greeting" rows="3" maxlength="200" :placeholder="defaults.defaultGreeting" />
@@ -1137,6 +1227,8 @@ function replaySide() {
 .section summary::after { content: '▾'; margin-left: auto; color: var(--c-muted); transition: transform 0.2s; }
 .section:not([open]) summary::after { transform: rotate(-90deg); }
 .section > .stack { padding: 0 16px 16px; }
+/* The intro animation and the cover that opens: each in its own dark panel (the dark theme's colors, style.css). */
+.opening-panel { padding: 14px; border-radius: var(--radius-md); border: 1px solid var(--c-border); }
 
 .colors { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .color .row { gap: 6px; flex-wrap: nowrap; }

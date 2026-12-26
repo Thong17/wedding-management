@@ -2,7 +2,7 @@ import axios from 'axios'
 import { invitesApi } from '@/api/endpoints'
 import type { ApiPublicInvite } from '@/api/types'
 import { loadBackdropFont, loadFonts } from './fonts'
-import { withDefaults } from './config'
+import { openingLanguage, withDefaults } from './config'
 import { frameUrl, lastFrame } from './frames'
 import { forScreen, pickScreen } from './openingScreen'
 
@@ -100,8 +100,9 @@ export function firstAssets(invite: ApiPublicInvite): { fonts: () => Promise<voi
   const fonts = async () => {
     // The cover heading's own font in the language it opens in, when it has one (the other language's loads
     // when switched to).
-    const language = config.content.language
-    const heading = language === 'km' ? config.design.cover_title_font_km : config.design.cover_title_font_en
+    const language = openingLanguage(config)
+    const follows = language === 'km' ? config.design.cover_title_follow_km : config.design.cover_title_follow_en
+    const heading = follows ? 'default' : language === 'km' ? config.design.cover_title_font_km : config.design.cover_title_font_en
     await Promise.all([
       loadFonts(config.design.font, 6000),
       heading !== 'default' && heading !== config.design.font ? loadFonts(heading, 6000) : undefined,

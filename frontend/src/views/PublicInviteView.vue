@@ -5,7 +5,7 @@ import type { ApiPublicInvite } from '@/api/types'
 import InvitationView from '@/components/invite/InvitationView.vue'
 import InviteLoader from '@/components/invite/InviteLoader.vue'
 import { BOOT_NEUTRAL, paintBrowser, restoreBrowser } from '@/invite/browserColor'
-import { FEATURES, viewIn, withDefaults as fillDefaults, type Feature } from '@/invite/config'
+import { FEATURES, openingLanguage, viewIn, withDefaults as fillDefaults, type Feature } from '@/invite/config'
 import { inviteLabels } from '@/invite/labels'
 import { fetchInvite, firstAssets, forget, isNotFound, preloadImage, readSaved, save } from '@/invite/load'
 
@@ -90,7 +90,7 @@ function show(data: ApiPublicInvite) {
   const config = fillDefaults(data)
   opened.value = !config.animation.enabled // no cover: it starts open
   state.value = 'ready'
-  const language = config.content.language
+  const language = openingLanguage(config)
   const labels = inviteLabels(language, config.template)
   const view = viewIn(config, language)
   // A birthday's or party's second line is a milestone or subtitle, not a second name.

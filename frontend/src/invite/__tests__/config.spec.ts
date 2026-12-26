@@ -139,7 +139,7 @@ describe('invite config', () => {
     expect(config.content.text.en).toEqual({ title: 'Old title', partner1: 'Sokha', partner2: '', greeting: '', message: '', thanks: '', apology: '', cover_title: '' })
     expect(config.content.text.km.title).toBe('')
     // Fields the editor no longer has (date, venue: now in the programme) are left out.
-    expect(Object.keys(config.content).sort()).toEqual(['backdrop_number', 'backdrop_suffix', 'bank_qrs', 'gallery', 'hero_photo', 'language', 'text', 'timeline'])
+    expect(Object.keys(config.content).sort()).toEqual(['backdrop_number', 'backdrop_suffix', 'bank_qrs', 'gallery', 'hero_photo', 'language', 'language_lock', 'text', 'timeline'])
     expect(config.audio).toEqual({ music: 'musicbox', music_file: null, volume: 60, open_sound: true })
   })
 

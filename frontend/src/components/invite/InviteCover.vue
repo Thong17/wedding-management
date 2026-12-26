@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { contrastOn, initials, type InviteConfig, type InviteImages, type InviteLanguage, type InviteOrnaments, type InviteText } from '@/invite/config'
+import { contrastOn, initials, openingLanguage, type InviteConfig, type InviteImages, type InviteLanguage, type InviteOrnaments, type InviteText } from '@/invite/config'
 import { maskUrl, readDrawing } from '@/invite/customOrnaments'
 import { FONT_PAIRINGS, loadFonts } from '@/invite/fonts'
 import type { InviteLabels } from '@/invite/labels'
@@ -44,7 +44,7 @@ const CLOSE_DURATION = { gatefold: 2300, envelope: 2300, fade: 1500 } as const
 const anim = computed(() => props.config.animation)
 // The heading at the top: the organizer's words, or the default; its size per language; its font (a font
 // pairing's names font, or as before).
-const lang = computed(() => props.names.language ?? props.config.content.language)
+const lang = computed(() => props.names.language ?? openingLanguage(props.config))
 const heading = computed(() => props.names.cover_title || props.labels.invitation)
 // "Our honoured guest", or the guest's name from the link: in the language shown, else the other language's.
 const guestLine = computed(() => {
@@ -54,8 +54,13 @@ const guestLine = computed(() => {
   return own || other || props.labels.honouredGuest
 })
 // The heading's font in the language shown (each language has its own).
-const headingFontChoice = computed(() => (lang.value === 'km' ? props.config.design.cover_title_font_km : props.config.design.cover_title_font_en))
+// In the invitation's font (cover_title_follow_*), as the names on the cover; else its own, if any.
+const headingFollows = computed(() => (lang.value === 'km' ? props.config.design.cover_title_follow_km : props.config.design.cover_title_follow_en))
+const headingFontChoice = computed(() =>
+  headingFollows.value ? undefined : lang.value === 'km' ? props.config.design.cover_title_font_km : props.config.design.cover_title_font_en,
+)
 const headingFont = computed(() => {
+  if (headingFollows.value) return props.namesFont
   const font = headingFontChoice.value
   if (!font || font === 'default') return undefined
   const pairing = FONT_PAIRINGS[font]
@@ -169,12 +174,16 @@ function onKey(e: KeyboardEvent) {
   <div
     ref="root"
     class="cover"
-    :class="[`style-${style}`, { opening: mode === 'opening', closing: mode === 'closing' }]"
+    :class="[`style-${style}`, { opening: mode === 'opening', closing: mode === 'closing', 'no-emblem': anim.emblem === 'none' }]"
     :style="{
       '--flap-tip': flapTip != null ? `${flapTip}px` : undefined,
       '--cover': anim.cover_color,
       '--ink': ink,
       '--gold': config.design.accent,
+      '--title-y': anim[`cover_title_y_${lang}`],
+      '--names-y': anim[`cover_names_y_${lang}`],
+      '--guest-y': anim[`cover_guest_y_${lang}`],
+      '--hint-y': anim[`cover_hint_y_${lang}`],
     }"
     role="button"
     tabindex="0"
@@ -191,8 +200,8 @@ function onKey(e: KeyboardEvent) {
         <!-- The cover's frame, with the corner and top ornaments of the invitation's frame style (ornate.css);
              the corners sit as far from the border as on the card (design.ornate_spacing). Not with the
              organizer's own decoration, nor with their cover picture unless asked (cover_frame; then with a
-             shade over the picture). -->
-        <div v-if="(!coverImage || anim.cover_frame) && !coverDecor" class="frame" :class="{ shaded: !!coverImage }" :style="{ '--ornate-spacing': config.design.ornate_spacing }"><span class="ornate-corners" /><span class="ornate-top" /></div>
+             shade over the picture), nor when the organizer turns the border off (cover_border). -->
+        <div v-if="(!coverImage || anim.cover_frame) && !coverDecor && anim.cover_border" class="frame" :class="{ shaded: !!coverImage }" :style="{ '--ornate-spacing': config.design.ornate_spacing }"><span class="ornate-corners" /><span class="ornate-top" /></div>
         <!-- Envelope: the flap, under the seal that closes it. -->
         <div v-if="style === 'envelope'" class="flap" />
         <div class="center">
@@ -418,9 +427,18 @@ function onKey(e: KeyboardEvent) {
   text-align: center;
 }
 /* The heading ("Wedding invitation"): large, across the top of the cover, above the seal and the names. */
+/*
+ * Each line has a place of its own, in % of the cover's height (its middle there), so a bigger or smaller line
+ * never moves the others: the heading near the top, the seal, the names and the guest lines below it (higher
+ * without a seal, as they used to sit), and "tap to open" near the bottom. The organizer moves each up or down
+ * from there, in the language shown (cover_title_y_km / _en, _names_y_*, _guest_y_*, _hint_y_*: % of the cover's
+ * height); the seal stays put.
+ */
+.cover { --seal-at: 37%; --names-at: 53%; --guest-at: 66%; --seal-size: clamp(80px, 21vmin, 128px); }
+.cover.no-emblem { --names-at: 44%; --guest-at: 57%; }
 .eyebrow {
   position: absolute;
-  top: clamp(52px, 11%, 104px);
+  top: calc(clamp(52px, 11%, 104px) + var(--title-y, 0) * 1%);
   left: 28px;
   right: 28px;
   margin: 0;
@@ -436,7 +454,17 @@ function onKey(e: KeyboardEvent) {
 .eyebrow:lang(km) { font-size: calc(clamp(1.9rem, 8cqi, 2.9rem) * var(--heading-scale, 1)); line-height: 1.7; }
 /* In a font of its own (cover_title_font_km / _en): as written, not in spaced capitals. */
 .eyebrow.own-font { text-transform: none; letter-spacing: 0.02em; font-weight: 500; }
-.seal { width: clamp(80px, 21vmin, 128px); aspect-ratio: 1; animation: seal-breathe 3.2s ease-in-out infinite; }
+/* Centred on its place by margins, not a transform, so its animations keep theirs and the envelope's flap can
+   measure where it is (measureFlap). */
+.seal {
+  position: absolute;
+  left: 50%;
+  top: var(--seal-at);
+  width: var(--seal-size);
+  margin: calc(var(--seal-size) / -2) 0 0 calc(var(--seal-size) / -2);
+  aspect-ratio: 1;
+  animation: seal-breathe 3.2s ease-in-out infinite;
+}
 /* The names stacked as on the card (groom, &, bride); their size follows the names size setting. */
 .names {
   margin: 0;
@@ -450,7 +478,11 @@ function onKey(e: KeyboardEvent) {
 }
 /* The big backdrop number (InviteBackdropNumber): about three times the names. */
 .names {
-  position: relative;
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  top: calc(var(--names-at) + var(--names-y, 0) * 1%);
+  transform: translateY(-50%);
   --backdrop-size: calc(clamp(1.8rem, 7.5cqi, 3rem) * var(--cover-names-scale, var(--names-scale, 1)) * 3.4);
 }
 /* With a backdrop number: room above the names for its top half. */
@@ -462,7 +494,17 @@ function onKey(e: KeyboardEvent) {
 /* Khmer stacks vowels and subscripts above and below the line: more room, so the lines don't overlap. */
 .names:lang(km):not(.latin) { line-height: 1.75; gap: 0.2em; }
 /* Below the names: a small "cordially invite", then "our honoured guest" large, in gold. */
-.guest { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.guest {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  top: calc(var(--guest-at) + var(--guest-y, 0) * 1%);
+  transform: translateY(-50%);
+}
 /* "Show guest name" off: invisible, but its room kept so the cover's layout doesn't move. */
 .guest.off { visibility: hidden; }
 /* "Our honoured guest" in an ornate frame of the invitation's style, on the cover colour. */
@@ -570,7 +612,7 @@ function onKey(e: KeyboardEvent) {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: clamp(36px, 8%, 64px);
+  bottom: calc(clamp(36px, 8%, 64px) - var(--hint-y, 0) * 1%);
   margin: 0;
   text-align: center;
   font-family: 'Cormorant Garamond', 'Apple Khmer', 'Suwannaphum', serif;
@@ -654,7 +696,7 @@ function onKey(e: KeyboardEvent) {
   backface-visibility: hidden;
   filter: drop-shadow(0 6px 10px rgb(0 0 0 / 0.35));
 }
-.style-envelope .seal { position: relative; z-index: 2; }
+.style-envelope .seal { z-index: 2; }
 .opening.style-envelope .seal { animation: seal-lift 0.5s ease-in forwards; }
 .opening.style-envelope .flap { animation: flap-open 0.9s cubic-bezier(0.5, 0, 0.3, 1) 0.3s forwards; }
 .opening.style-envelope .leaf-whole { animation: envelope-away 1.1s cubic-bezier(0.6, 0, 0.3, 1) 1.05s forwards; }
