@@ -303,6 +303,11 @@ export interface InviteConfig {
     cover_language_lock: '' | InviteLanguage
     /** The cover's border and its ornaments (the invitation's frame style), or a plain cover. */
     cover_border: boolean
+    /** With an intro animation too: the cover first, then the intro (false: the intro first, as before). */
+    cover_first: boolean
+    /** Opening style "None": the cover without a background of its own, its words on the intro's frame (with an
+     * intro; `style` stays one of OPENING_STYLES, so an older version plays that one instead). */
+    cover_blend: boolean
     /** How far each line of the cover moves up (minus) or down, in % of the cover's height (−50–50): the heading,
      * the couple's names, the guest lines and "tap to open"; per language, as the words differ in each. */
     cover_title_y_km: number
@@ -510,6 +515,8 @@ export function defaultConfig(): InviteConfig {
       cover_guest_name_y: 0,
       cover_language_lock: '',
       cover_border: true,
+      cover_first: false,
+      cover_blend: false,
       cover_title_y_km: 0,
       cover_title_y_en: 0,
       cover_names_y_km: 0,

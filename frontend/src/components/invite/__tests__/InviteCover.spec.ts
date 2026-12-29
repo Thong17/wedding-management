@@ -13,6 +13,29 @@ function cover(animation: Partial<ReturnType<typeof defaultConfig>['animation']>
 }
 
 describe('InviteCover', () => {
+  it('with style "None", has no cover of its own and comes and goes as the fade does; else as before', () => {
+    const blended = (style: 'envelope' | 'gatefold') =>
+      mount(InviteCover, {
+        props: {
+          config: { ...defaultConfig(), animation: { ...defaultConfig().animation, style, cover_image: 3 } },
+          names: { partner1: 'Sokha', partner2: 'Dara' }, images: { 3: '/media/cover.jpg' }, labels: inviteLabels('en', 'classic'),
+          namesFont: 'serif', fontsReady: true, mode: 'idle', blend: true,
+        },
+      })
+    for (const style of ['envelope', 'gatefold'] as const) {
+      const wrapper = blended(style)
+      expect(wrapper.get('.cover').classes()).toEqual(expect.arrayContaining(['blend', 'style-fade']))
+      expect(wrapper.find('.flap').exists()).toBe(false)
+      expect(wrapper.find('.seal-layer').exists()).toBe(false)
+      expect(wrapper.find('.cover-image').exists()).toBe(false) // it would hide the frame
+    }
+    // Without it, the style's own cover (an envelope: its flap), as before.
+    const usual = cover()
+    expect(usual.get('.cover').classes()).toContain('style-envelope')
+    expect(usual.get('.cover').classes()).not.toContain('blend')
+    expect(usual.find('.flap').exists()).toBe(true)
+  })
+
   it('has its border and ornaments unless the organizer turns them off', () => {
     expect(cover().find('.frame').exists()).toBe(true)
     expect(cover({ cover_border: false }).find('.frame').exists()).toBe(false)

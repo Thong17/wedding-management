@@ -67,11 +67,22 @@ const introScreen = computed(() => (introStyle.value ? pickScreen(introStyle.val
 const intro = computed(() => (introStyle.value ? forScreen(introStyle.value, introScreen.value) : null))
 // The drawn cover that opens (animation.enabled), after the intro if there is one.
 const hasCover = computed(() => props.config.animation.enabled)
+// With both, the cover can come first, then the intro (animation.cover_first); else (as before) the intro first.
+// coverAfter: a cover after the intro, or one on its own: the cover as it has always played.
+const coverFirst = computed(() => hasCover.value && !!intro.value && props.config.animation.cover_first)
+const coverAfter = computed(() => hasCover.value && !coverFirst.value)
+// Opening style "None" (animation.cover_blend, with an intro): the cover's words on the intro's frame, without a
+// cover of their own (the first frame with the cover first, the end scene's last frame after the intro).
+const blend = computed(() => hasCover.value && !!intro.value && props.config.animation.cover_blend)
+// The sound of the cover opening and closing: its style's (style "None": the fade's, as it plays; its saved style
+// is only for older versions).
+const transitionStyle = computed(() => (blend.value ? 'fade' : props.config.animation.style))
 // The cover's decoration, kept in front of the invitation once the cover opens.
 const coverDecor = computed(() => {
   const id = props.config.animation.cover_decor
   const shown = phase.value === 'opening' || phase.value === 'open' || phase.value === 'closing'
-  return hasCover.value && shown && id != null ? props.images[String(id)] ?? null : null
+  // Only with the cover just before the invitation (with the intro between them, it would hide its frames).
+  return coverAfter.value && shown && id != null ? props.images[String(id)] ?? null : null
 })
 // The end scene keeps the animation's last frame behind the invitation.
 const sceneBg = computed(() => (intro.value ? lastFrame(intro.value) : null))
@@ -89,13 +100,29 @@ const emit = defineEmits<{ opened: []; closed: [] }>()
 /**
  * intro: the intro's frames (scrolled through, or waiting for a tap); intro-out: they play on and dissolve;
  * intro-back: they come back and play backwards. cover → opening → open → closing → cover: the drawn cover.
+ * With the cover first (coverFirst): cover → opening (onto the intro, under it) → intro → intro-out → open, and
+ * back: intro-back → closing (the cover over the intro's first frame) → cover.
  */
 type Phase = 'intro' | 'intro-out' | 'intro-back' | 'cover' | 'opening' | 'open' | 'closing'
-const firstPhase = (): Phase => (intro.value ? 'intro' : hasCover.value ? 'cover' : 'open')
+const firstPhase = (): Phase => (intro.value && !coverFirst.value ? 'intro' : hasCover.value ? 'cover' : 'open')
 const jumping = computed(() => !!props.jumpTo && props.config.features[props.jumpTo]?.enabled)
 const phase = ref<Phase>(props.startOpen || jumping.value ? 'open' : firstPhase())
-const introShown = computed(() => phase.value === 'intro' || phase.value === 'intro-out' || phase.value === 'intro-back')
-const coverShown = computed(() => phase.value === 'cover' || phase.value === 'opening' || phase.value === 'closing')
+// Style "None", the cover first, a scroll intro: its words fading off the frames as the scroll plays them.
+const wordsFading = ref(false)
+const introShown = computed(
+  () =>
+    phase.value === 'intro' ||
+    phase.value === 'intro-out' ||
+    phase.value === 'intro-back' ||
+    // The cover first: the intro is under it, on its first frame, all the while (with style "None", under its words).
+    // Kept there, not taken away: a scroll that brought the guest back up to the cover (a touchpad's momentum, a
+    // finger still drawing down) stays with the frames, at their top, rather than going to the page around them.
+    (coverFirst.value && (phase.value === 'cover' || phase.value === 'opening' || phase.value === 'closing')),
+)
+const coverShown = computed(() => phase.value === 'cover' || phase.value === 'opening' || phase.value === 'closing' || wordsFading.value)
+// The cover opening or closing over the invitation (as it always has): not with the cover first, where it opens
+// onto the intro.
+const coverOverInvitation = computed(() => !coverFirst.value && (phase.value === 'opening' || phase.value === 'closing'))
 // The invitation rises into view only when it is revealed by the opening, not when shown directly.
 const revealing = ref(false)
 
@@ -118,7 +145,8 @@ watch(
 const coverLanguage = computed(() => coverLock.value || chosen.value)
 const contentLanguage = computed(() => contentLock.value || chosen.value)
 // The part in front: the intro and the cover until it opens (with no cover, the invitation from the start).
-const coverInFront = computed(() => hasCover.value && phase.value !== 'open' && phase.value !== 'opening')
+// With the cover first, everything before the invitation (the cover, its opening, the intro) is its part.
+const coverInFront = computed(() => hasCover.value && phase.value !== 'open' && !(phase.value === 'opening' && !coverFirst.value))
 const language = computed(() => (coverInFront.value ? coverLanguage.value : contentLanguage.value))
 const locked = computed(() => !!(coverInFront.value ? coverLock.value : contentLock.value))
 // The language button's width follows its word: measured as it comes and goes, so its space opens and closes
@@ -216,29 +244,49 @@ function aimZoom() {
 /** The cover tapped: it opens (its style's animation), the invitation rising out of it. */
 function open() {
   if (phase.value !== 'cover') return
-  aimZoom()
-  phase.value = 'opening'
-  revealing.value = true
-  revealIn(REVEALED_MS.cover, 'opening')
+  // The cover first: it opens onto the intro, under it. (Style "None": its words fade off the intro's first
+  // frame; a tap intro plays once they're gone, a scroll intro follows the scroll at once, the words fading over it.)
+  if (coverFirst.value && blend.value && intro.value?.playback === 'scroll') {
+    settle() // (the scroll that faded them doesn't bring them straight back)
+    wordsFading.value = true
+    phase.value = 'intro'
+  } else if (coverFirst.value) phase.value = 'opening'
+  else {
+    aimZoom()
+    phase.value = 'opening'
+    revealing.value = true
+    revealIn(REVEALED_MS.cover, 'opening')
+  }
   if (hasSound.value) {
     const engine = soundEngine() // within the tap
-    engine.playTransition(false, props.config.animation.style)
+    engine.playTransition(false, transitionStyle.value)
     engine.startMusic()
   }
 }
 function coverDone() {
-  if (phase.value === 'opening') phase.value = 'open'
+  if (wordsFading.value) wordsFading.value = false
+  if (phase.value !== 'opening') return
+  if (!coverFirst.value) {
+    phase.value = 'open'
+    return
+  }
+  settle() // (a scroll still going doesn't take it straight back to the cover)
+  phase.value = 'intro'
+  if (blend.value && intro.value?.playback !== 'scroll') introStart() // the tap on the words plays it
 }
 /** The close button: the cover closes again over the invitation, or (no cover) the intro comes back. */
+// The close button with the cover first: the intro plays back, then the cover closes over it (introClosed).
+let closingAll = false
 function close() {
   if (phase.value !== 'open') return
-  if (hasCover.value) {
+  if (coverAfter.value) {
     aimZoom()
     phase.value = 'closing'
-    sound?.playTransition(true, props.config.animation.style)
+    sound?.playTransition(true, transitionStyle.value)
   } else if (intro.value) {
+    closingAll = coverFirst.value
     phase.value = 'intro-back'
-    sound?.playTransition(true, 'fade')
+    if (!coverFirst.value) sound?.playTransition(true, 'fade') // (with the cover first: as the cover closes)
   }
 }
 function coverClosed() {
@@ -265,7 +313,7 @@ watch(phase, (now) => {
   if (now !== 'intro-out') handover.value = false
 })
 function introFading() {
-  if (phase.value !== 'intro-out' || hasCover.value) return
+  if (phase.value !== 'intro-out' || coverAfter.value) return
   scroll.value?.scrollTo?.({ top: 0 })
   handover.value = true
   revealIn(REVEALED_MS.intro, 'intro-out')
@@ -274,11 +322,20 @@ function introDone() {
   if (phase.value !== 'intro-out') return
   settle()
   // (No cover: the invitation was put at its top as the frames began to dissolve, and can't scroll since.)
-  phase.value = hasCover.value ? 'cover' : 'open'
+  phase.value = coverAfter.value ? 'cover' : 'open'
 }
 function introClosed() {
   if (phase.value !== 'intro-back') return
   revealing.value = false
+  // The cover first: it closes over the intro, back on its first frame (a scroll one at its top: closing leaves it
+  // there). The same frames, kept: a fresh player would be blank until its first frame decodes. Style "None" also
+  // when a tap intro was taken back by scrolling up from the invitation: its words come back on that first frame.
+  if (closingAll || (coverFirst.value && blend.value)) {
+    closingAll = false
+    phase.value = 'closing'
+    sound?.playTransition(true, transitionStyle.value)
+    return
+  }
   phase.value = 'intro'
   scroll.value?.scrollTo?.({ top: 0 })
 }
@@ -296,9 +353,7 @@ function settle() {
 onBeforeUnmount(() => clearTimeout(settleTimer))
 // The invitation is showing: open, the cover opening or closing over it, or (no cover) the intro's frames
 // dissolving into it.
-const shownInvitation = computed(
-  () => phase.value === 'open' || phase.value === 'opening' || phase.value === 'closing' || (phase.value === 'intro-out' && handover.value),
-)
+const shownInvitation = computed(() => phase.value === 'open' || coverOverInvitation.value || (phase.value === 'intro-out' && handover.value))
 // It scrolls once it has fully appeared, without waiting for the rest (the frames' or the cover's last moments,
 // the close button): open, or REVEALED_MS after it began to come in (its fade in from the intro, .stage; its
 // rise out of the cover reaching full strength, card-rise).
@@ -358,10 +413,11 @@ watch(scrollable, (now) => (scrollableSince = now ? performance.now() : Infinity
 // Within a pixel of it counts as the top: a scaled screen or preview can leave the page resting a fraction of a
 // pixel down, which would otherwise count every turn up from there as a scroll begun below the top.
 const atTop = () => (scroll.value?.scrollTop ?? 0) <= 1
-const canGoBack = () => !!intro.value && !settling.value && (phase.value === 'cover' || (phase.value === 'open' && atTop()))
+// (With the cover first, nothing comes before the cover; from the invitation, back into the intro.)
+const canGoBack = () => !!intro.value && !settling.value && ((phase.value === 'cover' && coverAfter.value) || (phase.value === 'open' && atTop()))
 function back() {
   if (!canGoBack()) return
-  if (phase.value === 'open' && hasCover.value) {
+  if (phase.value === 'open' && coverAfter.value) {
     close()
     return
   }
@@ -377,9 +433,38 @@ const scroll = ref<HTMLElement | null>(null)
 // The programme road animates with this scrolling (InviteRoad).
 provide(INVITE_SCROLLER, scroll)
 const root = ref<HTMLElement | null>(null)
-const frames = ref<{ showEnd: () => void; scrollBy: (dy: number) => void } | null>(null)
+const frames = ref<{ showEnd: () => void; scrollBy: (dy: number) => void; atBeginning: () => boolean } | null>(null)
+// With the cover first: scrolling up (a finger drawn down) at the very start of the intro closes the cover over it
+// again, as going back from the top of the invitation does. Only a scroll begun there: one that brought the intro
+// back to its start stops there (a fresh turn of the wheel, or a finger put down there, goes back).
+const introAtStart = () => phase.value === 'intro' && coverFirst.value && !settling.value && (frames.value?.atBeginning() ?? true)
+let wheelFromIntroStart = false
+let touchFromIntroStart = false
+function backToCover() {
+  if (!introAtStart()) return
+  wordsFading.value = false
+  phase.value = 'closing'
+  sound?.playTransition(true, transitionStyle.value)
+}
+// Style "None" with the cover first: a scroll intro brought back to its first frame has the words fade in on it
+// again, there and then (nothing to close over it: the guest scrolling back up is there).
+function introAtFirstFrame() {
+  if (phase.value !== 'intro' || !coverFirst.value || !blend.value) return
+  wordsFading.value = false // (still fading: they come back)
+  phase.value = 'closing'
+  sound?.playTransition(true, 'fade')
+}
+// The cover first, opening or closing over the intro (letting a wheel or finger through as it goes): the intro's
+// frames under it hold still till it's gone (its words, with style "None", gone before the intro begins). And on
+// the cover itself, nothing before it: a scroll up still going (a touchpad's momentum, a finger still drawing
+// down) stops there, rather than scrolling the page around it (the designer's, around its preview).
+const holdingIntro = () =>
+  coverFirst.value && (phase.value === 'cover' || phase.value === 'opening' || phase.value === 'closing')
 // Back in a scroll intro, a wheel or touch still aimed at the page or cover (now under the frames) scrolls them.
 const scrubbing = () => phase.value === 'intro' && intro.value?.playback === 'scroll'
+// Style "None" with the cover first, and a scroll intro: scrolling on the cover's words fades them and plays the
+// intro in the same move (the scroll passed on to its frames, under the words).
+const wordsScroll = () => phase.value === 'cover' && coverFirst.value && blend.value && intro.value?.playback === 'scroll'
 
 // A mouse wheel turned on and on stays aimed where it started until the mouse moves: from the frames (hidden
 // once open) it's passed on to the invitation, and from the page or cover (under the frames again) to them.
@@ -403,6 +488,7 @@ function onWheel(event: WheelEvent) {
   if (event.timeStamp - lastWheel > WHEEL_GAP_MS) {
     wheelScrolled = false
     wheelStarted = event.timeStamp
+    wheelFromIntroStart = introAtStart()
   }
   lastWheel = event.timeStamp
   const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? el.clientHeight : 1
@@ -416,6 +502,22 @@ function onWheel(event: WheelEvent) {
     slowest = Math.min(slowest, speed)
     if (rising >= RISES && event.deltaY < 0) wheelScrolled = false // a new swipe, up: it goes back
   }
+  if (wordsScroll() && event.deltaY > 0) {
+    event.preventDefault()
+    open()
+    frames.value?.scrollBy(event.deltaY * unit)
+    return
+  }
+  if (holdingIntro()) {
+    event.preventDefault()
+    return
+  }
+  if (event.deltaY < 0 && introAtStart()) {
+    if (event.cancelable) event.preventDefault()
+    if (wheelFromIntroStart) backToCover()
+    return
+  }
+  if (event.deltaY > 0) wheelFromIntroStart = false
   const onFrames = !!(event.target as Element | null)?.closest?.('.sequence')
   if (scrubbing() && !onFrames) {
     event.preventDefault()
@@ -458,6 +560,7 @@ function onTouchStart(event: TouchEvent) {
   touchY = event.touches.length === 1 ? event.touches[0].clientY : null
   touchFromTop = atTop()
   touchTop = touchFromTop ? touchY : null
+  touchFromIntroStart = introAtStart()
   touchStarted = performance.now()
   carried = false
   speed = 0
@@ -477,6 +580,25 @@ function onTouchEnd() {
 function onTouchMove(event: TouchEvent) {
   if (touchY === null || event.touches.length !== 1) return
   const y = event.touches[0].clientY
+  if (touchFromIntroStart && y - touchY > 30 && introAtStart()) {
+    if (event.cancelable) event.preventDefault()
+    backToCover()
+    touchY = y
+    return
+  }
+  if (wordsScroll() && touchY - y > 4) {
+    if (event.cancelable) event.preventDefault()
+    open()
+    frames.value?.scrollBy(touchY - y)
+    touchY = y
+    return
+  }
+  if (holdingIntro()) {
+    if (event.cancelable) event.preventDefault()
+    // (On the cover the finger is measured from where it came down: a slow swipe still adds up to open it.)
+    if (phase.value !== 'cover') touchY = y
+    return
+  }
   const onFrames = !!(event.target as Element | null)?.closest?.('.sequence')
   if (scrubbing() && !onFrames) {
     event.preventDefault()
@@ -560,12 +682,14 @@ onBeforeUnmount(() => {
 const replays = ref(0)
 function replay() {
   replays.value++
+  wordsFading.value = false
+  closingAll = false
   revealing.value = false
   handover.value = false
   phase.value = firstPhase()
   scroll.value?.scrollTo?.({ top: 0 })
 }
-const coverMode = computed(() => (phase.value === 'opening' ? 'opening' : phase.value === 'closing' ? 'closing' : 'idle'))
+const coverMode = computed(() => (phase.value === 'opening' || wordsFading.value ? 'opening' : phase.value === 'closing' ? 'closing' : 'idle'))
 const introMode = computed(() => (phase.value === 'intro-out' ? 'opening' : phase.value === 'intro-back' ? 'closing' : 'idle'))
 // The particles: one set from the start, so they never start again as one part gives way to the next. In
 // front of the intro's frames and of the cover, behind the open invitation; drifting steadily all along (a
@@ -594,7 +718,7 @@ defineExpose({ replay, close, phase, language })
       `frames-${config.design.ornate_style}-${config.design.ornate_variant}`,
       `frames-tone-${tone}`,
       ...customLook.classes,
-      { 'fonts-ready': fontsReady, 'on-scene': !!intro },
+      { 'fonts-ready': fontsReady, 'on-scene': !!intro, 'cover-first': coverFirst },
     ]"
     :style="{
       '--paper': config.design.background,
@@ -643,7 +767,7 @@ defineExpose({ replay, close, phase, language })
     <div ref="scroll" class="scroll" :class="{ still: !scrollable }" :style="{ '--space-top': config.design.space_top_px == null ? undefined : `${config.design.space_top_px}px`, '--space-bottom': config.design.space_bottom / 100 }" :inert="!shownInvitation || undefined">
       <div
         class="stage"
-        :class="{ revealing, leaving: phase === 'closing', hidden: !(phase === 'open' || phase === 'opening' || phase === 'closing' || handover) }"
+        :class="{ revealing, leaving: phase === 'closing' && !coverFirst, hidden: !(phase === 'open' || coverOverInvitation || handover) }"
         :lang="contentLanguage"
         :style="{ transformOrigin: zoomOrigin }" @animationend.self="revealing = false">
         <InviteCard
@@ -654,7 +778,7 @@ defineExpose({ replay, close, phase, language })
           :labels="contentLabels"
           :names-font="contentPairing.names"
           :text-font="contentPairing.text"
-          :active="phase === 'open' || phase === 'opening' || phase === 'closing' || handover"
+          :active="phase === 'open' || coverOverInvitation || handover"
           :settled="phase === 'open'"
           :slug="slug"
           :guest-name="guestNameShown"
@@ -669,7 +793,7 @@ defineExpose({ replay, close, phase, language })
          mouse moves, and a removed one would take those turns nowhere (see onWheel). -->
     <InviteCover
       v-if="hasCover"
-      v-show="phase !== 'open'"
+      v-show="coverFirst ? coverShown : phase !== 'open'"
       :config="config"
       :names="coverView"
       :guest-name="guestName"
@@ -680,7 +804,8 @@ defineExpose({ replay, close, phase, language })
       :lang="coverLanguage"
       :fonts-ready="fontsReady"
       :mode="coverMode"
-      :shown="phase !== 'intro' && phase !== 'intro-back'"
+      :blend="blend"
+      :shown="coverFirst ? coverShown : phase !== 'intro' && phase !== 'intro-back'"
       @open="open"
       @done="coverDone"
       @closed="coverClosed"
@@ -691,7 +816,7 @@ defineExpose({ replay, close, phase, language })
     <!-- The intro's frames, over everything but the controls. Kept (hidden) once past: a mouse wheel turned on
          and on stays aimed at where it started (the frames), so its scrolling still arrives here and is passed
          on (onWheel). -->
-    <InviteSequence v-if="intro" ref="frames" :data-screen="introScreen" v-show="introShown" :key="replays" :opening="intro" :mode="introMode" :labels="labels" @open="introStart" @fading="introFading" @done="introDone" @closed="introClosed" />
+    <InviteSequence v-if="intro" ref="frames" :data-screen="introScreen" v-show="introShown" :key="replays" :opening="intro" :mode="introMode" :labels="labels" @open="introStart" @fading="introFading" @done="introDone" @closed="introClosed" @start="introAtFirstFrame" />
     <!-- Top right, over the cover and the card: language, sound, and (once open) close. -->
     <div class="controls">
       <!-- Hidden while the part in front is locked to one language: it comes and goes as the close button does. -->
@@ -848,6 +973,11 @@ defineExpose({ replay, close, phase, language })
 /* Over the intro's frames (z-index 5), under the controls. */
 .ambient.over { z-index: 6; }
 .scroll { z-index: 1; }
+/* The cover first: the intro's frames under the cover (z-index 5), which opens onto them. */
+.cover-first > .sequence { z-index: 4; }
+/* Style "None" on the intro's first frame: the intro's own hint ("scroll down", or "tap") says how to go on, not
+   the cover's as well. */
+.cover-first > :deep(.cover.blend .hint) { visibility: hidden; }
 .scroll::-webkit-scrollbar { display: none; }
 .particles-enter-active { transition: opacity 1.6s ease 0.8s; }
 .particles-leave-active { transition: opacity 0.6s ease; }

@@ -689,6 +689,18 @@ class InviteTests(TempBankQrStorage, APITestCase):
                 self.assertEqual(self.save({"design": {"cover_title_font_km": value}}).status_code, 400)
         self.assertEqual(self.save({"design": {"cover_title_follow_km": "yes"}}).status_code, 400)
 
+    def test_the_cover_can_come_first_and_have_no_style_of_its_own(self):
+        keys = ("cover_first", "cover_blend", "style")
+        anim = lambda res: tuple(res.data["draft"]["animation"][k] for k in keys)
+        self.assertEqual(anim(self.client.get(self.url)), (False, False, "gatefold"))  # as before
+        res = self.save({"animation": {"cover_first": True, "cover_blend": True, "style": "fade"}}, revision=0)
+        self.assertEqual(anim(res), (True, True, "fade"))  # the style is kept for a version without "None"
+        for field, value in (("cover_first", "yes"), ("cover_blend", 1.5), ("style", "none")):
+            with self.subTest(field=field, value=value):
+                res = self.save({"animation": {field: value}})
+                self.assertEqual(res.status_code, 400)
+                self.assertIn(f"animation.{field}", res.data)
+
     def test_the_cover_can_go_without_its_border_and_move_its_lines_up_or_down(self):
         keys = ("cover_border", "cover_title_y_km", "cover_names_y_km", "cover_guest_y_en", "cover_hint_y_en")
         anim = lambda res: tuple(res.data["draft"]["animation"][k] for k in keys)

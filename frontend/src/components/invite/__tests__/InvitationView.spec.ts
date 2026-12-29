@@ -442,6 +442,218 @@ describe('InvitationView', () => {
     }
   })
 
+  describe('with the cover first, then the intro', () => {
+    const opening = (playback: 'autoplay' | 'scroll') => ({
+      7: {
+        id: 7, name: 'Curtain', playback, fps: 30, scroll_screens: 3, frame_count: 2, width: 9, height: 16,
+        frames_url: '/media/openings/x/f{n}.webp', background: null, left: null, right: null,
+      },
+    })
+    const coverFirst = (blend = false) => {
+      const c = config()
+      c.animation.intro = 7
+      c.animation.cover_first = true
+      c.animation.cover_blend = blend
+      return c
+    }
+    const shown = (el: { element: Element }) => (el.element as HTMLElement).style.display !== 'none'
+    type View = { phase: string }
+
+    it('starts on the cover, opens onto the intro, then the intro opens the invitation', async () => {
+      const wrapper = mount(InvitationView, { props: { config: coverFirst(), images: {}, event, openings: opening('autoplay') } })
+      await flushPromises()
+      const vm = wrapper.vm as unknown as View
+      const sequence = () => wrapper.get('.sequence')
+      expect(vm.phase).toBe('cover')
+      expect(shown(wrapper.get('.cover'))).toBe(true)
+      expect(shown(sequence())).toBe(true) // the intro under it, on its first frame (it comes after)
+      expect(wrapper.get('.invitation').classes()).toContain('cover-first')
+
+      await wrapper.get('.cover').trigger('click')
+      expect(vm.phase).toBe('opening')
+      expect(shown(sequence())).toBe(true) // under the cover as it opens
+      expect(wrapper.get('.stage').classes()).toContain('hidden') // not the invitation yet
+      vi.advanceTimersByTime(2600)
+      await nextTick()
+      expect(vm.phase).toBe('intro')
+      expect(shown(wrapper.get('.cover'))).toBe(false)
+
+      const intro = wrapper.getComponent({ name: 'InviteSequence' })
+      intro.vm.$emit('open')
+      intro.vm.$emit('fading')
+      await nextTick()
+      expect(wrapper.get('.stage').classes()).not.toContain('hidden') // the frames dissolve into the invitation
+      intro.vm.$emit('done')
+      await nextTick()
+      expect(vm.phase).toBe('open')
+      expect(shown(wrapper.get('.cover'))).toBe(false)
+      expect(wrapper.emitted('opened')).toHaveLength(1)
+    })
+
+    it('closes back to the start: the intro plays back, then the cover closes over it', async () => {
+      const wrapper = mount(InvitationView, { props: { config: coverFirst(), images: {}, event, openings: opening('autoplay'), startOpen: true } })
+      await flushPromises()
+      const vm = wrapper.vm as unknown as View
+      await wrapper.get('button.close').trigger('click')
+      expect(vm.phase).toBe('intro-back')
+      wrapper.getComponent({ name: 'InviteSequence' }).vm.$emit('closed')
+      await nextTick()
+      expect(vm.phase).toBe('closing')
+      expect(wrapper.get('.cover').classes()).toContain('closing')
+      expect(wrapper.get('.stage').classes()).not.toContain('leaving') // over the intro, not the invitation
+      vi.advanceTimersByTime(2600)
+      await nextTick()
+      expect(vm.phase).toBe('cover')
+    })
+
+    it('goes back from the top of the invitation into the intro, not to the cover', async () => {
+      const wrapper = mount(InvitationView, { props: { config: coverFirst(), images: {}, event, openings: opening('autoplay'), startOpen: true } })
+      await flushPromises()
+      const vm = wrapper.vm as unknown as View
+      wrapper.get('.invitation').element.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true }))
+      await nextTick()
+      expect(vm.phase).toBe('intro-back')
+      wrapper.getComponent({ name: 'InviteSequence' }).vm.$emit('closed')
+      await nextTick()
+      expect(vm.phase).toBe('intro') // and stays in it
+    })
+
+    it('with style "None", brings its words back on the first frame once the intro has played back', async () => {
+      const wrapper = mount(InvitationView, { props: { config: coverFirst(true), images: {}, event, openings: opening('autoplay'), startOpen: true } })
+      await flushPromises()
+      const vm = wrapper.vm as unknown as View
+      wrapper.get('.invitation').element.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true }))
+      await nextTick()
+      expect(vm.phase).toBe('intro-back')
+      wrapper.getComponent({ name: 'InviteSequence' }).vm.$emit('closed') // on its first frame
+      await nextTick()
+      expect(vm.phase).toBe('closing')
+      expect(wrapper.get('.cover').classes()).toContain('closing') // the words fading in
+      vi.advanceTimersByTime(750)
+      await nextTick()
+      expect(vm.phase).toBe('cover')
+    })
+
+    it('goes back to the cover with a scroll up at the very start of the intro, not one that only brought it there', async () => {
+      for (const playback of ['scroll', 'autoplay'] as const) {
+        const wrapper = mount(InvitationView, { props: { config: coverFirst(), images: {}, event, openings: opening(playback) } })
+        await flushPromises()
+        const vm = wrapper.vm as unknown as View
+        await wrapper.get('.cover').trigger('click')
+        vi.advanceTimersByTime(2600) // the cover open, the intro in front
+        await nextTick()
+        expect(vm.phase).toBe('intro')
+        const wheel = (deltaY: number) => wrapper.get('.sequence').element.dispatchEvent(new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true }))
+        wheel(-120) // still settling: the scroll that may have opened it
+        await nextTick()
+        expect(vm.phase).toBe('intro')
+        vi.advanceTimersByTime(1100)
+        vi.setSystemTime(Date.now() + 1000) // a fresh turn of the wheel
+        wheel(-120)
+        await nextTick()
+        expect(vm.phase, playback).toBe('closing')
+        vi.advanceTimersByTime(2600)
+        await nextTick()
+        expect(vm.phase, playback).toBe('cover')
+        wrapper.unmount()
+      }
+    })
+
+    it('with style "None", puts the words on the intro, fades them out, then a tap plays it', async () => {
+      const wrapper = mount(InvitationView, { props: { config: coverFirst(true), images: {}, event, openings: opening('autoplay') } })
+      await flushPromises()
+      const vm = wrapper.vm as unknown as View
+      expect(wrapper.get('.cover').classes()).toEqual(expect.arrayContaining(['blend', 'style-fade']))
+      expect(shown(wrapper.get('.sequence'))).toBe(true) // its frame under the words
+      await wrapper.get('.cover').trigger('click')
+      expect(vm.phase).toBe('opening') // the words fading, the intro not begun
+      expect(wrapper.get('.cover').classes()).toContain('opening')
+      vi.advanceTimersByTime(750)
+      await nextTick()
+      expect(vm.phase).toBe('intro-out') // gone: it plays
+      expect(shown(wrapper.get('.cover'))).toBe(false)
+    })
+
+    it('with style "None" and a scroll intro, a scroll fades the words out as it plays the frames, and they fade in again at its first frame', async () => {
+      const scrollBy = vi.fn()
+      Object.defineProperty(HTMLElement.prototype, 'scrollBy', { value: scrollBy, configurable: true, writable: true })
+      try {
+        const wrapper = mount(InvitationView, { props: { config: coverFirst(true), images: {}, event, openings: opening('scroll') } })
+        await flushPromises()
+        const vm = wrapper.vm as unknown as View
+        wrapper.get('.cover').element.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }))
+        await nextTick()
+        expect(vm.phase).toBe('intro')
+        expect(wrapper.get('.cover').classes()).toContain('opening') // the words fading over the frames
+        expect(scrollBy).toHaveBeenCalledWith({ top: 120 }) // which follow the scroll at once
+        vi.advanceTimersByTime(1100)
+        await nextTick()
+        expect(shown(wrapper.get('.cover'))).toBe(false)
+        // Scrolled back to its first frame: the words fade in again by themselves.
+        wrapper.getComponent({ name: 'InviteSequence' }).vm.$emit('start')
+        await nextTick()
+        expect(vm.phase).toBe('closing')
+        expect(wrapper.get('.cover').classes()).toContain('closing')
+        vi.advanceTimersByTime(750)
+        await nextTick()
+        expect(vm.phase).toBe('cover')
+      } finally {
+        delete (HTMLElement.prototype as { scrollBy?: unknown }).scrollBy
+      }
+    })
+
+    it('with style "None" and a scroll intro, a slow swipe up on the words adds up and starts the intro', async () => {
+      const scrollBy = vi.fn()
+      Object.defineProperty(HTMLElement.prototype, 'scrollBy', { value: scrollBy, configurable: true, writable: true })
+      try {
+        const wrapper = mount(InvitationView, { props: { config: coverFirst(true), images: {}, event, openings: opening('scroll') } })
+        await flushPromises()
+        const vm = wrapper.vm as unknown as View
+        const touch = (type: string, y: number) => {
+          const e = new Event(type, { bubbles: true, cancelable: true })
+          Object.defineProperty(e, 'touches', { value: type === 'touchend' ? [] : [{ clientY: y }] })
+          wrapper.get('.cover').element.dispatchEvent(e)
+        }
+        touch('touchstart', 400)
+        for (let y = 398; y >= 390; y -= 2) touch('touchmove', y) // 2px at a time
+        await nextTick()
+        expect(vm.phase).toBe('intro') // the words fading, the intro begun
+        expect(wrapper.get('.cover').classes()).toContain('opening')
+      } finally {
+        delete (HTMLElement.prototype as { scrollBy?: unknown }).scrollBy
+      }
+    })
+
+    it('has a cover of another style wait for a scroll begun at the first frame', async () => {
+      const wrapper = mount(InvitationView, { props: { config: coverFirst(), images: {}, event, openings: opening('scroll') } })
+      await flushPromises()
+      const vm = wrapper.vm as unknown as View
+      await wrapper.get('.cover').trigger('click')
+      vi.advanceTimersByTime(2600)
+      await nextTick()
+      wrapper.getComponent({ name: 'InviteSequence' }).vm.$emit('start')
+      await nextTick()
+      expect(vm.phase).toBe('intro') // (it closes over the frames: only on a fresh scroll up)
+    })
+
+    it('plays as before without an intro, or with the order not swapped', async () => {
+      const noIntro = config()
+      noIntro.animation.cover_first = true
+      noIntro.animation.cover_blend = true
+      const alone = mount(InvitationView, { props: { config: noIntro, images: {}, event } })
+      expect((alone.vm as unknown as View).phase).toBe('cover')
+      expect(alone.get('.cover').classes()).not.toContain('blend') // nothing to blend into
+      expect(alone.get('.invitation').classes()).not.toContain('cover-first')
+      const usual = config()
+      usual.animation.intro = 7
+      const wrapper = mount(InvitationView, { props: { config: usual, images: {}, event, openings: opening('autoplay') } })
+      expect((wrapper.vm as unknown as View).phase).toBe('intro')
+      wrapper.get('.sequence').element.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true }))
+      await nextTick()
+      expect((wrapper.vm as unknown as View).phase).toBe('intro') // nothing before it
+    })
+  })
+
   it('has no close button when the opening is turned off', () => {
     const c = config()
     c.animation.enabled = false

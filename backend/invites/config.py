@@ -340,6 +340,11 @@ SCHEMA = {
         "cover_language_lock": ("", _choice(("",) + LANGUAGES)),
         # The cover's border and its ornaments (the invitation's frame style), or a plain cover.
         "cover_border": (True, _bool),
+        # With an intro animation too: the cover first, then the intro (else the intro first, as before).
+        "cover_first": (False, _bool),
+        # Opening style "None": the cover drawn without a background of its own, its words on the intro's frame
+        # (with an intro; style stays one of OPENING_STYLES, so a version before it plays that one instead).
+        "cover_blend": (False, _bool),
         # How far each line of the cover moves up (minus) or down, in % of the cover's height: the heading, the
         # couple's names, the guest lines and "tap to open"; per language, as the words differ in each.
         "cover_title_y_km": (0, _number(-50, 50)),

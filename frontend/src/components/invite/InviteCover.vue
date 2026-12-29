@@ -32,6 +32,9 @@ const props = defineProps<{
   mode: 'idle' | 'opening' | 'closing'
   /** Whether it can be seen (false while an intro's frames still cover it): its decoration fades in once it is. */
   shown?: boolean
+  /** Opening style "None" (animation.cover_blend, with an intro): no background of its own, its words on the
+   * intro's frame; its words alone fade out and in (BLEND_MS). */
+  blend?: boolean
 }>()
 const emit = defineEmits<{ open: []; done: []; closed: [] }>()
 
@@ -40,6 +43,8 @@ const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduce
 // closes: the doors are gone well before the end of their swing, so the card is ready sooner.
 const OPEN_DURATION = { gatefold: 1850, envelope: 2300, fade: 1500 } as const
 const CLOSE_DURATION = { gatefold: 2300, envelope: 2300, fade: 1500 } as const
+// Style "None": its words alone fade out or in, smoothly (BLEND_MS: .cover.blend's animations, below).
+const BLEND_MS = 700
 
 const anim = computed(() => props.config.animation)
 // The heading at the top: the organizer's words, or the default; its size per language; its font (a font
@@ -78,8 +83,11 @@ watch(
   },
   { immediate: true },
 )
-const style = computed(() => (reduced ? 'reduced' : anim.value.style))
-const coverImage = computed(() => (anim.value.cover_image != null ? props.images[String(anim.value.cover_image)] : null))
+// The style played: the organizer's, or (style "None") the fade, on the words alone.
+const playedStyle = computed(() => (props.blend ? 'fade' : anim.value.style))
+const style = computed(() => (reduced ? 'reduced' : playedStyle.value))
+// (Not with style "None": the cover picture would hide the intro's frame.)
+const coverImage = computed(() => (anim.value.cover_image != null && !props.blend ? props.images[String(anim.value.cover_image)] : null))
 const coverDecor = computed(() => (anim.value.cover_decor != null ? props.images[String(anim.value.cover_decor)] ?? null : null))
 // The decoration fades in once it has loaded (a new one chosen in the editor fades in again).
 const decorLoaded = ref(false)
@@ -128,7 +136,7 @@ watch(
   (mode) => {
     clearTimeout(timer)
     if (mode === 'idle') return
-    const ms = reduced ? 450 : (mode === 'opening' ? OPEN_DURATION : CLOSE_DURATION)[anim.value.style]
+    const ms = reduced ? 450 : props.blend ? BLEND_MS : (mode === 'opening' ? OPEN_DURATION : CLOSE_DURATION)[playedStyle.value]
     timer = setTimeout(() => (mode === 'opening' ? emit('done') : emit('closed')), ms)
   },
   { immediate: true },
@@ -174,7 +182,7 @@ function onKey(e: KeyboardEvent) {
   <div
     ref="root"
     class="cover"
-    :class="[`style-${style}`, { opening: mode === 'opening', closing: mode === 'closing', 'no-emblem': anim.emblem === 'none' }]"
+    :class="[`style-${style}`, { opening: mode === 'opening', closing: mode === 'closing', 'no-emblem': anim.emblem === 'none', blend }]"
     :style="{
       '--flap-tip': flapTip != null ? `${flapTip}px` : undefined,
       '--cover': anim.cover_color,
@@ -314,6 +322,14 @@ function onKey(e: KeyboardEvent) {
 .leaf-right { left: calc(50% - 1px); transform-origin: right center; }
 .panel { position: absolute; inset: 0; overflow: hidden; backface-visibility: hidden; }
 .face { position: absolute; inset: 0; background: var(--cover); }
+/* Style "None": no cover of its own, its words on the intro's frame behind (and no paper texture). */
+.cover.blend .face { background: transparent; }
+.cover.blend .texture { display: none; }
+/* Its words fade out (and in again) as one, gently: no flare, no zoom (BLEND_MS). */
+.cover.blend.opening:not(.style-reduced) { animation: words-fade 0.7s ease-in-out forwards; }
+.cover.blend.closing:not(.style-reduced) { animation: words-fade 0.7s ease-in-out reverse both; }
+.cover.blend.opening .seal, .cover.blend.closing .seal { animation: none; }
+@keyframes words-fade { to { opacity: 0; } }
 .leaf-left .face { right: auto; width: 100cqi; }
 .leaf-right .face { left: auto; width: 100cqi; }
 

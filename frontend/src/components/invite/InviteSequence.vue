@@ -28,7 +28,7 @@ const props = defineProps<{
   labels: InviteLabels
 }>()
 // `fading`: the frames start dissolving into the end scene (the page under them can start coming in).
-const emit = defineEmits<{ open: []; fading: []; done: []; closed: [] }>()
+const emit = defineEmits<{ open: []; fading: []; done: []; closed: []; start: [] }>()
 
 const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
 const count = computed(() => Math.max(1, props.opening.frame_count))
@@ -253,6 +253,7 @@ function fit() {
 // Scroll: progress through the spacer below the sticky canvas.
 const scroller = ref<HTMLElement | null>(null)
 let opened = false
+let atFirst = true // scrolled to its first frame (where it starts)
 function onScroll() {
   const el = scroller.value
   if (!el || props.mode !== 'idle') return
@@ -260,6 +261,8 @@ function onScroll() {
   // Within a pixel of the top counts as the start (a scaled preview may rest a fraction of one down).
   const progress = room > 0 ? (el.scrollTop <= 1 ? 0 : el.scrollTop / room) : 1
   quietHint()
+  if (progress <= 0 && !atFirst) emit('start') // scrolled back to its first frame
+  atFirst = progress <= 0
   if (looping) {
     if (progress > 0) handOver(onScroll) // the frames follow from where the scroll is by then
     return
@@ -376,7 +379,12 @@ async function showEnd() {
 function scrollBy(dy: number) {
   scroller.value?.scrollBy({ top: dy })
 }
-defineExpose({ showEnd, scrollBy })
+/** At its very start, waiting (a scroll one at its top, a tap one not yet tapped): going back from here leaves it. */
+function atBeginning(): boolean {
+  if (props.mode !== 'idle') return false
+  return scrolls.value ? (scroller.value?.scrollTop ?? 0) <= 1 : true
+}
+defineExpose({ showEnd, scrollBy, atBeginning })
 
 // The hint ("scroll down to open") shows until the guest scrolls; it comes back when they stop part-way
 // (HINT_BACK_MS still), and when they come back into the frames from the invitation (showEnd).
