@@ -10,6 +10,7 @@ import AppDatePicker from '@/components/AppDatePicker.vue'
 import AppDialog from '@/components/AppDialog.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import AppSelect from '@/components/AppSelect.vue'
+import AppInputIcon from '@/components/AppInputIcon.vue'
 import AppSkeleton from '@/components/AppSkeleton.vue'
 import AppTooltip from '@/components/AppTooltip.vue'
 import {
@@ -635,7 +636,7 @@ function replaySide() {
               <!-- The intro animation from the library: it plays first, before the cover (or the invitation). Its own
                    dark panel, as is the cover's below. -->
               <div class="opening-panel theme-dark stack">
-              <label>{{ t('invite.introAnimation') }} <AppSelect v-model="introChoice" :options="introOptions" /></label>
+              <label>{{ t('invite.introAnimation') }} <AppSelect v-model="introChoice" icon="film" :options="introOptions" /></label>
               <template v-if="hasIntro">
                 <p class="muted small">{{ t('invite.introHint') }}</p>
                 <!-- The see-through card on its end scene. -->
@@ -662,7 +663,7 @@ function replaySide() {
               <label class="check"><input v-model="draft.animation.enabled" type="checkbox" />{{ t('invite.openingOn') }}</label>
               <template v-if="draft.animation.enabled">
                 <!-- The cover in both languages (guests switch), or locked to one (the opened invitation has its own). -->
-                <label>{{ t('invite.coverLanguageLock') }} <AppSelect v-model="coverLanguageLock" :options="languageLockOptions" /></label>
+                <label>{{ t('invite.coverLanguageLock') }} <AppSelect v-model="coverLanguageLock" icon="globe" :options="languageLockOptions" /></label>
                 <p v-if="draft.animation.cover_language_lock" class="muted small">{{ t('invite.coverLanguageLockHint') }}</p>
                 <!-- The cover's words, heading size and font are written per language: these tabs are Content's (the
                      preview follows them); hidden while the cover is locked to one language, which they then are in. -->
@@ -680,9 +681,9 @@ function replaySide() {
                   </button>
                 </div>
                 <!-- The heading at the top of the closed cover: its words and font, in the cover's language. -->
-                <label>{{ t('invite.coverTitle') }} <input v-model="coverWords.cover_title" maxlength="80" :placeholder="coverDefaults.invitation" /></label>
-                <label>{{ t('invite.coverTitleFont') }} <AppSelect v-model="coverTitleFont" :options="coverTitleFontOptions" /></label>
-                <label>{{ t('invite.openingStyle') }} <AppSelect v-model="draft.animation.style" :options="openingOptions" /></label>
+                <label>{{ t('invite.coverTitle') }} <AppInputIcon icon="edit"><input v-model="coverWords.cover_title" maxlength="80" :placeholder="coverDefaults.invitation" /></AppInputIcon></label>
+                <label>{{ t('invite.coverTitleFont') }} <AppSelect v-model="coverTitleFont" icon="type" :options="coverTitleFontOptions" /></label>
+                <label>{{ t('invite.openingStyle') }} <AppSelect v-model="draft.animation.style" icon="mail" :options="openingOptions" /></label>
                 <label class="color">
                   {{ t('invite.coverColor') }}
                   <span class="row"><input v-model="draft.animation.cover_color" type="color" /><input v-model.lazy="draft.animation.cover_color" class="hex" maxlength="7" /></span>
@@ -709,7 +710,7 @@ function replaySide() {
                     @clear="draft.animation.cover_guest_card = null"
                   />
                   <template v-if="draft.animation.cover_guest_card != null">
-                    <label>{{ t('invite.guestCardTone') }} <AppSelect v-model="draft.animation.cover_guest_card_tone" :options="guestCardToneOptions" /></label>
+                    <label>{{ t('invite.guestCardTone') }} <AppSelect v-model="draft.animation.cover_guest_card_tone" icon="palette" :options="guestCardToneOptions" /></label>
                     <label>
                       {{ t('invite.guestCardSize', { n: draft.animation.cover_guest_card_size }) }}
                       <input v-model.number="draft.animation.cover_guest_card_size" type="range" min="40" max="100" step="5" class="volume" />
@@ -753,7 +754,7 @@ function replaySide() {
                   @clear="draft.animation.cover_decor = null"
                 />
                 <p class="muted small">{{ t('invite.coverDecorHint') }}</p>
-                <label>{{ t('invite.emblem') }} <AppSelect v-model="draft.animation.emblem" :options="emblemOptions" /></label>
+                <label>{{ t('invite.emblem') }} <AppSelect v-model="draft.animation.emblem" icon="award" :options="emblemOptions" /></label>
                 <InviteImagePicker
                   v-if="draft.animation.emblem === 'image'"
                   :label="t('invite.emblemImage')"
@@ -806,7 +807,7 @@ function replaySide() {
                 </template>
               </template>
               <!-- How the words and pictures come in as guests scroll (with or without an opening). -->
-              <label>{{ t('invite.revealEffect') }} <AppSelect v-model="draft.design.reveal_effect" :options="revealOptions" /></label>
+              <label>{{ t('invite.revealEffect') }} <AppSelect v-model="draft.design.reveal_effect" icon="sparkles" :options="revealOptions" /></label>
               <label class="check"><input v-model="draft.design.reveal_sequence" type="checkbox" />{{ t('invite.revealSequence') }}</label>
             </div>
           </details>
@@ -842,12 +843,12 @@ function replaySide() {
                   <span class="row"><input v-model="draft.design.accent" type="color" /><input v-model.lazy="draft.design.accent" class="hex" maxlength="7" /></span>
                 </label>
               </div>
-              <label>{{ t('invite.font') }} <AppSelect v-model="draft.design.font" :options="fontOptions" /></label>
+              <label>{{ t('invite.font') }} <AppSelect v-model="draft.design.font" icon="type" :options="fontOptions" /></label>
               <label>
                 {{ t('invite.namesSize', { n: draft.design.names_size }) }}
                 <input v-model.number="draft.design.names_size" type="range" min="60" max="160" step="5" class="volume" />
               </label>
-              <label>{{ t('invite.cardStyle') }} <AppSelect v-model="draft.design.card_style" :options="cardOptions" /></label>
+              <label>{{ t('invite.cardStyle') }} <AppSelect v-model="draft.design.card_style" icon="layers" :options="cardOptions" /></label>
               <fieldset class="checks">
                 <legend>{{ t('invite.decorations') }}</legend>
                 <label class="check"><input v-model="draft.design.gold_border" type="checkbox" />{{ t('invite.goldBorder') }}</label>
@@ -876,11 +877,11 @@ function replaySide() {
               </label>
               <fieldset class="checks">
                 <legend>{{ t('invite.ornateFrames') }}</legend>
-                <label class="full-row">{{ t('invite.ornateStyle') }} <AppSelect v-model="draft.design.ornate_style" :options="ornateStyleOptions" /></label>
+                <label class="full-row">{{ t('invite.ornateStyle') }} <AppSelect v-model="draft.design.ornate_style" icon="frame" :options="ornateStyleOptions" /></label>
                 <!-- Design and tone side by side. -->
                 <div v-if="STYLES_WITH_VARIANTS.includes(draft.design.ornate_style)" class="full-row pair">
-                  <label>{{ t('invite.ornateVariant') }} <AppSelect v-model="draft.design.ornate_variant" :options="ornateVariantOptions" /></label>
-                  <label>{{ t('invite.ornateTone') }} <AppSelect v-model="ornateTone" :options="ornateToneOptions" /></label>
+                  <label>{{ t('invite.ornateVariant') }} <AppSelect v-model="draft.design.ornate_variant" icon="image" :options="ornateVariantOptions" /></label>
+                  <label>{{ t('invite.ornateTone') }} <AppSelect v-model="ornateTone" icon="palette" :options="ornateToneOptions" /></label>
                 </div>
                 <!-- Custom design: the organizer's own SVG drawings; pieces left empty keep design A's. -->
                 <div v-if="STYLES_WITH_VARIANTS.includes(draft.design.ornate_style) && draft.design.ornate_variant === 'custom'" class="full-row custom-ornaments">
@@ -934,22 +935,22 @@ function replaySide() {
                   {{ t(`invite.languages.${l}`) }}
                 </button>
               </div>
-              <label>{{ t('invite.language') }} <AppSelect v-model="draft.content.language" :options="languageOptions" /></label>
+              <label>{{ t('invite.language') }} <AppSelect v-model="draft.content.language" icon="globe" :options="languageOptions" /></label>
               <!-- The opened invitation in both languages (guests switch), or locked to one (the cover has its own). -->
-              <label>{{ t('invite.languageLock') }} <AppSelect v-model="contentLanguageLock" :options="languageLockOptions" /></label>
+              <label>{{ t('invite.languageLock') }} <AppSelect v-model="contentLanguageLock" icon="globe" :options="languageLockOptions" /></label>
               <p v-if="draft.content.language_lock" class="muted small">{{ t('invite.languageLockHint') }}</p>
               <div class="row two">
-                <label class="grow">{{ birthday ? own('name') : t('invite.groom') }} <input v-model="words.partner1" maxlength="80" :placeholder="otherWords.partner1" /></label>
+                <label class="grow">{{ birthday ? own('name') : t('invite.groom') }} <AppInputIcon icon="user"><input v-model="words.partner1" maxlength="80" :placeholder="otherWords.partner1" /></AppInputIcon></label>
                 <label class="grow">{{ birthday ? own('milestone') : t('invite.bride') }}
-                  <input v-model="words.partner2" maxlength="80" :placeholder="otherWords.partner2 || (birthday ? own('milestonePlaceholder') : '')" /></label>
+                  <AppInputIcon icon="user"><input v-model="words.partner2" maxlength="80" :placeholder="otherWords.partner2 || (birthday ? own('milestonePlaceholder') : '')" /></AppInputIcon></label>
               </div>
               <!-- A big faint number behind the names on the cover and card (the same in both languages). -->
               <div class="row two">
-                <label class="grow">{{ t('invite.backdropNumber') }} <input v-model="draft.content.backdrop_number" maxlength="4" placeholder="10" /></label>
-                <label class="grow">{{ t('invite.backdropSuffix') }} <input v-model="draft.content.backdrop_suffix" maxlength="4" placeholder="th" /></label>
+                <label class="grow">{{ t('invite.backdropNumber') }} <AppInputIcon icon="hash"><input v-model="draft.content.backdrop_number" maxlength="4" placeholder="10" /></AppInputIcon></label>
+                <label class="grow">{{ t('invite.backdropSuffix') }} <AppInputIcon icon="type"><input v-model="draft.content.backdrop_suffix" maxlength="4" placeholder="th" /></AppInputIcon></label>
               </div>
               <p class="muted small">{{ t('invite.backdropHint') }}</p>
-              <label>{{ t('invite.titleField') }} <input v-model="words.title" maxlength="120" :placeholder="defaults.defaultTitle" /></label>
+              <label>{{ t('invite.titleField') }} <AppInputIcon icon="edit"><input v-model="words.title" maxlength="120" :placeholder="defaults.defaultTitle" /></AppInputIcon></label>
               <label>
                 {{ t('invite.greeting') }}
                 <textarea v-model="words.greeting" rows="3" maxlength="200" :placeholder="defaults.defaultGreeting" />
@@ -975,14 +976,15 @@ function replaySide() {
                     @pick="upload($event, slot === 0 ? 'bank0' : 'bank1')"
                     @clear="removeBankQr(slot)"
                   />
-                  <input
-                    v-if="draft.content.bank_qrs[slot]"
-                    v-model="draft.content.bank_qrs[slot].label"
-                    maxlength="80"
-                    :disabled="bankQrsReadOnly"
-                    :aria-label="t('invite.bankLabel')"
-                    :placeholder="t('invite.bankLabelPlaceholder')"
-                  />
+                  <AppInputIcon v-if="draft.content.bank_qrs[slot]" icon="gift">
+                    <input
+                      v-model="draft.content.bank_qrs[slot].label"
+                      maxlength="80"
+                      :disabled="bankQrsReadOnly"
+                      :aria-label="t('invite.bankLabel')"
+                      :placeholder="t('invite.bankLabelPlaceholder')"
+                    />
+                  </AppInputIcon>
                   <p v-if="bankAccount(draft.content.bank_qrs[slot])" class="small bank-account">
                     <AppIcon name="shield" :size="14" /> {{ t('invite.bankAccount', { name: bankAccount(draft.content.bank_qrs[slot]) }) }}
                   </p>
@@ -1051,7 +1053,7 @@ function replaySide() {
                   {{ t(`invite.languages.${l}`) }}
                 </button>
               </div>
-              <label>{{ t('invite.routeStyle') }} <AppSelect v-model="draft.design.route_style" :options="routeOptions" /></label>
+              <label>{{ t('invite.routeStyle') }} <AppSelect v-model="draft.design.route_style" icon="route" :options="routeOptions" /></label>
               <p v-if="!draft.content.timeline.length" class="muted small">{{ birthday ? own('programmeEmpty') : t('invite.programmeEmpty') }}</p>
               <!-- A part of the day (e.g. Morning): its place and map, then its moments. -->
               <div v-for="(part, p) in draft.content.timeline" :key="p" class="part-edit">
@@ -1065,15 +1067,15 @@ function replaySide() {
                 <div class="row two">
                   <label class="grow">
                     {{ t('invite.partTitle') }}
-                    <input v-model="part.text[editLang].title" maxlength="120" :placeholder="part.text[otherLang].title || t('invite.partTitlePlaceholder')" />
+                    <AppInputIcon icon="edit"><input v-model="part.text[editLang].title" maxlength="120" :placeholder="part.text[otherLang].title || t('invite.partTitlePlaceholder')" /></AppInputIcon>
                   </label>
                   <label class="grow">{{ t('invite.momentDate') }} <AppDatePicker v-model="part.date" /></label>
                 </div>
-                <label>{{ t('invite.momentPlace') }} <input v-model="part.text[editLang].place" maxlength="200" :placeholder="part.text[otherLang].place" /></label>
-                <label>{{ t('invite.address') }} <input v-model="part.text[editLang].address" maxlength="300" :placeholder="part.text[otherLang].address" /></label>
+                <label>{{ t('invite.momentPlace') }} <AppInputIcon icon="building"><input v-model="part.text[editLang].place" maxlength="200" :placeholder="part.text[otherLang].place" /></AppInputIcon></label>
+                <label>{{ t('invite.address') }} <AppInputIcon icon="map-pin"><input v-model="part.text[editLang].address" maxlength="300" :placeholder="part.text[otherLang].address" /></AppInputIcon></label>
                 <label>
                   {{ t('invite.mapsUrl') }}
-                  <input v-model.trim="part.maps_url" type="url" inputmode="url" placeholder="https://maps.app.goo.gl/…" />
+                  <AppInputIcon icon="link"><input v-model.trim="part.maps_url" type="url" inputmode="url" placeholder="https://maps.app.goo.gl/…" /></AppInputIcon>
                   <span class="field-error" v-if="fieldErrors[`content.timeline.${p}.maps_url`]">{{ fieldErrors[`content.timeline.${p}.maps_url`] }}</span>
                   <span v-else class="muted small">{{ t('invite.partMapHint') }}</span>
                 </label>
@@ -1110,7 +1112,7 @@ function replaySide() {
           <details class="section card" open>
             <summary><AppIcon name="music" :size="16" />{{ t('invite.sound') }}</summary>
             <div class="stack">
-              <label>{{ t('invite.music') }} <AppSelect v-model="draft.audio.music" :options="musicOptions" /></label>
+              <label>{{ t('invite.music') }} <AppSelect v-model="draft.audio.music" icon="music" :options="musicOptions" /></label>
               <div v-if="draft.audio.music === 'upload'" class="song">
                 <audio v-if="imageUrl(draft.audio.music_file)" :src="imageUrl(draft.audio.music_file)!" controls preload="none" class="song-player" />
                 <p v-else class="muted small">{{ t('invite.noSong') }}</p>
