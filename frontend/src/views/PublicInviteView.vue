@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
+import { useRoute } from 'vue-router'
 import type { ApiPublicInvite } from '@/api/types'
 import InvitationView from '@/components/invite/InvitationView.vue'
 import InviteLoader from '@/components/invite/InviteLoader.vue'
-import { viewIn, withDefaults as fillDefaults } from '@/invite/config'
+import { BOOT_NEUTRAL, paintBrowser, restoreBrowser } from '@/invite/browserColor'
+import { FEATURES, openingLanguage, viewIn, withDefaults as fillDefaults, type Feature } from '@/invite/config'
 import { inviteLabels } from '@/invite/labels'
 import { fetchInvite, firstAssets, forget, isNotFound, preloadImage, readSaved, save } from '@/invite/load'
 
@@ -12,11 +14,46 @@ const props = defineProps<{ slug: string }>()
 
 const invite = ref<ApiPublicInvite | null>(null)
 const state = ref<'loading' | 'ready' | 'missing' | 'error'>('loading')
+// The guest's name for the cover, from the link: ?guest_name_en=...&guest_name_kh=... (first value, trimmed,
+// at most 80 characters; shown as text, never as markup).
+const route = useRoute()
+const fromQuery = (key: string) => {
+  const raw = route?.query[key] // no router (tests): no name
+  const value = Array.isArray(raw) ? raw[0] : raw
+  return typeof value === 'string' ? value.trim().slice(0, 80) : ''
+}
+const guestName = computed(() => ({ en: fromQuery('guest_name_en'), km: fromQuery('guest_name_kh') }))
+// Opened at one of its functions, from a link or printed QR code: ?to=photos (or rsvp, wishes, outfit).
+const jumpTo = computed(() => {
+  const to = fromQuery('to')
+  return (FEATURES as readonly string[]).includes(to) ? (to as Feature) : null
+})
 const config = computed(() => (invite.value ? fillDefaults(invite.value) : null))
+// The intro animation it plays (animation.intro), by id as InvitationView takes it.
+const openings = computed(() => (invite.value?.opening ? { [String(invite.value.opening.id)]: invite.value.opening } : null))
 // Before the invitation arrives (and on the not-found page) there is no invite language: use the browser's.
 const fallbackLabels = inviteLabels(navigator.language?.startsWith('km') ? 'km' : 'en')
-// The loader takes the cover's color when this invitation was seen before (as index.html's does).
-const savedCover = readSaved(props.slug)?.animation?.cover_color
+// The loader takes the cover's color: saved when this invitation was seen before, else what index.html's
+// boot script fetched, else (set in load) the invitation's own once it arrives. Neutral until then.
+const PLACEHOLDER_RED = '#6e1423'
+const coverColor = ref<string | undefined>(readSaved(props.slug)?.animation?.cover_color || document.documentElement.dataset.inviteCover)
+// Whether the invitation is open (its page shows) or still on its cover.
+const opened = ref(false)
+// The phone browser's bars and the page behind everything (src/invite/browserColor.ts): the cover's color
+// while loading and on the cover, the invitation's background once open.
+const barColor = computed(() => {
+  if (state.value === 'missing' || state.value === 'error') return PLACEHOLDER_RED
+  // No cover (an intro, or nothing, before the invitation): its background colour all along.
+  if (state.value === 'ready' && config.value) return opened.value || !config.value.animation.enabled ? config.value.design.background : config.value.animation.cover_color
+  return coverColor.value ?? BOOT_NEUTRAL
+})
+watchEffect(() => paintBrowser(barColor.value))
+onBeforeUnmount(restoreBrowser)
+// No elastic bounce of the whole page on a phone (a swipe on the cover or the intro would bounce it, and the
+// phone would hold on to the next swipe until it settled); as it was again on leaving.
+const pageRoots = () => [document.documentElement, document.body]
+onMounted(() => pageRoots().forEach((el) => el.style.setProperty('overscroll-behavior', 'none')))
+onBeforeUnmount(() => pageRoots().forEach((el) => el.style.removeProperty('overscroll-behavior')))
 
 // Progress for the loader: each step has a share of the ring. While a step runs, the ring creeps toward
 // the end of its share, so it always moves; when it finishes, the ring catches up.
@@ -50,13 +87,14 @@ async function prepare(data: ApiPublicInvite) {
 
 function show(data: ApiPublicInvite) {
   invite.value = data
-  state.value = 'ready'
   const config = fillDefaults(data)
-  const language = config.content.language
+  opened.value = !config.animation.enabled // no cover: it starts open
+  state.value = 'ready'
+  const language = openingLanguage(config)
   const labels = inviteLabels(language, config.template)
   const view = viewIn(config, language)
-  // A birthday's second line is a milestone ("1st birthday"), not a second name.
-  const names = config.template === 'birthday' ? view.partner1 : [view.partner1, view.partner2].filter(Boolean).join(' & ')
+  // A birthday's or party's second line is a milestone or subtitle, not a second name.
+  const names = config.template !== 'classic' ? view.partner1 : [view.partner1, view.partner2].filter(Boolean).join(' & ')
   document.title = names ? `${names} · ${labels.invitation}` : labels.invitation
   document.documentElement.lang = language
 }
@@ -84,6 +122,7 @@ async function load() {
     begin(FETCH_SHARE)
     try {
       data = await fetchInvite(props.slug)
+      coverColor.value = data.animation?.cover_color || coverColor.value // the loader takes it while pictures load
     } catch (err) {
       if (isNotFound(err)) forget(props.slug)
       state.value = isNotFound(err) ? 'missing' : 'error'
@@ -105,13 +144,13 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="public-invite">
+  <div class="public-invite" :style="{ '--page': barColor }">
     <Transition name="reveal">
-      <InvitationView v-if="state === 'ready' && config" :config="config" :images="invite!.images" :event="invite!.event" />
+      <InvitationView v-if="state === 'ready' && config" :config="config" :images="invite!.images" :bank-qr-files="invite!.bank_qr_files" :ornaments="invite!.ornaments" :event="invite!.event" :guest-name="guestName" :openings="openings" :slug="slug" :jump-to="jumpTo" @opened="opened = true" @closed="opened = false" />
     </Transition>
     <!-- While loading: a gold ring filling as the invitation, its fonts and first pictures arrive. -->
     <Transition name="loader">
-      <InviteLoader v-if="state === 'loading'" :progress="progress" :label="fallbackLabels.preparing" :color="savedCover" />
+      <InviteLoader v-if="state === 'loading'" :progress="progress" :label="fallbackLabels.preparing" :color="coverColor" />
     </Transition>
     <div v-if="state === 'missing' || state === 'error'" class="placeholder message" role="alert">
       <svg class="mark" viewBox="0 0 64 64" aria-hidden="true">
@@ -129,7 +168,8 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.public-invite { position: fixed; inset: 0; height: 100dvh; background: #6e1423; }
+/* The page behind everything (which some phones sample for their bottom bar): the bar color. */
+.public-invite { position: fixed; inset: 0; height: 100dvh; background: var(--page, #231a1c); }
 .placeholder {
   position: absolute;
   inset: 0;

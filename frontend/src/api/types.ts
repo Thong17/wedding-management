@@ -1,4 +1,4 @@
-import type { InviteConfig, InviteImages } from '@/invite/config'
+import type { BankQrFiles, InviteConfig, InviteImages, InviteOpening, InviteOpenings, InviteOrnaments } from '@/invite/config'
 
 import type { GiftMethod, GuestSide } from '@/offline/db'
 
@@ -157,7 +157,7 @@ export interface ProfileUpdate {
 }
 
 /** What is being celebrated; it picks the e-invite's wording and the guest fields. */
-export type EventType = 'wedding' | 'birthday'
+export type EventType = 'wedding' | 'birthday' | 'party'
 
 export interface ApiEvent {
   id: number
@@ -218,13 +218,48 @@ export interface ApiInvite {
   draft: InviteConfig
   /** Picture id → URL. */
   images: InviteImages
+  /** Protected bank QR codes, id → their checked link and account name. */
+  bank_qr_files: BankQrFiles
+  /** SVG drawing id → its markup (the Custom frame design's corner, top ornament and divider). */
+  ornaments: InviteOrnaments
+  /** While on, only the event's owner may change the bank QR codes (pictures and labels) or publish a change to them. */
+  bank_qrs_locked: boolean
+  /** This user is the event's owner: may change locked bank QR codes and turn the lock on or off. */
+  can_manage_bank_qrs: boolean
+  /** The library opening animations the draft or the published design use (also ones no longer offered). */
+  openings?: InviteOpenings
 }
 
 /** A published invitation, as guests get it (no login). Date and venue are already filled in. */
 export type ApiPublicInvite = InviteConfig & {
   images: InviteImages
+  /** The protected bank QR codes the design uses (older cached copies may lack it). */
+  bank_qr_files?: BankQrFiles
+  /** The SVG drawings the design uses, id → markup (older cached copies may lack it). */
+  ornaments?: InviteOrnaments
   /** The event's date and venue, for the card. */
   event?: { date: string; venue: string }
+  /** The intro animation from the library (animation.intro), else null (older cached copies may lack it). */
+  opening?: InviteOpening | null
+}
+
+/** An opening animation in the library, as the platform admin manages it. */
+export type ApiOpening = InviteOpening & {
+  /** draft: its frames are still being uploaded; ready: offered in the invite designer (while active). */
+  status: 'draft' | 'ready'
+  active: boolean
+  /** How many invitations (drafts or published) use it; it can't be deleted while any do. */
+  in_use: number
+}
+export interface OpeningInput {
+  name?: string
+  playback?: 'scroll' | 'autoplay'
+  fps?: number
+  scroll_screens?: number
+  frame_count?: number
+  width?: number
+  height?: number
+  active?: boolean
 }
 
 export interface ApiGift {

@@ -274,7 +274,7 @@ async function submit(input: Omit<GiftInput, 'eventId'>) {
           :searcher="desk.searcher"
           :gifted-guest-ids="desk.giftedGuestIds"
           :selected-id="selected?.id"
-          :no-sides="event?.event_type === 'birthday'"
+          :no-sides="(event?.event_type ?? 'wedding') !== 'wedding'"
           @select="selectGuest"
         >
           <template #actions>

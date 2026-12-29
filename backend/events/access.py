@@ -98,7 +98,7 @@ def event_ids_with(user, permission: str) -> set[int]:
     client_id = client_admin_of(user)
     if client_id:
         return set(Event.objects.filter(client_id=client_id).values_list("id", flat=True))
-    rows = EventAssignment.objects.filter(user=user).values_list("event_id", "role__permissions")
+    rows = EventAssignment.objects.filter(user=user, event__is_deleted=False).values_list("event_id", "role__permissions")
     return {event_id for event_id, perms in rows if permission in (perms or [])}
 
 

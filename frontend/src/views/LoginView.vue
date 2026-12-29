@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import axios from 'axios'
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -24,7 +25,8 @@ async function submit() {
     const next = typeof route.query.next === 'string' && route.query.next.startsWith('/') ? route.query.next : '/'
     router.replace(next)
   } catch (err) {
-    error.value = errorMessage(err).includes('No active account') ? t('login.wrong') : errorMessage(err)
+    if (axios.isAxiosError(err) && err.response?.status === 429) error.value = t('login.tooMany')
+    else error.value = errorMessage(err).includes('No active account') ? t('login.wrong') : errorMessage(err)
   } finally {
     busy.value = false
   }

@@ -176,6 +176,39 @@ go back to an earlier release, set `API_IMAGE` / `WEB_IMAGE` to those tags in th
 `docker compose up -d`. For a release with a database change, follow a checklist like
 [rollout-birthday.md](rollout-birthday.md): back up first, rehearse on a copy, and know how to roll back.
 
+## Bank QR codes: tamper alerts
+
+Bank QR codes for gifts are stored privately (never under `/media/`) and reach guests only through
+`/api/bank-qrs/<link>/`. On every request the backend checks that the stored picture still has the fingerprint
+(SHA-256) it had at upload, and that its record still carries its seal (signed with `DJANGO_SECRET_KEY`). If
+either was changed, guests see "This QR code could not be verified" instead of the code, and the backend logs
+a `SECURITY` line (`docker compose logs backend | grep SECURITY`).
+
+**Telegram alerts (optional).** To also get a message (at most one per code per hour):
+
+1. In Telegram, talk to **@BotFather**, send `/newbot`, and copy the token it gives.
+2. Send any message to your new bot (or add it to a group), then open
+   `https://api.telegram.org/bot<token>/getUpdates` in a browser and copy `"chat":{"id":…}`.
+3. Add both to `.env` and restart: `TELEGRAM_BOT_TOKEN=<token>` and `TELEGRAM_CHAT_ID=<id>`.
+
+**Keep the secret key secret.** Swapping a code unnoticed takes write access to the storage, the database *and*
+`DJANGO_SECRET_KEY` together, in effect a compromised server (the same key signs logins). So keep `.env` readable by
+its owner only (`chmod 600 .env`), use SSH keys (no passwords) and 2FA on the DigitalOcean account, and give the
+MinIO access key this bucket only (see "Storing uploads in MinIO").
+
+**After changing `DJANGO_SECRET_KEY`**, the old seals no longer match and every code would show as invalid. Reseal
+them; codes whose picture changed since upload are listed and left refused:
+
+```bash
+docker compose exec backend python manage.py reseal_bank_qrs --dry-run   # what would be done
+docker compose exec backend python manage.py reseal_bank_qrs
+# A code it refused: check its picture first, then accept it as it is now:
+docker compose exec backend python manage.py reseal_bank_qrs --accept <id>
+```
+
+Bank QR codes uploaded before this protection keep showing as plain pictures; the editor asks the owner to upload
+them again.
+
 ## Troubleshooting
 
 | Problem | Check |
@@ -279,12 +312,13 @@ By default uploads (profile pictures, e-invite pictures, client documents) live 
 droplet. To keep them in a MinIO (or any S3-compatible) bucket instead, for example the MinIO already running on
 the SereyHub droplet:
 
-- One bucket (e.g. `wedding`). Profile pictures go under `avatars/` and e-invite photos under `invites/`, the
-  only publicly readable parts; they're served on your own domain at `/media/avatars/…` and `/media/invites/…`
+- One bucket (e.g. `wedding`). Profile pictures go under `avatars/`, e-invite photos under `invites/` and the
+  opening animations' frames under `openings/`, the only publicly readable parts; they're served on your own
+  domain at `/media/avatars/…`, `/media/invites/…` and `/media/openings/…`
   (Caddy forwards to MinIO, browsers never talk to it).
 - Client documents go under `private/`, which is never public; only Django reads them, for signed-in admins.
-- When the backend starts it creates the bucket if needed and sets the public-read rule for `avatars/` and
-  `invites/` only.
+- When the backend starts it creates the bucket if needed and sets the public-read rule for `avatars/`,
+  `invites/` and `openings/` only.
 
 **1. An access key just for this app.** In the MinIO console (port 9001): *Identity → Users → Create User*
 (e.g. `wedding-app`) with this policy, which allows everything on the `wedding` bucket and nothing else
@@ -324,7 +358,7 @@ S3_NETWORK=wedding-proxy
 ```
 
 **4. Restart:** `docker compose up -d`. The backend log should say `Storage ready: bucket wedding, public read on
-avatars/ and invites/ only.` (`docker compose logs backend | grep -i storage`). If MinIO is unreachable the app still starts and
+avatars/, invites/ and openings/ only.` (`docker compose logs backend | grep -i storage`). If MinIO is unreachable the app still starts and
 logs the problem; uploads work again once it's reachable.
 
 Backups (`deploy/backup.sh`) copy the bucket into `backups/files-….tar.gz` along with the database.

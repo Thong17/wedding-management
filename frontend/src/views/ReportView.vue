@@ -14,7 +14,7 @@ const eventId = Number(props.id)
 const { t } = useI18n()
 const report = ref<EventReport | null>(null)
 // Bride's and groom's sides only mean something at a wedding.
-const sides = computed(() => report.value?.event_type !== 'birthday')
+const sides = computed(() => (report.value?.event_type ?? 'wedding') === 'wedding')
 const error = ref<string | null>(null)
 const local = ref<StatusCounts | null>(null)
 const showOnly = ref<'all' | 'with' | 'without'>('all')

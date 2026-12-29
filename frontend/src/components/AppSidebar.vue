@@ -11,8 +11,9 @@ const emit = defineEmits<{ close: [] }>()
 const auth = useAuthStore()
 const route = useRoute()
 const { t } = useI18n()
+const version = __APP_VERSION__
 
-type Icon = 'calendar' | 'building' | 'users' | 'shield' | 'briefcase' | 'sync'
+type Icon = 'calendar' | 'building' | 'users' | 'shield' | 'briefcase' | 'sync' | 'settings'
 interface Item {
   to: string
   label: string
@@ -33,6 +34,8 @@ const items = computed<Item[]>(() => {
       { to: '/clients', label: t('nav.clients'), icon: 'building', match: startsWith('/clients') },
       { to: '/users', label: t('nav.users'), icon: 'users', match: startsWith('/users') },
       roles,
+      // Config: the platform's own settings, such as the library of opening animations for invitations.
+      { to: '/config', label: t('nav.config'), icon: 'settings', match: startsWith('/config') },
       sync,
     ]
   }
@@ -64,6 +67,7 @@ const items = computed<Item[]>(() => {
         <span>{{ item.label }}</span>
       </RouterLink>
     </nav>
+    <div class="version muted small">{{ t('app.version', { version }) }}</div>
   </aside>
 </template>
 
@@ -78,7 +82,11 @@ const items = computed<Item[]>(() => {
   top: var(--header-height, 70px);
   height: calc(100vh - var(--header-height, 70px));
   overflow-y: auto;
+  display: flex;
+  flex-direction: column;
 }
+/* The release, at the bottom of the menu. */
+.version { margin-top: auto; padding: 16px 10px calc(4px + env(safe-area-inset-bottom)); }
 .client { padding: 0 10px 10px; font-weight: 600; overflow-wrap: anywhere; }
 .items { display: flex; flex-direction: column; gap: 2px; }
 .item {

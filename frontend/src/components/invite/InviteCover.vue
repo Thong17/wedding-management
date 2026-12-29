@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { contrastOn, initials, type InviteConfig, type InviteImages, type InviteText } from '@/invite/config'
+import { contrastOn, initials, openingLanguage, type InviteConfig, type InviteImages, type InviteLanguage, type InviteOrnaments, type InviteText } from '@/invite/config'
+import { maskUrl, readDrawing } from '@/invite/customOrnaments'
+import { FONT_PAIRINGS, loadFonts } from '@/invite/fonts'
 import type { InviteLabels } from '@/invite/labels'
+import InviteBackdropNumber from './InviteBackdropNumber.vue'
 import InviteEmblem from './InviteEmblem.vue'
-import InviteParticles from './InviteParticles.vue'
 
 /**
  * The invitation's cover, and the opening animation that takes it away. Tapping (or Enter / Space)
@@ -14,13 +16,22 @@ import InviteParticles from './InviteParticles.vue'
  */
 const props = defineProps<{
   config: InviteConfig
-  /** The couple's names (a birthday: the honoree, then a milestone line) in the language shown. */
-  names: Pick<InviteText, 'partner1' | 'partner2'>
+  /**
+   * The couple's names (a birthday: the honoree, then a milestone line) and the cover heading, in the language
+   * shown (`language`).
+   */
+  names: Pick<InviteText, 'partner1' | 'partner2'> & Partial<Pick<InviteText, 'cover_title'>> & { language?: InviteLanguage }
+  /** The guest's name from the link, per language; shown in place of "Our honoured guest". */
+  guestName?: { en?: string; km?: string } | null
   images: InviteImages
+  /** The invite's SVG drawings, id → markup (the guest-name card is one). */
+  ornaments?: InviteOrnaments | null
   labels: InviteLabels
   namesFont: string
   fontsReady: boolean
   mode: 'idle' | 'opening' | 'closing'
+  /** Whether it can be seen (false while an intro's frames still cover it): its decoration fades in once it is. */
+  shown?: boolean
 }>()
 const emit = defineEmits<{ open: []; done: []; closed: [] }>()
 
@@ -31,14 +42,80 @@ const OPEN_DURATION = { gatefold: 1850, envelope: 2300, fade: 1500 } as const
 const CLOSE_DURATION = { gatefold: 2300, envelope: 2300, fade: 1500 } as const
 
 const anim = computed(() => props.config.animation)
+// The heading at the top: the organizer's words, or the default; its size per language; its font (a font
+// pairing's names font, or as before).
+const lang = computed(() => props.names.language ?? openingLanguage(props.config))
+const heading = computed(() => props.names.cover_title || props.labels.invitation)
+// "Our honoured guest", or the guest's name from the link: in the language shown, else the other language's.
+const guestLine = computed(() => {
+  const names = props.guestName ?? {}
+  const own = lang.value === 'km' ? names.km : names.en
+  const other = lang.value === 'km' ? names.en : names.km
+  return own || other || props.labels.honouredGuest
+})
+// The heading's font in the language shown (each language has its own).
+// In the invitation's font (cover_title_follow_*), as the names on the cover; else its own, if any.
+const headingFollows = computed(() => (lang.value === 'km' ? props.config.design.cover_title_follow_km : props.config.design.cover_title_follow_en))
+const headingFontChoice = computed(() =>
+  headingFollows.value ? undefined : lang.value === 'km' ? props.config.design.cover_title_font_km : props.config.design.cover_title_font_en,
+)
+const headingFont = computed(() => {
+  if (headingFollows.value) return props.namesFont
+  const font = headingFontChoice.value
+  if (!font || font === 'default') return undefined
+  const pairing = FONT_PAIRINGS[font]
+  return lang.value === 'en' && pairing.latin ? pairing.latin.names : pairing.names
+})
+const headingStyle = computed(() => ({
+  '--heading-scale': (lang.value === 'km' ? props.config.design.cover_title_size_km : props.config.design.cover_title_size_en) / 100,
+  fontFamily: headingFont.value,
+}))
+// A font of its own: load it (the public invite also loads it before showing; see load.ts).
+watch(
+  headingFontChoice,
+  (font) => {
+    if (font && font !== 'default') void loadFonts(font)
+  },
+  { immediate: true },
+)
 const style = computed(() => (reduced ? 'reduced' : anim.value.style))
 const coverImage = computed(() => (anim.value.cover_image != null ? props.images[String(anim.value.cover_image)] : null))
+const coverDecor = computed(() => (anim.value.cover_decor != null ? props.images[String(anim.value.cover_decor)] ?? null : null))
+// The decoration fades in once it has loaded (a new one chosen in the editor fades in again).
+const decorLoaded = ref(false)
+watch(coverDecor, () => (decorLoaded.value = false))
+// The organizer's own card for the guest's name (a picture or SVG), and how much a long name shrinks to fit it.
+const guestCard = computed(() => (anim.value.cover_guest_card != null ? props.images[String(anim.value.cover_guest_card)] ?? null : null))
+// The card as a drawing (an SVG, or a picture wrapped in one): shown in its own colours or as a gold mask.
+const cardDrawing = computed(() => {
+  const id = anim.value.cover_guest_card
+  const markup = id != null ? props.ornaments?.[String(id)] : undefined
+  return markup ? readDrawing(markup) : null
+})
+const cardStyle = computed(() => {
+  const drawing = cardDrawing.value
+  return {
+    '--card-size': anim.value.cover_guest_card_size,
+    '--name-y': anim.value.cover_guest_name_y,
+    ...(drawing && {
+      '--card': maskUrl(drawing, false, false, anim.value.cover_guest_card_tone === 'original'),
+      '--card-ratio': String(drawing.ratio),
+    }),
+  }
+})
+// The guest's name size, apart from the card's (both copies of the guest lines, so the gatefold seal stays put).
+const guestStyle = computed(() => ({ '--guest-scale': anim.value.cover_guest_name_size / 100 }))
+const guestFit = computed(() => Math.max(0.55, Math.min(1, 16 / guestLine.value.length)))
 const emblemImage = computed(() => (anim.value.emblem_image != null ? props.images[String(anim.value.emblem_image)] : null))
 const ink = computed(() => contrastOn(anim.value.cover_color))
 const pair = computed(() => initials(props.names, props.config.template))
-// A birthday's second line is a milestone ("1st birthday"): smaller, without the "&".
-const birthday = computed(() => props.config.template === 'birthday')
+// A birthday's or party's second line is a milestone ("1st birthday") or subtitle: smaller, without the "&".
+const birthday = computed(() => props.config.template !== 'classic')
 const names = computed(() => [props.names.partner1, props.names.partner2].filter(Boolean))
+// With a backdrop number, names written in Latin letters keep the English line spacing in Khmer too, so the
+// number sits the same in both languages (the taller Khmer spacing is for Khmer script, whose vowels and
+// subscripts stack above and below the line). Without one, nothing changes.
+const latinNames = computed(() => !!props.config.content.backdrop_number && !/[\u1780-\u17FF\u19E0-\u19FF]/.test(names.value.join('')))
 const moving = computed(() => props.mode !== 'idle')
 // Gatefold: always two doors (the seal sits whole above where they meet, .seal-layer).
 const leaves = computed(() =>
@@ -97,8 +174,17 @@ function onKey(e: KeyboardEvent) {
   <div
     ref="root"
     class="cover"
-    :class="[`style-${style}`, { opening: mode === 'opening', closing: mode === 'closing' }]"
-    :style="{ '--flap-tip': flapTip != null ? `${flapTip}px` : undefined, '--cover': anim.cover_color, '--ink': ink, '--gold': config.design.accent }"
+    :class="[`style-${style}`, { opening: mode === 'opening', closing: mode === 'closing', 'no-emblem': anim.emblem === 'none' }]"
+    :style="{
+      '--flap-tip': flapTip != null ? `${flapTip}px` : undefined,
+      '--cover': anim.cover_color,
+      '--ink': ink,
+      '--gold': config.design.accent,
+      '--title-y': anim[`cover_title_y_${lang}`],
+      '--names-y': anim[`cover_names_y_${lang}`],
+      '--guest-y': anim[`cover_guest_y_${lang}`],
+      '--hint-y': anim[`cover_hint_y_${lang}`],
+    }"
     role="button"
     tabindex="0"
     :aria-label="labels.tapToOpen"
@@ -112,14 +198,16 @@ function onKey(e: KeyboardEvent) {
         <div class="texture" />
         <img v-if="coverImage" class="cover-image" :src="coverImage" alt="" />
         <!-- The cover's frame, with the corner and top ornaments of the invitation's frame style (ornate.css);
-             the corners sit as far from the border as on the card (design.ornate_spacing). -->
-        <div class="frame" :style="{ '--ornate-spacing': config.design.ornate_spacing }"><span class="ornate-corners" /><span class="ornate-top" /></div>
+             the corners sit as far from the border as on the card (design.ornate_spacing). Not with the
+             organizer's own decoration, nor with their cover picture unless asked (cover_frame; then with a
+             shade over the picture), nor when the organizer turns the border off (cover_border). -->
+        <div v-if="(!coverImage || anim.cover_frame) && !coverDecor && anim.cover_border" class="frame" :class="{ shaded: !!coverImage }" :style="{ '--ornate-spacing': config.design.ornate_spacing }"><span class="ornate-corners" /><span class="ornate-top" /></div>
         <!-- Envelope: the flap, under the seal that closes it. -->
         <div v-if="style === 'envelope'" class="flap" />
         <div class="center">
-          <p class="eyebrow" :class="{ ready: fontsReady }">{{ labels.invitation }}</p>
+          <p class="eyebrow" :class="{ ready: fontsReady, 'own-font': !!headingFont }" :style="headingStyle">{{ heading }}</p>
           <!-- Gatefold: the seal is drawn whole above the doors (.seal-layer); here it only holds its place. -->
-          <div class="seal" :class="{ placeholder: style === 'gatefold' }">
+          <div v-if="anim.emblem !== 'none'" class="seal" :class="{ placeholder: style === 'gatefold' }">
             <InviteEmblem
               :kind="anim.emblem"
               :initials="pair"
@@ -130,18 +218,29 @@ function onKey(e: KeyboardEvent) {
             />
           </div>
           <!-- Stacked like the card's: groom, &, bride. -->
-          <p v-if="names.length" class="names" :class="{ ready: fontsReady }" :style="{ fontFamily: namesFont }">
+          <p v-if="names.length" class="names" :class="{ ready: fontsReady, 'with-backdrop': !!config.content.backdrop_number, latin: latinNames }" :style="{ fontFamily: namesFont }">
+            <!-- A big gold number rising behind the names (e.g. "10th"), when the organizer sets one. -->
+            <InviteBackdropNumber :number="config.content.backdrop_number" :suffix="config.content.backdrop_suffix" />
             <template v-for="(name, i) in names" :key="i">
               <span v-if="i && !birthday" class="amp">{{ labels.and }}</span>
               <span class="name" :class="{ milestone: i && birthday }">{{ name }}</span>
             </template>
           </p>
           <!-- Below the names: "cordially invite" (small), "our honoured guest" (large). -->
-          <div class="guest" :class="{ ready: fontsReady }">
+          <!-- Turned off: hidden but still taking its room, so the seal and names stay where they were. -->
+          <div class="guest" :class="{ ready: fontsReady, off: !config.animation.cover_guest }" :style="guestStyle" :aria-hidden="!config.animation.cover_guest || undefined">
             <p class="guest-invite">{{ labels.greetingTitle }}</p>
-            <p class="guest-title invite-frame invite-ornate">{{ labels.honouredGuest }}</p>
+            <!-- The organizer's own card with the name in its middle, or the name in an ornate frame. -->
+            <div v-if="guestCard || cardDrawing" class="guest-card" :class="`tone-${anim.cover_guest_card_tone}`" :style="cardStyle">
+              <span v-if="cardDrawing" class="card-art" />
+              <img v-else :src="guestCard!" alt="" />
+              <p class="guest-title" :style="{ '--fit': guestFit }">{{ guestLine }}</p>
+            </div>
+            <p v-else class="guest-title invite-frame invite-ornate">{{ guestLine }}</p>
           </div>
         </div>
+        <!-- The organizer's decoration, in front of the words (its transparent parts show them). -->
+        <img v-if="coverDecor" class="cover-decor" :class="{ loaded: decorLoaded && shown !== false, handed: mode !== 'idle' }" :src="coverDecor" alt="" @load="decorLoaded = true" />
       </div>
         <!-- Gatefold: the front darkens as the door turns away from the light. -->
         <div v-if="leaf !== 'whole'" class="door-shade" />
@@ -155,8 +254,8 @@ function onKey(e: KeyboardEvent) {
     <!-- Gatefold: the seal sits whole over the seam between the doors, and sinks away before they open.
          Laid out exactly like the doors' faces (the other lines kept, invisible) so it sits in place. -->
     <div v-if="style === 'gatefold'" class="center seal-layer" aria-hidden="true">
-      <p class="eyebrow">{{ labels.invitation }}</p>
-      <div class="seal">
+      <p class="eyebrow" :class="{ 'own-font': !!headingFont }" :style="headingStyle">{{ heading }}</p>
+      <div v-if="anim.emblem !== 'none'" class="seal">
         <InviteEmblem
           :kind="anim.emblem"
           :initials="pair"
@@ -166,18 +265,23 @@ function onKey(e: KeyboardEvent) {
           :names-font="namesFont"
         />
       </div>
-      <p v-if="names.length" class="names" :style="{ fontFamily: namesFont }">
+      <!-- With a backdrop number the names take more room (as on the faces), so the seal stays over the seam. -->
+      <p v-if="names.length" class="names" :class="{ 'with-backdrop': !!config.content.backdrop_number, latin: latinNames }" :style="{ fontFamily: namesFont }">
         <template v-for="(name, i) in names" :key="i">
           <span v-if="i && !birthday" class="amp">{{ labels.and }}</span>
           <span class="name" :class="{ milestone: i && birthday }">{{ name }}</span>
         </template>
       </p>
-      <div class="guest">
+      <div class="guest" :style="guestStyle">
         <p class="guest-invite">{{ labels.greetingTitle }}</p>
-        <p class="guest-title invite-frame invite-ornate">{{ labels.honouredGuest }}</p>
+        <div v-if="guestCard || cardDrawing" class="guest-card" :class="`tone-${anim.cover_guest_card_tone}`" :style="cardStyle">
+          <span v-if="cardDrawing" class="card-art" />
+          <img v-else :src="guestCard!" alt="" />
+          <p class="guest-title" :style="{ '--fit': guestFit }">{{ guestLine }}</p>
+        </div>
+        <p v-else class="guest-title invite-frame invite-ornate">{{ guestLine }}</p>
       </div>
     </div>
-    <InviteParticles v-if="anim.particles" :color="'#f0d488'" :burst="moving" />
     <p class="hint" :class="{ ready: fontsReady }">{{ labels.tapToOpen }}</p>
   </div>
 </template>
@@ -195,6 +299,9 @@ function onKey(e: KeyboardEvent) {
   /* How thick the gatefold doors are. */
   --door-depth: clamp(14px, 3.4cqi, 26px);
 }
+/* Opening: taps, touches and the wheel go through it to the invitation rising out of it, which can be scrolled
+   at once (not only once the cover has finished). */
+.cover.opening { pointer-events: none; }
 .cover:focus-visible .seal { filter: drop-shadow(0 0 14px var(--gold)); }
 
 /* A leaf is the whole cover, or one gatefold door: a 3D slab whose front (.panel) shows its half of the
@@ -269,13 +376,28 @@ function onKey(e: KeyboardEvent) {
     radial-gradient(ellipse at 50% 120%, rgb(0 0 0 / 0.45), transparent 60%),
     repeating-radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--ink) 2%, transparent) 0 2px, transparent 2px 9px);
 }
+/* The organizer's own cover picture, behind the words; and their decoration (see-through), in front of them,
+   taps going through it to the cover. */
 .cover-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.cover-image + .frame::before {
+.frame.shaded::before {
   content: '';
   position: absolute;
   inset: -28px;
   background: linear-gradient(to bottom, rgb(0 0 0 / 0.15), rgb(0 0 0 / 0.45));
   z-index: -1;
+}
+.cover-decor {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 4; pointer-events: none;
+  opacity: 0;
+  transform: scale(1.03);
+  transition: opacity 1.4s ease 0.2s, transform 1.8s cubic-bezier(0.2, 0.7, 0.2, 1) 0.2s;
+}
+.cover-decor.loaded { opacity: 1; transform: none; }
+/* Opening or closing: the invitation's copy of it, in the same place, stays in front instead (it doesn't
+   leave with the cover). Hidden at once, its fade left as it was. */
+.cover-decor.handed { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) {
+  .cover-decor { transform: none; transition: opacity 0.4s ease; }
 }
 .frame {
   position: absolute;
@@ -305,9 +427,18 @@ function onKey(e: KeyboardEvent) {
   text-align: center;
 }
 /* The heading ("Wedding invitation"): large, across the top of the cover, above the seal and the names. */
+/*
+ * Each line has a place of its own, in % of the cover's height (its middle there), so a bigger or smaller line
+ * never moves the others: the heading near the top, the seal, the names and the guest lines below it (higher
+ * without a seal, as they used to sit), and "tap to open" near the bottom. The organizer moves each up or down
+ * from there, in the language shown (cover_title_y_km / _en, _names_y_*, _guest_y_*, _hint_y_*: % of the cover's
+ * height); the seal stays put.
+ */
+.cover { --seal-at: 37%; --names-at: 53%; --guest-at: 66%; --seal-size: clamp(80px, 21vmin, 128px); }
+.cover.no-emblem { --names-at: 44%; --guest-at: 57%; }
 .eyebrow {
   position: absolute;
-  top: clamp(52px, 11%, 104px);
+  top: calc(clamp(52px, 11%, 104px) + var(--title-y, 0) * 1%);
   left: 28px;
   right: 28px;
   margin: 0;
@@ -315,13 +446,25 @@ function onKey(e: KeyboardEvent) {
   font-weight: 600;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  font-size: clamp(1.45rem, 6.5cqi, 2.5rem);
+  font-size: calc(clamp(1.45rem, 6.5cqi, 2.5rem) * var(--heading-scale, 1));
   line-height: 1.5;
   color: var(--gold);
   text-shadow: 0 2px 12px rgb(0 0 0 / 0.35);
 }
-.eyebrow:lang(km) { font-size: clamp(1.9rem, 8cqi, 2.9rem); line-height: 1.7; }
-.seal { width: clamp(80px, 21vmin, 128px); aspect-ratio: 1; animation: seal-breathe 3.2s ease-in-out infinite; }
+.eyebrow:lang(km) { font-size: calc(clamp(1.9rem, 8cqi, 2.9rem) * var(--heading-scale, 1)); line-height: 1.7; }
+/* In a font of its own (cover_title_font_km / _en): as written, not in spaced capitals. */
+.eyebrow.own-font { text-transform: none; letter-spacing: 0.02em; font-weight: 500; }
+/* Centred on its place by margins, not a transform, so its animations keep theirs and the envelope's flap can
+   measure where it is (measureFlap). */
+.seal {
+  position: absolute;
+  left: 50%;
+  top: var(--seal-at);
+  width: var(--seal-size);
+  margin: calc(var(--seal-size) / -2) 0 0 calc(var(--seal-size) / -2);
+  aspect-ratio: 1;
+  animation: seal-breathe 3.2s ease-in-out infinite;
+}
 /* The names stacked as on the card (groom, &, bride); their size follows the names size setting. */
 .names {
   margin: 0;
@@ -333,13 +476,37 @@ function onKey(e: KeyboardEvent) {
   color: var(--ink);
   text-shadow: 0 2px 14px rgb(0 0 0 / 0.35);
 }
-.names .name { font-size: calc(clamp(1.8rem, 7.5cqi, 3rem) * var(--names-scale, 1)); font-weight: 500; }
-.names .name.milestone { font-size: calc(clamp(1rem, 4cqi, 1.5rem) * var(--names-scale, 1)); color: var(--gold); letter-spacing: 0.06em; }
-.names .amp { font-size: calc(clamp(1.1rem, 4.2cqi, 1.7rem) * var(--names-scale, 1)); color: var(--gold); font-style: italic; }
+/* The big backdrop number (InviteBackdropNumber): about three times the names. */
+.names {
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  top: calc(var(--names-at) + var(--names-y, 0) * 1%);
+  transform: translateY(-50%);
+  --backdrop-size: calc(clamp(1.8rem, 7.5cqi, 3rem) * var(--cover-names-scale, var(--names-scale, 1)) * 3.4);
+}
+/* With a backdrop number: room above the names for its top half. */
+.names.with-backdrop { padding-top: calc(var(--backdrop-size) * 0.4); }
+.names .name, .names .amp { position: relative; z-index: 1; }
+.names .name { font-size: calc(clamp(1.8rem, 7.5cqi, 3rem) * var(--cover-names-scale, var(--names-scale, 1))); font-weight: 500; }
+.names .name.milestone { font-size: calc(clamp(1rem, 4cqi, 1.5rem) * var(--cover-names-scale, var(--names-scale, 1))); color: var(--gold); letter-spacing: 0.06em; }
+.names .amp { font-size: calc(clamp(1.1rem, 4.2cqi, 1.7rem) * var(--cover-names-scale, var(--names-scale, 1))); color: var(--gold); font-style: italic; }
 /* Khmer stacks vowels and subscripts above and below the line: more room, so the lines don't overlap. */
-.names:lang(km) { line-height: 1.75; gap: 0.2em; }
+.names:lang(km):not(.latin) { line-height: 1.75; gap: 0.2em; }
 /* Below the names: a small "cordially invite", then "our honoured guest" large, in gold. */
-.guest { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.guest {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  top: calc(var(--guest-at) + var(--guest-y, 0) * 1%);
+  transform: translateY(-50%);
+}
+/* "Show guest name" off: invisible, but its room kept so the cover's layout doesn't move. */
+.guest.off { visibility: hidden; }
 /* "Our honoured guest" in an ornate frame of the invitation's style, on the cover colour. */
 .guest-title.invite-frame {
   --paper: var(--cover);
@@ -372,14 +539,61 @@ function onKey(e: KeyboardEvent) {
 .guest p { margin: 0; font-family: 'Cormorant Garamond', 'Apple Khmer', 'Suwannaphum', serif; }
 .guest-invite { font-size: clamp(0.85rem, 3.2cqi, 1.1rem); letter-spacing: 0.08em; color: color-mix(in srgb, var(--ink) 85%, transparent); }
 .guest-title {
-  font-size: clamp(1.4rem, 6cqi, 2.2rem);
+  font-size: calc(clamp(1.4rem, 6cqi, 2.2rem) * var(--guest-scale, 1));
   font-weight: 600;
   line-height: 1.5;
   letter-spacing: 0.04em;
   color: var(--gold);
   text-shadow: 0 2px 12px rgb(0 0 0 / 0.35);
+  /* A guest's name from the link can be long: it wraps, centred, inside the frame. */
+  max-width: 86cqi;
+  overflow-wrap: anywhere;
+  text-align: center;
 }
 .guest:lang(km) p { letter-spacing: 0; line-height: 1.8; }
+/* The organizer's own card (animation.cover_guest_card), with the guest's name on it in gold; a long name
+   wraps and shrinks (--fit) to stay inside the card's middle. Its width is --card-size % of the cover's
+   (up to 5.75px per %, 460px at the default 80). The name has its own size, from the cover's width and the
+   organizer's --guest-scale (not the card's), and moves up or down by --name-y % of the card's height. Its tone: its own colours, or a mask painted in gold or foil
+   (dark parts gold, white and transparent empty), as the Custom frame pieces. */
+.guest-card {
+  position: relative;
+  width: min(calc(var(--card-size, 80) * 1cqi), calc(var(--card-size, 80) * 5.75px));
+}
+.guest-card img { display: block; width: 100%; height: auto; pointer-events: none; user-select: none; }
+.card-art { display: block; width: 100%; aspect-ratio: var(--card-ratio, 3); }
+.tone-original .card-art { background: var(--card) center / contain no-repeat; }
+.tone-gold .card-art,
+.tone-foil .card-art {
+  background: var(--gold);
+  -webkit-mask: var(--card) center / contain no-repeat;
+  mask: var(--card) center / contain no-repeat;
+}
+/* Gold foil: a metallic sweep made from the invitation's gold, as the frames' Premium tone. */
+.tone-foil .card-art {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--gold) 62%, #3a2a08) 0%,
+    color-mix(in srgb, var(--gold) 50%, #fff6d8) 26%,
+    var(--gold) 44%,
+    color-mix(in srgb, var(--gold) 66%, #4a3509) 62%,
+    color-mix(in srgb, var(--gold) 45%, #fffbe8) 82%,
+    color-mix(in srgb, var(--gold) 78%, #5a420c) 100%
+  );
+}
+.tone-foil { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--gold) 30%, transparent)); }
+.guest-card .guest-title {
+  position: absolute;
+  inset: calc(12% + var(--name-y, 0) * 1%) 14% calc(12% - var(--name-y, 0) * 1%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: none;
+  font-size: calc(clamp(1rem, 7.2cqi, 2.2rem) * var(--fit, 1) * var(--guest-scale, 1));
+  line-height: 1.3;
+  /* The cover's deep shadow is for words on the cover colour; on a card only a light one. */
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.18);
+}
 /* Floral: the gold words (heading, "&", "honoured guest") mixed toward the cover's contrast colour, so
    they read on a light cover (a deeper gold) as well as a dark one (a brighter gold); their glow from
    the cover colour, so it stays soft on a light cover. */
@@ -398,7 +612,7 @@ function onKey(e: KeyboardEvent) {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: clamp(36px, 8%, 64px);
+  bottom: calc(clamp(36px, 8%, 64px) - var(--hint-y, 0) * 1%);
   margin: 0;
   text-align: center;
   font-family: 'Cormorant Garamond', 'Apple Khmer', 'Suwannaphum', serif;
@@ -482,7 +696,7 @@ function onKey(e: KeyboardEvent) {
   backface-visibility: hidden;
   filter: drop-shadow(0 6px 10px rgb(0 0 0 / 0.35));
 }
-.style-envelope .seal { position: relative; z-index: 2; }
+.style-envelope .seal { z-index: 2; }
 .opening.style-envelope .seal { animation: seal-lift 0.5s ease-in forwards; }
 .opening.style-envelope .flap { animation: flap-open 0.9s cubic-bezier(0.5, 0, 0.3, 1) 0.3s forwards; }
 .opening.style-envelope .leaf-whole { animation: envelope-away 1.1s cubic-bezier(0.6, 0, 0.3, 1) 1.05s forwards; }

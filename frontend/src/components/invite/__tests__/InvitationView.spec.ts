@@ -42,12 +42,25 @@ describe('InvitationView', () => {
     vi.advanceTimersByTime(2600)
     await nextTick()
 
-    expect(wrapper.find('.cover').exists()).toBe(false)
+    expect(wrapper.get<HTMLElement>('.cover').element.style.display).toBe('none') // hidden once open, not removed (onWheel)
     expect(wrapper.emitted('opened')).toHaveLength(1)
     const card = wrapper.get('.invite-card')
     expect(card.text()).toContain('The Wedding Celebration') // default title while blank
     expect(card.text()).toContain('Saturday, 12 December 2026') // the event's date
     expect(card.text()).toContain('Sokha Hotel') // the event's venue
+  })
+
+  it('keeps the usual space at the top of the invitation until the design sets one', () => {
+    expect(mount(InvitationView, { props: { config: config(), images: {}, event } }).find('.scroll').attributes('style') ?? '').not.toContain('--space-top')
+  })
+
+  it('sets the space at the top and bottom of the invitation from the design', () => {
+    const c = config()
+    c.design.space_top_px = 100
+    c.design.space_bottom = 250
+    const style = mount(InvitationView, { props: { config: c, images: {}, event } }).find('.scroll').attributes('style')
+    expect(style).toContain('--space-top: 100px')
+    expect(style).toContain('--space-bottom: 2.5')
   })
 
   it('switches between English and Khmer with the language button', async () => {
@@ -62,6 +75,68 @@ describe('InvitationView', () => {
     expect(wrapper.get('.invite-card').text()).toContain('ថ្ងៃសៅរ៍ ទី១២ ខែធ្នូ ឆ្នាំ២០២៦')
     expect(wrapper.get('.invitation').attributes('lang')).toBe('km')
     expect(wrapper.get('button.lang').text()).toBe('EN')
+  })
+
+  it('locks the cover and the opened invitation each to its own language', async () => {
+    const c = config() // opens in English
+    c.animation.cover_language_lock = 'km'
+    c.content.language_lock = 'en'
+    const wrapper = mount(InvitationView, { props: { config: c, images: {}, event } })
+    expect(wrapper.find('button.lang').exists()).toBe(false) // the cover is locked
+    expect(wrapper.get('.invitation').attributes('lang')).toBe('km')
+    expect(wrapper.get('.cover .names').text()).toContain('សុខា')
+    expect(wrapper.get('.invite-card').text()).toContain('Sokha') // under the cover, already in its own
+    await wrapper.get('.cover').trigger('click')
+    vi.advanceTimersByTime(2600)
+    await nextTick()
+    expect(wrapper.get('.invitation').attributes('lang')).toBe('en')
+    expect(wrapper.get('.invite-card').text()).toContain('Sokha')
+    expect(wrapper.find('button.lang').exists()).toBe(false) // the invitation is locked too
+    // The designer's preview (the language being written given) follows the invitation's lock.
+    const preview = mount(InvitationView, { props: { config: c, images: {}, event, language: 'km', startOpen: true } })
+    expect(preview.get('.invite-card').text()).toContain('Sokha')
+  })
+
+  it('with only the cover locked, guests switch once it is open', async () => {
+    const c = config()
+    c.animation.cover_language_lock = 'km'
+    const wrapper = mount(InvitationView, { props: { config: c, images: {}, event } })
+    expect(wrapper.find('button.lang').exists()).toBe(false)
+    expect(wrapper.get('.cover .names').text()).toContain('សុខា')
+    await wrapper.get('.cover').trigger('click')
+    vi.advanceTimersByTime(2600)
+    await nextTick()
+    expect(wrapper.get('.invite-card').text()).toContain('Sokha') // the language it opens in
+    await wrapper.get('button.lang').trigger('click')
+    expect(wrapper.get('.invite-card').text()).toContain('សុខា')
+  })
+
+  it('with only the opened invitation locked, guests switch the cover alone', async () => {
+    const c = config()
+    c.content.language_lock = 'km'
+    const wrapper = mount(InvitationView, { props: { config: c, images: {}, event } })
+    expect(wrapper.get('.cover .names').text()).toContain('Sokha')
+    await wrapper.get('button.lang').trigger('click')
+    expect(wrapper.get('.cover .names').text()).toContain('សុខា')
+    await wrapper.get('button.lang').trigger('click')
+    await wrapper.get('.cover').trigger('click')
+    vi.advanceTimersByTime(2600)
+    await nextTick()
+    expect(wrapper.get('.invite-card').text()).toContain('សុខា')
+    expect(wrapper.find('button.lang').exists()).toBe(false)
+  })
+
+  it('without the cover that opens, the cover lock does nothing and the invitation lock still holds', () => {
+    const c = config()
+    c.animation.enabled = false
+    c.animation.cover_language_lock = 'km'
+    const free = mount(InvitationView, { props: { config: c, images: {}, event } })
+    expect(free.find('button.lang').exists()).toBe(true)
+    expect(free.get('.invitation').attributes('lang')).toBe('en')
+    c.content.language_lock = 'km'
+    const locked = mount(InvitationView, { props: { config: c, images: {}, event } })
+    expect(locked.find('button.lang').exists()).toBe(false)
+    expect(locked.get('.invite-card').text()).toContain('សុខា')
   })
 
   it('has a sound button unless the design has no sound at all', async () => {
@@ -165,6 +240,64 @@ describe('InvitationView', () => {
     wrapper.unmount()
   })
 
+  function withProtectedQr() {
+    const c = config()
+    c.animation.enabled = false
+    c.content.bank_qrs = [{ qr: 5, label: 'ABA' }]
+    const bankQrFiles = { '5': { url: 'http://x/api/bank-qrs/5:sig/', account_name: 'SOKHA CHAN' } }
+    return mount(InvitationView, { props: { config: c, images: {}, bankQrFiles, event }, attachTo: document.body })
+  }
+
+  it('shows a protected code from its checked link, with the account holder named in the code', async () => {
+    const wrapper = withProtectedQr()
+    const code = wrapper.get('button.bank-qr')
+    expect(code.get('img').attributes('src')).toBe('http://x/api/bank-qrs/5:sig/')
+    expect(code.get('.bank-account').text()).toBe('SOKHA CHAN')
+    await code.trigger('click')
+    // The name to check in the banking app is the one inside the code, not just the label.
+    expect(wrapper.get('.qr-note').text()).toContain('is “SOKHA CHAN”')
+    wrapper.unmount()
+  })
+
+  it('does not call a code invalid when its picture fails to load but the server accepts it', async () => {
+    const wrapper = withProtectedQr()
+    vi.useRealTimers()
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(new Blob(['png']), { status: 200 }))
+    await wrapper.get('button.bank-qr img').trigger('error') // e.g. a network hiccup, or the browser blocking it
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith('http://x/api/bank-qrs/5:sig/', { cache: 'no-store' }))
+    await flushPromises()
+    expect(wrapper.find('.bank-invalid').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('warns instead of showing a protected code the server refused', async () => {
+    const wrapper = withProtectedQr()
+    vi.useRealTimers()
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{"code":"bank_qr_invalid"}', { status: 409 }))
+    await wrapper.get('button.bank-qr img').trigger('error') // the server answered 409: the picture was changed
+    await vi.waitFor(() => expect(wrapper.find('.bank-invalid').exists()).toBe(true))
+    const code = wrapper.get('button.bank-qr')
+    expect(code.find('img').exists()).toBe(false)
+    expect(code.get('.bank-invalid').text()).toContain('could not be verified')
+    expect(code.attributes('disabled')).toBeDefined()
+    expect(code.find('.bank-account').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('never saves a protected code the server refuses when the dialog fetches it', async () => {
+    const wrapper = withProtectedQr()
+    await wrapper.get('button.bank-qr').trigger('click')
+    vi.useRealTimers()
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{"code":"bank_qr_invalid"}', { status: 409 }))
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    await wrapper.get('.qr-btn.primary').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('.qr-invalid').exists()).toBe(true))
+    expect(wrapper.find('.qr-image').exists()).toBe(false)
+    expect(wrapper.find('.qr-btn.primary').exists()).toBe(false)
+    expect(open).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('asks to check the account name even when the code has no label, and downloads where sharing is missing', async () => {
     const wrapper = withBankQrs()
     await wrapper.findAll('button.bank-qr')[1].trigger('click')
@@ -195,14 +328,17 @@ describe('InvitationView', () => {
     expect(wrapper.get('.invite-card').text()).toContain('Sokha')
   })
 
-  it('closes with the opening played backwards, and keeps particles behind the card while open', async () => {
+  it('closes with the opening played backwards, and keeps the same particles over the cover, then behind the card', async () => {
     const wrapper = mount(InvitationView, { props: { config: config(), images: {}, event } })
     await flushPromises()
-    expect(wrapper.find('.ambient').exists()).toBe(false) // the cover has its own
+    expect(wrapper.find('.cover canvas').exists()).toBe(false) // no particles of its own
+    const particles = wrapper.get('.ambient').element
+    expect(wrapper.get('.ambient').classes()).toContain('over')
     await wrapper.get('.cover').trigger('click')
     vi.advanceTimersByTime(2600)
     await nextTick()
-    expect(wrapper.find('.ambient').exists()).toBe(true)
+    expect(wrapper.get('.ambient').element).toBe(particles) // the same ones, not started again
+    expect(wrapper.get('.ambient').classes()).not.toContain('over')
 
     await wrapper.get('button.close').trigger('click')
     expect(wrapper.get('.cover').classes()).toContain('closing')
@@ -211,6 +347,99 @@ describe('InvitationView', () => {
     expect(wrapper.emitted('closed')).toHaveLength(1)
     expect(wrapper.get('.cover').classes()).not.toContain('closing') // back on the cover, ready to open again
     expect(wrapper.find('button.close').exists()).toBe(false)
+  })
+
+  it("brings the intro's decorations in with the invitation, and sends them out as the cover closes over it", async () => {
+    const c = config()
+    c.animation.intro = 7
+    const frames = { frames_url: '/media/openings/x/left-ab-f{n}.webp', count: 3, durations: [40, 40, 40], loops: 0, smooth: false }
+    const opening = {
+      id: 7, name: 'Curtain', playback: 'autoplay' as const, fps: 30, scroll_screens: 3, frame_count: 2, width: 9, height: 16,
+      frames_url: '/media/openings/x/f{n}.webp', background: null, left: '/media/l.webp', right: '/media/r.webp',
+      left_frames: frames, right_frames: null,
+      left_motion: { enter: 'slide' as const, exit: 'fade' as const },
+    }
+    const wrapper = mount(InvitationView, { props: { config: c, images: {}, event, openings: { 7: opening }, startOpen: true } })
+    await flushPromises()
+    const scene = () => wrapper.get('.scene-front')
+    expect(scene().classes()).toContain('decor-in')
+    // The left one is an animation, played as its frames; the right one a still picture.
+    const left = wrapper.getComponent({ name: 'InviteDecor' })
+    expect(left.props('playing')).toBe(true)
+    expect(left.props('poster')).toBe('/media/l.webp')
+    expect(wrapper.get('img.scene-decor.right').classes()).toEqual(expect.arrayContaining(['enter-fade', 'exit-fade']))
+    expect(wrapper.get('.scene-decor.left').classes()).toEqual(expect.arrayContaining(['enter-slide', 'exit-fade']))
+
+    await wrapper.get('button.close').trigger('click')
+    expect(scene().classes()).toContain('decor-out') // going as the cover closes, and rewinding
+    expect(left.props('playing')).toBe(false)
+    vi.advanceTimersByTime(2600)
+    await nextTick()
+    expect(scene().classes()).toContain('decor-ready') // under the cover: set back to come in again
+  })
+
+  it("plays the intro's version nearest the invitation's shape", async () => {
+    const c = config()
+    c.animation.intro = 7
+    const desktop = {
+      frame_count: 3, width: 1920, height: 1080, frames_url: '/media/openings/x/desktop/f-ab12cd34-{n}.webp', background: '/media/d-bg.webp',
+      left: null, right: null, idle: null, idle_frames: null, background_frames: null, left_frames: null, right_frames: null,
+    }
+    const opening = {
+      id: 7, name: 'Curtain', playback: 'scroll' as const, fps: 30, scroll_screens: 3, frame_count: 2, width: 720, height: 1560,
+      frames_url: '/media/openings/x/f{n}.webp', background: '/media/bg.webp', left: null, right: null, screens: { desktop },
+    }
+    const size = (width: number, height: number) => Object.assign(window, { innerWidth: width, innerHeight: height })
+    const shown = (wrapper: ReturnType<typeof mount>) => wrapper.getComponent({ name: 'InviteSequence' }).props('opening').frames_url
+    try {
+      size(1440, 900)
+      const wide = mount(InvitationView, { props: { config: c, images: {}, event, openings: { 7: opening } } })
+      expect(shown(wide)).toBe(desktop.frames_url)
+      expect(wide.get('.scene-front img.scene-bg').attributes('src')).toBe('/media/d-bg.webp')
+      expect(wide.findAll('img.scene-bg').map((i) => i.attributes('src'))).toContain('/media/openings/x/desktop/f-ab12cd34-2.webp') // its last frame behind
+      wide.unmount()
+      size(390, 844)
+      const tall = mount(InvitationView, { props: { config: c, images: {}, event, openings: { 7: opening } } })
+      expect(shown(tall)).toBe(opening.frames_url)
+      tall.unmount()
+    } finally {
+      size(1024, 768)
+    }
+  })
+
+  it("draws the intro's overlay in front of the words, or behind them when its screen's version says so", () => {
+    const c = config()
+    c.animation.intro = 7
+    const desktop = {
+      frame_count: 3, width: 1920, height: 1080, frames_url: '/media/openings/x/desktop/f-ab12cd34-{n}.webp', background: '/media/d-bg.webp',
+      background_front: true, left: null, right: null, idle: null, idle_frames: null, background_frames: null, left_frames: null, right_frames: null,
+    }
+    const opening = {
+      id: 7, name: 'Curtain', playback: 'scroll' as const, fps: 30, scroll_screens: 3, frame_count: 2, width: 720, height: 1560,
+      frames_url: '/media/openings/x/f{n}.webp', background: '/media/bg.webp', background_front: false, left: '/media/l.webp', right: null,
+      screens: { desktop },
+    }
+    const size = (width: number, height: number) => Object.assign(window, { innerWidth: width, innerHeight: height })
+    try {
+      size(390, 844)
+      const phone = mount(InvitationView, { props: { config: c, images: {}, event, openings: { 7: opening } } })
+      // Behind the words: over the last frame, in the scene under the invitation; the decoration stays in front.
+      expect(phone.findAll('.scene:not(.scene-front) img.scene-bg').map((i) => i.attributes('src'))).toEqual(['/media/openings/x/f1.webp', '/media/bg.webp'])
+      expect(phone.find('.scene-front img.scene-bg').exists()).toBe(false)
+      expect(phone.find('.scene-front img.scene-decor.left').exists()).toBe(true)
+      phone.unmount()
+      size(1440, 900)
+      const wide = mount(InvitationView, { props: { config: c, images: {}, event, openings: { 7: opening } } })
+      expect(wide.get('.scene-front img.scene-bg').attributes('src')).toBe('/media/d-bg.webp') // the laptop's own: in front
+      wide.unmount()
+      // Older data without the setting: in front, as before.
+      size(390, 844)
+      const older = mount(InvitationView, { props: { config: c, images: {}, event, openings: { 7: { ...opening, background_front: undefined } } } })
+      expect(older.get('.scene-front img.scene-bg').attributes('src')).toBe('/media/bg.webp')
+      older.unmount()
+    } finally {
+      size(1024, 768)
+    }
   })
 
   it('has no close button when the opening is turned off', () => {
@@ -222,10 +451,10 @@ describe('InvitationView', () => {
 
   it('can replay the opening (the editor preview starts open)', async () => {
     const wrapper = mount(InvitationView, { props: { config: config(), images: {}, event, startOpen: true } })
-    expect(wrapper.find('.cover').exists()).toBe(false)
+    expect(wrapper.get<HTMLElement>('.cover').element.style.display).toBe('none') // hidden once open, not removed (onWheel)
     ;(wrapper.vm as unknown as { replay: () => void }).replay()
     await nextTick()
-    expect(wrapper.find('.cover').exists()).toBe(true)
+    expect(wrapper.get<HTMLElement>('.cover').element.style.display).toBe('')
   })
 
   it('shows uploaded photos and the gallery', async () => {

@@ -61,3 +61,23 @@ describe('locked logins', () => {
     expect(useAuthStore().daysLeft).toBeNull()
   })
 })
+
+describe('logging out', () => {
+  it('ends the refresh token on the server too, and logs out even when the server is unreachable', async () => {
+    const sent: unknown[] = []
+    server.use(mswHttp.post(`${API_URL}/auth/logout/`, async ({ request }) => {
+      sent.push(await request.json())
+      return new HttpResponse(null, { status: 204 })
+    }))
+    const auth = useAuthStore()
+    auth.logout()
+    expect(tokens.refresh).toBeNull()
+    expect(auth.user).toBeNull()
+    await vi.waitFor(() => expect(sent).toEqual([{ refresh: 'refresh-1' }]))
+
+    server.use(mswHttp.post(`${API_URL}/auth/logout/`, () => HttpResponse.error()))
+    tokens.set('access-2', 'refresh-2')
+    auth.logout()
+    expect(tokens.refresh).toBeNull()
+  })
+})

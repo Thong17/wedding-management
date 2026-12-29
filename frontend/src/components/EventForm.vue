@@ -31,6 +31,7 @@ const clientOptions = ref<{ value: string; label: string }[]>([])
 const typeOptions = computed(() => [
   { value: 'wedding' as const, label: t('eventForm.typeWedding') },
   { value: 'birthday' as const, label: t('eventForm.typeBirthday') },
+  { value: 'party' as const, label: t('eventForm.typeParty') },
 ])
 
 const invite = computed(() => classifyInviteBase(form.invite_qr))

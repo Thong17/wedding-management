@@ -9,6 +9,15 @@ class EventType(models.TextChoices):
 
     WEDDING = "wedding", "Wedding"
     BIRTHDAY = "birthday", "Birthday"
+    PARTY = "party", "Party"
+
+
+class ActiveEventManager(models.Manager):
+    """Events not deleted: the default everywhere (lists, lookups by id, the public invite), so a deleted event
+    is simply gone (404) without every query having to remember it."""
+
+    def get_queryset(self):
+        return super().get_queryset().filter(is_deleted=False)
 
 
 class Event(models.Model):
@@ -30,9 +39,21 @@ class Event(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    # Deleted events are kept (soft delete: guests, gifts and the invite stay), hidden from everyone; the
+    # platform admin can restore them in the Django admin. db_default so an older backend can still insert.
+    is_deleted = models.BooleanField(default=False, db_default=False)
+    deleted_at = models.DateTimeField(null=True, blank=True)
+    deleted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+
+    objects = ActiveEventManager()  # the default: deleted events left out
+    all_objects = models.Manager()  # every event, deleted ones included (admin, restore)
 
     class Meta:
         ordering = ["-date", "name"]
+        # Following a link from a gift, guest or invite still reaches a deleted event's row.
+        base_manager_name = "all_objects"
 
     def __str__(self):
         return f"{self.name} ({self.date})"

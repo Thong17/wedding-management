@@ -1,11 +1,22 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, watch, type Directive } from 'vue'
-import type { InviteConfig, InviteImages, InviteView, OrnateArea } from '@/invite/config'
+import { computed, onBeforeUnmount, ref, watch, type Directive } from 'vue'
+import { bankQrRefused } from '@/invite/bankQr'
+import type { BankQrFiles, Feature, InviteConfig, InviteImages, InviteView, OpenBankQr, OrnateArea } from '@/invite/config'
 import { formatInviteDate, formatInviteTime, type InviteLabels } from '@/invite/labels'
+import { isCustomDesign } from '@/invite/customOrnaments'
+import { useGuestPhotos } from '@/invite/guestPhotos'
+import { useGuestWishes } from '@/invite/guestWishes'
+import InviteBackdropNumber from './InviteBackdropNumber.vue'
 import InviteCountdown from './InviteCountdown.vue'
 import InviteDivider from './InviteDivider.vue'
 import InviteMap from './InviteMap.vue'
+import InviteOutfit from './InviteOutfit.vue'
+import InvitePhotos from './InvitePhotos.vue'
+import InvitePhotoWall from './InvitePhotoWall.vue'
+import InviteWishWall from './InviteWishWall.vue'
 import InviteRoad from './InviteRoad.vue'
+import InviteRsvp from './InviteRsvp.vue'
+import InviteWishes from './InviteWishes.vue'
 
 /**
  * The invitation itself: greeting, the couple, the event's date (and venue without a programme), message,
@@ -19,6 +30,8 @@ const props = withDefaults(
     /** The words in the language shown, with the event's date and venue already filled in. */
     content: InviteView
     images: InviteImages
+    /** Protected bank QR codes, id → their checked link and account name. */
+    bankQrFiles?: BankQrFiles
     labels: InviteLabels
     namesFont: string
     textFont: string
@@ -26,26 +39,63 @@ const props = withDefaults(
     active?: boolean
     /** The opening has finished: heavier work (the programme road's scroll animation) waits for this. */
     settled?: boolean
+    /** The published invitation's link name, for its functions to send to (RSVP, wishes, photos); none in a preview. */
+    slug?: string | null
+    /** The guest's name from the link, in the language shown: filled in on the functions' forms. */
+    guestName?: string
   }>(),
-  { active: true, settled: true },
+  { active: true, settled: true, bankQrFiles: () => ({}), slug: null, guestName: '' },
 )
 
 const design = computed(() => props.config.design)
 /** Whether an area uses the ornate gold frame (design.ornate_frames). */
 const ornate = (area: OrnateArea) => design.value.ornate_frames.includes(area)
+/**
+ * The Custom design (the organizer's own corners): with the countdown's ornate area off, its boxes keep the
+ * frame style's own ornaments rather than a plain frame (the uploaded corners are often too big for them).
+ */
+const customDesign = computed(() => isCustomDesign(design.value))
 const lang = computed(() => props.content.language)
+// With a backdrop number, names written in Latin letters keep the English line spacing in Khmer too, so the
+// number sits the same in both languages (the taller Khmer spacing is for Khmer script, whose vowels and
+// subscripts stack above and below the line). Without one, nothing changes.
+const latinNames = computed(() => !!props.config.content.backdrop_number && !/[\u1780-\u17FF\u19E0-\u19FF]/.test(props.content.partner1 + props.content.partner2))
 const img = (id: number | null) => (id != null ? props.images[String(id)] ?? null : null)
 const hero = computed(() => img(props.content.hero_photo))
 const gallery = computed(() => props.content.gallery.map((id) => img(id)).filter((u): u is string => !!u))
+// The functions switched on (an outfit only with something to show), in the organizer's order.
+const features = computed(() => {
+  const f = props.config.features
+  return f.order.filter((key) => f[key].enabled && (key !== 'outfit' || f.outfit.items.length > 0))
+})
+// The guest's name is asked once, in the first of the functions that sends it (the others use the same name).
+const nameIn = computed(() => features.value.find((key) => key !== 'outfit'))
+// The approved wishes and the photo hunter's approved photos: at the very bottom, each once there is one.
+const wishStore = computed(() => (props.slug && features.value.includes('wishes') ? useGuestWishes(props.slug) : null))
+const showWishWall = computed(() => !!wishStore.value?.wishes.value.length)
+const photoStore = computed(() => (props.slug && features.value.includes('photos') ? useGuestPhotos(props.slug) : null))
+const showPhotoWall = computed(() => !!photoStore.value?.approved.value.length)
+const featureTitle = (key: Feature) =>
+  ({ rsvp: props.labels.rsvpTitle, outfit: props.labels.outfitTitle, wishes: props.labels.wishesTitle, photos: props.labels.photosTitle })[key]
 // The thank-you and apology notes: the couple's own words, or the language's default wording.
 const thanks = computed(() => props.content.thanks || props.labels.defaultThanks)
 const apology = computed(() => props.content.apology || props.labels.defaultApology)
 const bankQrs = computed(() =>
-  props.content.bank_qrs.flatMap((qr) => {
+  props.content.bank_qrs.flatMap((qr): OpenBankQr[] => {
+    if ('qr' in qr) {
+      const file = props.bankQrFiles[String(qr.qr)]
+      return file ? [{ url: file.url, label: qr.label, accountName: file.account_name, verified: true }] : []
+    }
     const url = img(qr.image)
-    return url ? [{ url, label: qr.label }] : []
+    return url ? [{ url, label: qr.label, accountName: '', verified: false }] : []
   }),
 )
+// Protected codes the server refused (their picture or record was changed): shown as a warning, never as a code.
+// A picture that fails to load is only taken as refused when the server says so (409).
+const invalidQrs = ref(new Set<string>())
+async function qrFailed(qr: OpenBankQr) {
+  if (qr.verified && (await bankQrRefused(qr.url))) invalidQrs.value = new Set(invalidQrs.value).add(qr.url)
+}
 /*
  * The countdown's moment: the first programme day (the earliest dated part) at its first moment's time,
  * else the event's date at midnight. In Cambodia's time (UTC+7), wherever the guest is.
@@ -75,12 +125,13 @@ const timeline = computed(() =>
 // Tapping a bank QR code or a gallery photo: InvitationView shows it (InviteQrDialog, InviteLightbox) over
 // the whole invitation, not inside the card, so it covers everything, the corner buttons included.
 const emit = defineEmits<{
-  openQr: [qr: { url: string; label: string }]
+  openQr: [qr: OpenBankQr]
   openPhoto: [photos: string[], index: number]
 }>()
 
-// Reveal on scroll: `v-reveal="n"` fades a part up into view when it is first seen, `n` steps of 110 ms
-// after the others that come into view with it, so pictures appear one after another. Without
+// Reveal on scroll: `v-reveal="n"` brings a part into view when it is first seen (design.reveal_effect: fading
+// up, fading, or growing into place), `n` steps of 110 ms after the others that come into view with it, so
+// they appear one after another; with design.reveal_sequence off, all together. Without
 // IntersectionObserver (old browsers, tests) everything simply shows.
 const pending = new Set<HTMLElement>()
 let observer: IntersectionObserver | null = null
@@ -124,7 +175,7 @@ onBeforeUnmount(() => observer?.disconnect())
 <template>
   <article
     class="invite-card"
-    :class="[`style-${design.card_style}`, { 'with-border': design.gold_border, 'with-hero': !!hero }]"
+    :class="[`style-${design.card_style}`, `reveal-${design.reveal_effect ?? 'fade_up'}`, { 'with-border': design.gold_border, 'with-hero': !!hero, 'reveal-together': design.reveal_sequence === false }]"
     :style="{ '--ink': design.text_color, '--gold': design.accent, '--paper': design.background, fontFamily: textFont }"
   >
     <!-- Ornate card: its corners and a top ornament in the invitation's frame style (ornate.css), on the
@@ -159,10 +210,17 @@ onBeforeUnmount(() => observer?.disconnect())
         <h1 v-reveal="2" class="title">{{ content.title || labels.defaultTitle }}</h1>
         <InviteDivider v-if="design.gold_dividers" :variant="design.ornate_style" v-reveal="2" />
 
-        <div v-reveal="3" class="couple" :class="{ 'invite-frame invite-ornate': ornate('names') }" :style="{ fontFamily: namesFont }">
+        <div
+          v-reveal="3"
+          class="couple"
+          :class="{ 'invite-frame invite-ornate': ornate('names'), 'with-backdrop': !!config.content.backdrop_number, latin: latinNames }"
+          :style="{ fontFamily: namesFont }"
+        >
+          <!-- A big gold number rising behind the names (e.g. "10th"), when the organizer sets one. -->
+          <InviteBackdropNumber :number="config.content.backdrop_number" :suffix="config.content.backdrop_suffix" />
           <span class="name">{{ content.partner1 }}</span>
-          <!-- A birthday's second line is a milestone ("1st birthday"), not a second name. -->
-          <span v-if="config.template === 'birthday'" class="milestone">{{ content.partner2 }}</span>
+          <!-- A birthday's or party's second line is a milestone ("1st birthday") or subtitle, not a second name. -->
+          <span v-if="config.template !== 'classic'" class="milestone">{{ content.partner2 }}</span>
           <template v-else>
             <span v-if="content.partner1 && content.partner2" class="amp">{{ labels.and }}</span>
             <span class="name">{{ content.partner2 }}</span>
@@ -193,7 +251,8 @@ onBeforeUnmount(() => observer?.disconnect())
       :target="countdownAt"
       :labels="labels"
       :language="lang"
-      :ornate="ornate('names')"
+      :ornate="ornate('countdown') || customDesign"
+      :builtin="!ornate('countdown') && customDesign"
       :numbers-font="namesFont"
     />
 
@@ -246,6 +305,19 @@ onBeforeUnmount(() => observer?.disconnect())
       </div>
     </section>
 
+    <!-- The functions guests use, in the organizer's order; each has an anchor, so a link (or a printed QR code)
+         can open the invitation straight at one: /e-invite/<slug>?to=photos. -->
+    <section v-for="key in features" :id="`invite-${key}`" :key="key" class="feature" :class="key">
+      <InviteDivider v-if="design.gold_dividers" :variant="design.ornate_style" v-reveal="0" />
+      <h2 v-reveal="0" class="small-caps">{{ featureTitle(key) }}</h2>
+      <div v-reveal="1" class="feature-body">
+        <InviteRsvp v-if="key === 'rsvp'" :slug="slug" :labels="labels" :link-name="guestName" :hide-name="nameIn !== key" />
+        <InviteOutfit v-else-if="key === 'outfit'" :items="config.features.outfit.items" :images="images" :language="lang" @open-photo="(photos, i) => emit('openPhoto', photos, i)" />
+        <InviteWishes v-else-if="key === 'wishes'" :slug="slug" :labels="labels" :link-name="guestName" :hide-name="nameIn !== key" />
+        <InvitePhotos v-else :slug="slug" :labels="labels" :link-name="guestName" :hide-name="nameIn !== key" @open-photo="(photos, i) => emit('openPhoto', photos, i)" />
+      </div>
+    </section>
+
     <!-- The very bottom: the thank-you note, the apology note (for not inviting in person), then the bank QR codes for gifts.
          Tapping a code opens it full size, to save and scan in a banking app. -->
     <section class="closing">
@@ -265,13 +337,32 @@ onBeforeUnmount(() => observer?.disconnect())
             class="bank-qr invite-frame"
             :class="{ 'invite-ornate': ornate('gifts') }"
             :aria-label="qr.label || labels.gift"
+            :disabled="invalidQrs.has(qr.url)"
             @click="emit('openQr', qr)"
           >
-            <img :src="qr.url" alt="" loading="lazy" />
+            <p v-if="invalidQrs.has(qr.url)" class="bank-invalid" role="alert">{{ labels.qrInvalid }}</p>
+            <img v-else :src="qr.url" alt="" loading="lazy" @error="qrFailed(qr)" />
             <span v-if="qr.label" class="bank-label">{{ qr.label }}</span>
+            <span v-if="qr.accountName && !invalidQrs.has(qr.url)" class="bank-account">{{ qr.accountName }}</span>
           </button>
         </div>
         <p v-reveal="3" class="gift-hint">{{ labels.giftHint }}</p>
+      </div>
+    </section>
+
+    <!-- At the very bottom (below the gift QR codes): the approved wishes, then the guests' approved photos. -->
+    <section v-if="slug && showWishWall" id="invite-wish-wall" class="feature wish-wall">
+      <InviteDivider v-if="design.gold_dividers" :variant="design.ornate_style" v-reveal="0" />
+      <h2 v-reveal="0" class="small-caps">{{ labels.wishWallTitle }}</h2>
+      <div v-reveal="1" class="feature-body">
+        <InviteWishWall :slug="slug" :labels="labels" :language="lang" />
+      </div>
+    </section>
+    <section v-if="slug && showPhotoWall" id="invite-photo-wall" class="feature photo-wall">
+      <InviteDivider v-if="design.gold_dividers" :variant="design.ornate_style" v-reveal="0" />
+      <h2 v-reveal="0" class="small-caps">{{ labels.photoWallTitle }}</h2>
+      <div v-reveal="1" class="feature-body">
+        <InvitePhotoWall :slug="slug" :labels="labels" @open-photo="(photos, i) => emit('openPhoto', photos, i)" />
       </div>
     </section>
   </article>
@@ -315,6 +406,12 @@ onBeforeUnmount(() => observer?.disconnect())
    close together like the boxes' frames. */
 .frames-floral .style-ornate.with-border { outline: none; }
 .frames-floral .style-ornate.with-border::before { content: none; }
+/* Gala and Khmer traditional Premium: the inner line in gold foil (--gala-foil, ornate.css) with a soft glow. */
+.frames-gala.frames-tone-premium .style-ornate.with-border::before,
+.frames-khmer.frames-tone-premium .style-ornate.with-border::before {
+  border-image: var(--gala-foil) 1;
+  box-shadow: 0 0 16px color-mix(in srgb, var(--gold) 14%, transparent);
+}
 .style-minimal { background: transparent; }
 /* The ornate card's ornaments (frame style): on the double border, 16px in from the edge. */
 .card-ornaments {
@@ -380,9 +477,14 @@ onBeforeUnmount(() => observer?.disconnect())
 .couple { display: flex; flex-direction: column; align-items: center; gap: 0.1em; line-height: 1.2; }
 /* Khmer stacks vowels and subscripts above and below the line (very tall in Moul): more room, so the
    names and "និង" don't overlap. */
-.couple:lang(km) { line-height: 1.75; gap: 0.2em; }
+.couple:lang(km):not(.latin) { line-height: 1.75; gap: 0.2em; }
 .couple .milestone { font-size: calc(clamp(1.1rem, 4.4cqi, 1.8rem) * var(--names-scale, 1)); color: var(--gold); letter-spacing: 0.06em; }
 .couple .milestone:empty { display: none; }
+/* The names above the big backdrop number (InviteBackdropNumber); the ornate corners (z-index 2) above both. */
+.couple { position: relative; --backdrop-size: calc(clamp(2.2rem, 9cqi, 4rem) * var(--names-scale, 1) * 2.8); }
+/* With a backdrop number: a taller box, with room above the names for its top half. */
+.couple.with-backdrop { padding-top: calc(var(--backdrop-size) * 0.4); }
+.couple .name, .couple .amp, .couple .milestone { position: relative; z-index: 1; }
 /* Ornate: the names on a framed plaque. */
 .couple.invite-ornate {
   --ornate-corner: 20px;
@@ -393,6 +495,12 @@ onBeforeUnmount(() => observer?.disconnect())
   padding: clamp(16px, 4cqi, 26px) clamp(26px, 8cqi, 52px);
   border-radius: var(--r-md);
   background-color: color-mix(in srgb, var(--paper) 94%, transparent);
+}
+/* In its plaque, the number starts a little below the frame's top edge; the room above the names adds to the
+   plaque's own padding. */
+.couple.invite-ornate.with-backdrop {
+  --backdrop-top: clamp(10px, 3cqi, 18px);
+  padding-top: calc(clamp(16px, 4cqi, 26px) + var(--backdrop-size) * 0.4);
 }
 /* Floral designs on the names plaque: Rosette and Peony draw their corners large (ornate.css), so
    smaller here; Damask's vines may reach further along it. */
@@ -450,6 +558,8 @@ onBeforeUnmount(() => observer?.disconnect())
 .bank-qr:hover { transform: translateY(-2px); --ornate-shadow: 0 14px 32px rgb(0 0 0 / 0.14); }
 .bank-qr img { width: 100%; aspect-ratio: 1; object-fit: contain; display: block; }
 .bank-label { font-size: 0.9em; font-weight: 600; text-align: center; line-height: 1.3; }
+.bank-account { font-size: 0.8em; letter-spacing: 0.04em; text-align: center; opacity: 0.8; }
+.bank-invalid { margin: 0; padding: 12px; font-size: 0.85em; line-height: 1.4; text-align: center; color: #9b1c1c; background: #fdecec; border-radius: 8px; }
 .gift-hint { margin: 0; font-size: 0.85em; opacity: 0.75; max-width: 28em; }
 
 
@@ -495,6 +605,17 @@ onBeforeUnmount(() => observer?.disconnect())
 .reveal-image.reveal { transform: translateY(24px) scale(0.97); clip-path: inset(18% 0 0 0 round 8px); transition-property: opacity, transform, clip-path; transition-duration: 0.9s, 1.1s, 1.1s; }
 .reveal-image.reveal.shown { transform: none; clip-path: inset(0 0 0 0 round 0); }
 .hero.reveal-image.reveal.shown { clip-path: none; }
+/* The organizer's entrance (design.reveal_effect; fade_up is the rules above): fading only, or growing into
+   place. Pictures keep their uncovering. "In sequence" off: everything in view comes in together. */
+@media (prefers-reduced-motion: no-preference) {
+  .reveal-fade .reveal,
+  .reveal-fade .reveal-image.reveal { transform: none; }
+  .reveal-scale .reveal,
+  .reveal-scale .reveal-image.reveal { transform: scale(0.94); }
+  .reveal-scale .reveal.shown,
+  .reveal-scale .reveal-image.reveal.shown { transform: none; }
+  .reveal-together .reveal { transition-delay: 0ms; }
+}
 .small-caps { font-size: 0.75em; letter-spacing: 0.22em; text-transform: uppercase; color: var(--gold); font-weight: 600; margin: 0; }
 .maps {
   color: var(--ink);
@@ -504,6 +625,11 @@ onBeforeUnmount(() => observer?.disconnect())
   width: fit-content;
 }
 
+.feature { margin-top: clamp(28px, 6cqi, 56px); display: flex; flex-direction: column; align-items: center; gap: 16px; scroll-margin-top: 76px; }
+/* Inset from the card's edges, as the programme's panels are. */
+.feature-body { display: flex; justify-content: center; width: 100%; box-sizing: border-box; padding-inline: clamp(12px, 3.5cqi, 28px); }
+/* The outfit row runs the full width (it insets its looks itself). */
+.feature.outfit .feature-body { padding-inline: 0; }
 .gallery { margin-top: clamp(28px, 6cqi, 56px); display: flex; flex-direction: column; align-items: center; gap: 16px; }
 .grid { display: grid; width: 100%; gap: 10px; grid-template-columns: repeat(2, 1fr); }
 .thumb { padding: 0; border: 0; background: none; border-radius: var(--r-sm); overflow: hidden; cursor: zoom-in; aspect-ratio: 1; }

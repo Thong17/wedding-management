@@ -28,6 +28,7 @@ const locked = computed(() => !!auth.lockReason && route.name !== 'login' && rou
 // Admins (platform and client) get a sidebar; customers keep the simple top bar.
 const withSidebar = computed(() => auth.isManager && !auth.lockReason && route.name !== 'login')
 const drawerOpen = ref(false)
+const version = __APP_VERSION__
 watch(() => route.fullPath, () => (drawerOpen.value = false))
 
 // The sidebar sticks just below the sticky header, whose height varies (language, wrapping on phones).
@@ -51,7 +52,7 @@ onBeforeUnmount(() => observer?.disconnect())
   <TooltipProvider :delay-duration="300" :skip-delay-duration="200">
     <!-- Pages shown on their own, such as a guest's invitation: none of the app around them. -->
     <RouterView v-if="bare" />
-    <template v-else>
+    <div v-else class="app-shell">
     <header ref="header" class="app-header no-print" v-if="route.name !== 'login'">
       <div class="container row header-inner">
         <button v-if="withSidebar" type="button" class="btn-icon menu-btn" :aria-label="t('nav.open')" :aria-expanded="drawerOpen" @click="drawerOpen = !drawerOpen">
@@ -88,7 +89,9 @@ onBeforeUnmount(() => observer?.disconnect())
         <RouterView />
       </main>
     </div>
-    </template>
+    <!-- The release, at the very bottom of the page; admins see it at the bottom of the side menu instead. -->
+    <footer v-if="!withSidebar" class="app-version muted small no-print">{{ t('app.version', { version }) }}</footer>
+    </div>
 
     <div class="toasts" aria-live="polite">
       <div v-for="msg in toasts" :key="msg.id" class="toast" :class="`toast-${msg.kind}`">{{ msg.message }}</div>
@@ -100,6 +103,10 @@ onBeforeUnmount(() => observer?.disconnect())
 </template>
 
 <style scoped>
+/* The page is at least the screen's height, so the version sits at the bottom even on a short page. */
+.app-shell { min-height: 100vh; display: flex; flex-direction: column; }
+.app-shell > .layout { flex: 1; }
+.app-version { text-align: center; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
 .app-header {
   background: var(--c-surface);
   border-bottom: 1px solid var(--c-border);

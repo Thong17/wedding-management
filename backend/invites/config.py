@@ -2,7 +2,8 @@
 
 Mirrored by frontend/src/invite/config.ts (same keys, option lists and defaults). A design is
 
-    {"version": 3, "template": "classic", "design": {...}, "content": {...}, "animation": {...}, "audio": {...}}
+    {"version": 4, "template": "classic", "design": {...}, "content": {...}, "animation": {...}, "audio": {...},
+     "features": {...}}
 
 The invitation's words are written per language, `content.text = {"km": {...}, "en": {...}}`, so guests
 can switch between Khmer and English; `content.language` is the one it opens in. Version 1 designs
@@ -20,32 +21,58 @@ from datetime import date, time
 
 from rest_framework.exceptions import ValidationError
 
-VERSION = 3
-# "classic" is a wedding; "birthday" has one honoree (partner1) and an optional milestone line (partner2).
-# The template follows the event's type (Event.event_type).
-TEMPLATES = ("classic", "birthday")
+VERSION = 4
+# "classic" is a wedding; "birthday" has one honoree (partner1) and an optional milestone line (partner2);
+# "party" (a gala, an anniversary, a company party) has the event's title (partner1) and an optional subtitle
+# (partner2). The template follows the event's type (Event.event_type).
+TEMPLATES = ("classic", "birthday", "party")
 # Font pairings (names / text). Each also covers Khmer script.
-FONTS = ("classic", "romantic", "modern", "khmer-royal", "khmer-elegant")
+# "romantic-khmer": the romantic script with Khmer in a handwritten script too (Freehand) instead of Moul.
+# khmer-koulen / khmer-taprom / khmer-bayon: Khmer display fonts for the names (Latin names in Playfair).
+FONTS = ("classic", "romantic", "modern", "khmer-royal", "khmer-elegant", "romantic-khmer", "khmer-koulen", "khmer-taprom", "khmer-bayon")
 CARD_STYLES = ("framed", "ornate", "minimal")
 # How the programme's moments are drawn: a winding road, or a straight line down the middle.
 ROUTE_STYLES = ("road", "line")
 # Where the ornate gold frame (corner flourishes, a diamond) is used. Areas left out get a plain frame
-# (programme, maps, gifts) or none (hero photo, names, gallery).
-ORNATE_AREAS = ("hero", "names", "programme", "moments", "maps", "gifts", "gallery")
+# (programme, maps, gifts, the countdown's boxes) or none (hero photo, names, gallery). Before version 4 the
+# countdown's boxes followed "names".
+ORNATE_AREAS = ("hero", "names", "countdown", "programme", "moments", "maps", "gifts", "gallery")
 # The ornate frame's look.
-ORNATE_STYLES = ("royal", "khmer", "chinese", "minimal", "modern", "floral", "party")
+ORNATE_STYLES = ("royal", "khmer", "chinese", "minimal", "modern", "floral", "party", "gala")
 # A design within the frame style (Floral: A rosette, B peony, C blossom, D damask; Party: A balloons,
-# B sparkle, C cake, D cute); styles without designs ignore it.
-ORNATE_VARIANTS = ("a", "b", "c", "d")
-# The frame style's colours (Floral, Party): plain gold, or colorful (Floral: pink petals, green leaves; Party:
-# rainbow pastels).
-ORNATE_TONES = ("plain", "colorful")
+# B sparkle, C cake, D cute; Gala: A filigree, B Art Deco, C laurel, D jewel; Khmer traditional: A kbach bloom,
+# B kbach flame, C lotus, D Angkor); styles without designs ignore it. "custom": the organizer's own uploaded
+# SVG corner, top ornament and divider (design.custom_*; pieces not uploaded are design A's).
+ORNATE_VARIANTS = ("a", "b", "c", "d", "custom")
+# The frame style's tone. Floral and Party: plain gold, or colorful (Floral: pink petals, green leaves; Party:
+# rainbow pastels). Gala and Khmer traditional: classic (flat gold) or premium (gold foil, a second inner rule
+# and a soft glow). The Custom SVG design also has "original": its drawings in their own colours, not gold.
+ORNATE_TONES = ("plain", "colorful", "classic", "premium", "original")
+# How the drawn cover opens (animation.enabled: whether there is one). An intro animation from the platform's
+# library (invites.models.OpeningStyle, its id in animation.intro) is separate: it plays first, before the
+# cover (or, with no cover, the invitation).
 OPENING_STYLES = ("gatefold", "envelope", "fade")
-EMBLEMS = ("seal", "monogram", "image", "cake")
+# How the invitation's words and pictures come in as they scroll into view: fading in, fading in while
+# rising a little (as before), or growing slightly into place.
+REVEAL_EFFECTS = ("fade_up", "fade", "scale")
+GUEST_CARD_TONES = ("original", "gold", "foil")
+# Which corner the Custom design's corner drawing is drawn for (top-left, top-right, bottom-left, bottom-right);
+# the other three are mirrored from it.
+CORNERS = ("tl", "tr", "bl", "br")
+EMBLEMS = ("seal", "monogram", "image", "cake", "none")  # none: the cover has no emblem
+# The drifting particles' shapes, any of them mixed; none chosen: glowing sparks, or confetti with the Gala frames.
+PARTICLE_STYLES = ("glow", "confetti", "petals", "stars", "snow")
 LANGUAGES = ("km", "en")
 # Background music: tunes the browser plays itself (no files), the organizer's own song, or none.
 MUSIC = ("musicbox", "harp", "upload", "none")
 MAX_GALLERY = 12
+# The invitation's functions (features): blocks guests use, each switched on or off, shown in `order` between
+# the gallery and the closing words. rsvp: a guest says how many are coming (0-10); outfit: the colours to wear
+# (each a colour, an optional photo and a title per language); wishes: guests write a wish; photos: guests
+# upload photos (the "photo hunter"). Wishes and photos show once the organizer approves them (InviteWish,
+# InvitePhoto); replies to the RSVP only to the organizer (InviteRsvp).
+FEATURES = ("rsvp", "outfit", "wishes", "photos")
+MAX_OUTFITS = 12
 
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -54,6 +81,11 @@ def _color(value, field):
     if not isinstance(value, str) or not _COLOR.match(value):
         raise ValidationError({field: "Use a color like #7a1f2b."})
     return value.lower()
+
+
+def _optional_color(value, field):
+    """A color, or "" for the default."""
+    return "" if value == "" else _color(value, field)
 
 
 def _choice(options):
@@ -89,6 +121,12 @@ def _number(low, high):
         return value
 
     return check
+
+
+def _optional_number(low, high):
+    """A whole number from low to high, or None (not set: the page's own)."""
+    number = _number(low, high)
+    return lambda value, field: None if value is None else number(value, field)
 
 
 def _text(max_length):
@@ -142,6 +180,8 @@ TEXT_FIELDS = {
     # A thank-you note, then a note of apology, at the very bottom (for not inviting in person), above the gift QR codes.
     "thanks": _text(2000),
     "apology": _text(2000),
+    # The heading at the top of the closed cover; blank shows the default ("Wedding invitation", ...).
+    "cover_title": _text(80),
 }
 
 # The programme (content.timeline): parts of the day, e.g. the morning ceremony at the bride's home and
@@ -209,14 +249,42 @@ SCHEMA = {
         "ornate_style": ("royal", _choice(ORNATE_STYLES)),
         "ornate_variant": ("a", _choice(ORNATE_VARIANTS)),
         "ornate_tone": ("plain", _choice(ORNATE_TONES)),
+        "custom_corner_from": ("tl", _choice(CORNERS)),
+        # The corner drawing's size, as a percentage of its usual size.
+        "custom_corner_size": (100, _number(40, 200)),
+        # Moves the corner drawings up or down, as a percentage of their size: positive toward the middle (top
+        # corners down, bottom corners up), negative toward the edges.
+        "custom_corner_y": (0, _number(-30, 30)),
         # The couple's names, as a percentage of their usual size (cover and card).
         "names_size": (100, _number(60, 160)),
+        # The names on the closed cover, the same way; designs from before it had one setting for both, so a
+        # design without it takes names_size (see clean_config).
+        "cover_names_size": (100, _number(60, 160)),
+        # The cover's heading, per language like its words: its size (a percentage of its usual size; Khmer is
+        # drawn larger) and its font ("default": as before, in spaced capitals; or a font pairing's names font).
+        "cover_title_size_km": (100, _number(60, 160)),
+        "cover_title_size_en": (100, _number(60, 160)),
+        "cover_title_font_km": ("default", _choice(("default",) + FONTS)),
+        "cover_title_font_en": ("default", _choice(("default",) + FONTS)),
+        # Or in the invitation's own font (design.font), over cover_title_font_*: a key of its own, so a version
+        # before it (which drops keys it doesn't know) still shows the heading, as before. A new invitation starts
+        # with it (see default_config); one saved without it keeps its heading as it was.
+        "cover_title_follow_km": (False, _bool),
+        "cover_title_follow_en": (False, _bool),
         # How far the cover's and the ornate card's corner ornaments sit from their border, as a percentage of their size
         # (negative = closer, toward the edge).
         "ornate_spacing": (0, _number(-30, 20)),
+        # The space from the screen's top to the open invitation's card, in pixels (0 = against the edge); None (not
+        # set): as before, growing with the screen's width (16 to 56 px).
+        "space_top_px": (None, _optional_number(0, 100)),
+        # The space from the last card (the service card) to the screen's bottom: a percentage of the usual space.
+        "space_bottom": (100, _number(0, 300)),
         # Which part of the main photo shows in its arch: 0–100 % across and down (50 = centre).
         "hero_x": (50, _number(0, 100)),
         "hero_y": (50, _number(0, 100)),
+        # The words' and pictures' entrance (REVEAL_EFFECTS), one after another (in sequence) or together.
+        "reveal_effect": ("fade_up", _choice(REVEAL_EFFECTS)),
+        "reveal_sequence": (True, _bool),
         "gold_corners": (True, _bool),
         "gold_border": (True, _bool),
         "gold_dividers": (True, _bool),
@@ -226,14 +294,62 @@ SCHEMA = {
     },
     "content": {
         "language": ("km", _choice(LANGUAGES)),
+        # The opened invitation locked to one language ("km" or "en"): shown only in that one, without the button
+        # to switch; "" lets guests switch. The cover has its own (animation.cover_language_lock).
+        "language_lock": ("", _choice(("",) + LANGUAGES)),
         "timeline": ([], _timeline),
+        # A big faint number behind the names (e.g. "10" for a 10th anniversary) and its small raised suffix
+        # ("th"), on the cover and the card; empty shows nothing. The same in both languages.
+        "backdrop_number": ("", _text(4)),
+        "backdrop_suffix": ("", _text(4)),
     },
     "animation": {
+        # The drawn cover that opens (its style, colour, guest lines, picture and emblem below).
         "enabled": (True, _bool),
         "style": ("gatefold", _choice(OPENING_STYLES)),
         "cover_color": ("#6e1423", _color),
         "emblem": ("monogram", _choice(EMBLEMS)),
         "particles": (True, _bool),
+        # Their shapes (PARTICLE_STYLES, mixed; none: the usual), colour ("" for the default: gold on the cover,
+        # the accent colour behind the open invitation), how many and how big, in % of the usual.
+        "particle_styles": ([], _choices(PARTICLE_STYLES)),
+        "particle_color": ("", _optional_color),
+        "particle_amount": (100, _number(20, 300)),
+        "particle_size": (100, _number(50, 300)),
+        # On an intro animation's end scene the card is see-through: how much the scene behind it is blurred
+        # (px), and its wash of colour ("" for the invitation's background colour) and how strong (%).
+        "card_blur": (6, _number(0, 20)),
+        "card_color": ("", _optional_color),
+        "card_opacity": (12, _number(0, 90)),
+        # With the organizer's cover picture: the cover's frame (border and ornaments) and a dark shade over the
+        # picture too, as there used to be on every cover picture (an older design keeps them, see clean_config).
+        "cover_frame": (False, _bool),
+        # The "You are cordially invited / Our honoured guest" lines on the cover (the guest's name can come
+        # from the link: ?guest_name_en=...&guest_name_kh=...).
+        "cover_guest": (True, _bool),
+        # The guest-name card (cover_guest_card): in its own colours, or painted in the invitation's gold (dark
+        # parts gold, white/transparent empty) or gold foil; and its width, in % of the cover's.
+        "cover_guest_card_tone": ("original", _choice(GUEST_CARD_TONES)),
+        "cover_guest_card_size": (80, _number(40, 100)),
+        # The guest's name: its size in % (with or without a card, apart from the card's size), and on a card
+        # how far it moves up (minus) or down, in % of the card's height.
+        "cover_guest_name_size": (100, _number(50, 160)),
+        "cover_guest_name_y": (0, _number(-30, 30)),
+        # The cover locked to one language ("km" or "en"), apart from the opened invitation's
+        # (content.language_lock); "" lets guests switch.
+        "cover_language_lock": ("", _choice(("",) + LANGUAGES)),
+        # The cover's border and its ornaments (the invitation's frame style), or a plain cover.
+        "cover_border": (True, _bool),
+        # How far each line of the cover moves up (minus) or down, in % of the cover's height: the heading, the
+        # couple's names, the guest lines and "tap to open"; per language, as the words differ in each.
+        "cover_title_y_km": (0, _number(-50, 50)),
+        "cover_title_y_en": (0, _number(-50, 50)),
+        "cover_names_y_km": (0, _number(-50, 50)),
+        "cover_names_y_en": (0, _number(-50, 50)),
+        "cover_guest_y_km": (0, _number(-50, 50)),
+        "cover_guest_y_en": (0, _number(-50, 50)),
+        "cover_hint_y_km": (0, _number(-50, 50)),
+        "cover_hint_y_en": (0, _number(-50, 50)),
     },
     "audio": {
         "music": ("musicbox", _choice(MUSIC)),
@@ -241,17 +357,83 @@ SCHEMA = {
         "open_sound": (True, _bool),
     },
 }
-# File fields: section → key → (many: a list or one, kind of file).
+# File fields: section → key → (many: a list or one, kind of file, or a tuple of the kinds allowed).
 FILE_FIELDS = {
     "content": {"hero_photo": (False, "image"), "gallery": (True, "image")},
-    "animation": {"cover_image": (False, "image"), "emblem_image": (False, "image")},
+    # cover_guest_card: a card picture (PNG, JPEG, WebP) or SVG drawing the guest's name is written on, on the
+    # closed cover, in place of the small ornate frame. cover_decor: a see-through picture (PNG or WebP, checked
+    # in the designer) drawn in front of the cover's words.
+    "animation": {
+        "cover_image": (False, "image"), "cover_decor": (False, "image"), "emblem_image": (False, "image"),
+        "cover_guest_card": (False, ("image", "svg")),
+    },
     "audio": {"music_file": (False, "audio")},
+    # The Custom design's own drawings (InviteImage kind "svg"): a top-left corner (mirrored for the others),
+    # the ornament on the frames' top edge, and the divider between sections.
+    "design": {"custom_corner": (False, "svg"), "custom_top": (False, "svg"), "custom_divider": (False, "svg")},
 }
+UNKNOWN_FILE = {"image": "Unknown picture.", "audio": "Unknown song.", "svg": "Unknown SVG."}
+
+
+def default_features():
+    return {
+        "order": list(FEATURES),
+        "rsvp": {"enabled": False},
+        "outfit": {"enabled": False, "items": []},
+        "wishes": {"enabled": False},
+        "photos": {"enabled": False},
+    }
+
+
+_outfit_title = _text(60)
+
+
+def _features(value, files):
+    """The functions block: missing keys get their defaults (all off); an outfit item needs a colour and a
+    title (in either language), and its photo must be one of this invite's pictures."""
+    given = _object(value, "features")
+    features = default_features()
+    if "order" in given:
+        order = given["order"]
+        if not isinstance(order, list) or not all(isinstance(k, str) for k in order) or sorted(order) != sorted(FEATURES):
+            raise ValidationError({"features.order": f"List each of: {', '.join(FEATURES)}, once."})
+        features["order"] = list(order)
+    for key in FEATURES:
+        block = _object(given.get(key), f"features.{key}")
+        if "enabled" in block:
+            features[key]["enabled"] = _bool(block["enabled"], f"features.{key}.enabled")
+    outfit = _object(given.get("outfit"), "features.outfit")
+    items = []
+    for i, item in enumerate(_list(outfit.get("items"), "features.outfit.items", MAX_OUTFITS)):
+        where = f"features.outfit.items.{i}"
+        item = _object(item, where)
+        image = item.get("image")
+        if image is not None and (not _is_id(image) or files.get(image) != "image"):
+            raise ValidationError({f"{where}.image": UNKNOWN_FILE["image"]})
+        entry = {
+            "color": _color(item.get("color"), f"{where}.color"),
+            "image": image,
+            "title_km": _outfit_title(item.get("title_km"), f"{where}.title_km"),
+            "title_en": _outfit_title(item.get("title_en"), f"{where}.title_en"),
+        }
+        if not entry["title_km"] and not entry["title_en"]:
+            raise ValidationError({f"{where}.title_km": "Give it a title."})
+        items.append(entry)
+    features["outfit"]["items"] = items
+    return features
+
+
+def feature_on(config, key):
+    """Whether a (published) design has the function `key` switched on."""
+    features = (upgrade(config) or {}).get("features") if isinstance(config, dict) else None
+    block = features.get(key) if isinstance(features, dict) else None
+    return isinstance(block, dict) and block.get("enabled") is True
 
 
 def template_for(event):
     """The invite template an event's type uses."""
-    return "birthday" if getattr(event, "event_type", None) == "birthday" else "classic"
+    kind = getattr(event, "event_type", None)
+    return kind if kind in ("birthday", "party") else "classic"
 
 
 # A birthday invite's starting look and programme (a wedding's are SCHEMA's defaults).
@@ -274,21 +456,48 @@ BIRTHDAY_PROGRAMME = [
 ]
 
 
-def _birthday_timeline():
+# A party's (gala's): black and gold, the Gala frames (gold confetti), and an evening programme.
+PARTY_DEFAULTS = {
+    "design": {
+        "background": "#15120e",
+        "text_color": "#f3e6c4",
+        "accent": "#d4af37",
+        "font": "classic",
+        "card_style": "ornate",
+        "ornate_style": "gala",
+        "ornate_tone": "classic",
+    },
+    "animation": {"cover_color": "#0d0b09", "emblem": "monogram"},
+}
+PARTY_PROGRAMME = [
+    ("18:00", "ភ្ញៀវអញ្ជើញមកដល់", "Guests arrive"),
+    ("18:30", "ពិធីបើក និងសុន្ទរកថា", "Opening and speeches"),
+    ("19:00", "អាហារពេលល្ងាច", "Gala dinner"),
+    ("20:30", "តន្ត្រី និងរាំកម្សាន្ត", "Music and dancing"),
+]
+# Each template's own starting look, and its programme's title (km, en) and moments.
+TEMPLATE_DEFAULTS = {
+    "birthday": (BIRTHDAY_DEFAULTS, ("ពិធីជប់លៀងខួបកំណើត", "Birthday party"), BIRTHDAY_PROGRAMME),
+    "party": (PARTY_DEFAULTS, ("ពិធីជប់លៀង", "Gala night"), PARTY_PROGRAMME),
+}
+
+
+def _starting_timeline(title, programme):
+    km_title, en_title = title
     return [{
         "date": "",
         "maps_url": "",
         "text": {
-            "km": {"title": "ពិធីជប់លៀងខួបកំណើត", "place": "", "address": ""},
-            "en": {"title": "Birthday party", "place": "", "address": ""},
+            "km": {"title": km_title, "place": "", "address": ""},
+            "en": {"title": en_title, "place": "", "address": ""},
         },
-        "items": [{"time": t, "text": {"km": {"title": km}, "en": {"title": en}}} for t, km, en in BIRTHDAY_PROGRAMME],
+        "items": [{"time": t, "text": {"km": {"title": km}, "en": {"title": en}}} for t, km, en in programme],
     }]
 
 
 def default_config(event=None):
     """A complete design with every default; names suggested from the event name (a wedding's couple,
-    or a birthday's honoree), and a birthday's own look and programme."""
+    a birthday's honoree or a party's title), and a birthday's or party's own look and programme."""
     config = {"version": VERSION, "template": template_for(event)}
     for section, fields in SCHEMA.items():
         config[section] = {key: deepcopy(default) for key, (default, _) in fields.items()}
@@ -297,10 +506,15 @@ def default_config(event=None):
         for key, (many, _) in fields.items():
             config[section][key] = [] if many else None
     config["content"]["bank_qrs"] = []
-    if config["template"] == "birthday":
-        for section, values in BIRTHDAY_DEFAULTS.items():
+    config["animation"]["intro"] = None
+    # A new invitation's cover heading in the invitation's font (older ones keep theirs: see clean_config).
+    config["design"].update(cover_title_follow_km=True, cover_title_follow_en=True)
+    config["features"] = default_features()
+    if config["template"] in TEMPLATE_DEFAULTS:
+        looks, title, programme = TEMPLATE_DEFAULTS[config["template"]]
+        for section, values in looks.items():
             config[section].update(deepcopy(values))
-        config["content"]["timeline"] = _birthday_timeline()
+        config["content"]["timeline"] = _starting_timeline(title, programme)
         for lang in LANGUAGES:
             config["content"]["text"][lang].update(partner1=(event.name or "").strip()[:80])
     elif event is not None:
@@ -320,9 +534,12 @@ def _split_names(name):
 
 def upgrade(data):
     """An older design in today's shape: version 1's words (directly in `content`, one language) moved
-    into `content.text`; before version 3, "programme" in the ornate areas also meant its moments."""
+    into `content.text`; before version 3, "programme" in the ornate areas also meant its moments; before
+    version 4, "names" also meant the countdown's boxes. A library animation used to be an opening style
+    ("sequence", its id in animation.sequence) played instead of the cover: now it is the intro, with no cover."""
     if not isinstance(data, dict):
         return data
+    data = _intro_from_sequence(data)
     content = data.get("content")
     if isinstance(content, dict) and "text" not in content and any(key in content for key in TEXT_FIELDS):
         language = content.get("language") if content.get("language") in LANGUAGES else LANGUAGES[0]
@@ -330,22 +547,45 @@ def upgrade(data):
         rest = {key: value for key, value in content.items() if key not in TEXT_FIELDS}
         data = {**data, "content": {**rest, "text": {language: words}}, "version": 2}
     version = data.get("version")
-    if not isinstance(version, int) or isinstance(version, bool) or version < 3:
+    if not isinstance(version, int) or isinstance(version, bool):
+        version = 1
+    if version < VERSION:
         design = data.get("design")
-        if isinstance(design, dict):
-            areas = design.get("ornate_frames")
-            if isinstance(areas, list) and "programme" in areas and "moments" not in areas:
-                areas = list(areas)
+        areas = design.get("ornate_frames") if isinstance(design, dict) else None
+        if isinstance(areas, list):
+            areas = list(areas)
+            if version < 3 and "programme" in areas and "moments" not in areas:
                 areas.insert(areas.index("programme") + 1, "moments")
-                data = {**data, "design": {**design, "ornate_frames": areas}}
+            if version < 4 and "names" in areas and "countdown" not in areas:
+                areas.insert(areas.index("names") + 1, "countdown")
+            data = {**data, "design": {**design, "ornate_frames": areas}}
         data = {**data, "version": VERSION}
     return data
 
 
-def clean_config(data, files, event=None):
+def _intro_from_sequence(data):
+    """Before the intro animation was its own field (see upgrade); kept in step with migration 0007."""
+    animation = data.get("animation")
+    if not isinstance(animation, dict) or ("sequence" not in animation and animation.get("style") != "sequence"):
+        return data
+    animation = dict(animation)
+    old = animation.pop("sequence", None)
+    if animation.get("style") == "sequence":
+        animation["style"] = "gatefold"
+        # Its id (an older page may also send an empty intro); with the opening off it never played.
+        given = old if old is not None else animation.get("intro")
+        animation["intro"] = given if animation.get("enabled", True) else None
+        animation["enabled"] = False
+    return {**data, "animation": animation}
+
+
+def clean_config(data, files, event=None, bank_qr_ids=frozenset(), legacy_bank_images=frozenset(), openings=frozenset()):
     """A complete, valid design from submitted `data`. `files`: this invite's uploads, id → kind
-    ("image" or "audio"). Fields left out get their defaults (with `event`, the couple's names
-    suggested from its name)."""
+    ("image", "audio" or "svg"). Fields left out get their defaults (with `event`, the couple's names
+    suggested from its name). `bank_qr_ids`: this invite's protected bank QR codes (BankQr ids);
+    `legacy_bank_images`: pictures already in use as bank QR codes before they were protected, which may
+    stay (new codes must be protected ones). `openings`: the library's opening animations (OpeningStyle ids)
+    this design may use."""
     if not isinstance(data, dict):
         raise ValidationError({"draft": "Send the design as an object."})
     data = upgrade(data)
@@ -360,6 +600,22 @@ def clean_config(data, files, event=None):
         for key, (default, check) in fields.items():
             if key in given:
                 config[section][key] = check(given[key], f"{section}.{key}")
+    # The cover heading used to be in spaced capitals unless given a font: an older design keeps it so.
+    for key in ("cover_title_follow_km", "cover_title_follow_en"):
+        if key not in (data.get("design") or {}):
+            config["design"][key] = False
+    # One names size used to cover both the card and the cover: an older design keeps its cover names as they were.
+    if "cover_names_size" not in (data.get("design") or {}):
+        config["design"]["cover_names_size"] = config["design"]["names_size"]
+    # The guest's name on a card used to grow and shrink with the card (its size at the default 80% card
+    # is today's 100%): an older design with a card keeps its name as it was.
+    animation = data.get("animation") or {}
+    # The cover's frame and shade used to be over every cover picture: an older design keeps them.
+    if "cover_frame" not in animation:
+        config["animation"]["cover_frame"] = True
+    if "cover_guest_name_size" not in animation and animation.get("cover_guest_card") is not None:
+        size = round(config["animation"]["cover_guest_card_size"] / 80 * 100 / 5) * 5
+        config["animation"]["cover_guest_name_size"] = min(160, max(50, size))
 
     text = (data.get("content") or {}).get("text") or {}
     if not isinstance(text, dict):
@@ -376,7 +632,8 @@ def clean_config(data, files, event=None):
         given = data.get(section) or {}
         for key, (many, kind) in fields.items():
             field = f"{section}.{key}"
-            unknown = "Unknown picture." if kind == "image" else "Unknown song."
+            kinds = kind if isinstance(kind, tuple) else (kind,)
+            unknown = UNKNOWN_FILE[kinds[0]]
             value = given.get(key)
             if many:
                 value = value or []
@@ -384,39 +641,85 @@ def clean_config(data, files, event=None):
                     raise ValidationError({field: "Must be a list of picture ids."})
                 if len(value) > MAX_GALLERY:
                     raise ValidationError({field: f"At most {MAX_GALLERY} photos."})
-                if any(files.get(v) != kind for v in value):
+                if any(files.get(v) not in kinds for v in value):
                     raise ValidationError({field: unknown})
                 config[section][key] = list(dict.fromkeys(value))  # no duplicates, order kept
             else:
-                if value is not None and (isinstance(value, bool) or not isinstance(value, int) or files.get(value) != kind):
+                if value is not None and (isinstance(value, bool) or not isinstance(value, int) or files.get(value) not in kinds):
                     raise ValidationError({field: unknown})
                 config[section][key] = value
 
-    config["content"]["bank_qrs"] = _bank_qrs((data.get("content") or {}).get("bank_qrs"), files)
+    config["content"]["bank_qrs"] = _bank_qrs(
+        (data.get("content") or {}).get("bank_qrs"), files, bank_qr_ids, legacy_bank_images,
+    )
+    config["animation"]["intro"] = _intro(animation.get("intro"), openings)
+    config["features"] = _features(data.get("features"), files)
     return config
 
 
-# Bank QR codes for gifts (content.bank_qrs): at most two, each a picture with an optional label (the
-# bank or the account name, e.g. "ABA · Sokha Chan"), shown below the message.
+def _intro(value, openings):
+    """The intro animation from the library (an OpeningStyle id), or None."""
+    if value is not None and (not _is_id(value) or value not in openings):
+        raise ValidationError({"animation.intro": "Unknown intro animation. Choose another."})
+    return value
+
+
+def opening_id_in(config):
+    """The intro animation a design plays (an OpeningStyle id), or None."""
+    animation = upgrade(config).get("animation") if isinstance(config, dict) else None
+    value = animation.get("intro") if isinstance(animation, dict) else None
+    return value if _is_id(value) else None
+
+
+# Bank QR codes for gifts (content.bank_qrs): at most two, each with an optional label (the bank or the
+# account name, e.g. "ABA · Sokha Chan"), shown below the message. Each is either {"qr": id}, a protected
+# code (invites.models.BankQr: checked on every request), or {"image": id}, an ordinary picture as codes
+# were before; those may stay where they already are, but new codes are protected ones.
 MAX_BANK_QRS = 2
 _label = _text(80)
 
 
-def _bank_qrs(value, files):
+def _is_id(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _bank_qrs(value, files, bank_qr_ids, legacy_images):
     field = "content.bank_qrs"
     entries = []
     for i, given in enumerate(_list(value, field, MAX_BANK_QRS)):
         where = f"{field}.{i}"
         given = _object(given, where)
-        image = given.get("image")
-        if isinstance(image, bool) or not isinstance(image, int) or files.get(image) != "image":
-            raise ValidationError({f"{where}.image": "Unknown picture."})
-        entries.append({"image": image, "label": _label(given.get("label"), f"{where}.label")})
+        label = _label(given.get("label"), f"{where}.label")
+        qr, image = given.get("qr"), given.get("image")
+        if qr is not None:
+            if not _is_id(qr) or qr not in bank_qr_ids:
+                raise ValidationError({f"{where}.qr": "Unknown bank QR code. Upload it again."})
+            entries.append({"qr": qr, "label": label})
+        elif _is_id(image) and files.get(image) == "image" and image in legacy_images:
+            entries.append({"image": image, "label": label})
+        else:
+            raise ValidationError({f"{where}.image": "Unknown picture: upload the bank QR code again."})
     return entries
 
 
+def bank_qrs_of(config):
+    """A design's bank QR codes ([{"qr" or "image", "label"}, ...]); [] for none or no design."""
+    return (upgrade(config) or {}).get("content", {}).get("bank_qrs") or []
+
+
+def bank_qr_ids_in(config):
+    """The protected bank QR codes (BankQr ids) a design uses."""
+    return {qr["qr"] for qr in bank_qrs_of(config) if isinstance(qr, dict) and _is_id(qr.get("qr"))}
+
+
+def legacy_bank_images_in(config):
+    """The ordinary pictures a design uses as bank QR codes (from before they were protected)."""
+    return {qr["image"] for qr in bank_qrs_of(config) if isinstance(qr, dict) and _is_id(qr.get("image"))}
+
+
 def file_ids_in(config):
-    """Every upload id a design uses (pictures, bank QR codes and song)."""
+    """Every upload id a design uses (pictures, older unprotected bank QR codes and song); protected bank
+    QR codes are BankQr ids (bank_qr_ids_in)."""
     ids = set()
     config = upgrade(config) or {}
     for section, fields in FILE_FIELDS.items():
@@ -427,4 +730,8 @@ def file_ids_in(config):
             elif value is not None:
                 ids.add(value)
     ids.update(qr.get("image") for qr in config.get("content", {}).get("bank_qrs") or [] if isinstance(qr, dict) and qr.get("image"))
+    features = config.get("features")
+    outfit = features.get("outfit") if isinstance(features, dict) else None
+    items = outfit.get("items") if isinstance(outfit, dict) else None
+    ids.update(item["image"] for item in items or [] if isinstance(item, dict) and _is_id(item.get("image")))
     return ids

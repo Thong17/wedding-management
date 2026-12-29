@@ -1,8 +1,10 @@
 import axios from 'axios'
 import { invitesApi } from '@/api/endpoints'
 import type { ApiPublicInvite } from '@/api/types'
-import { loadFonts } from './fonts'
-import { withDefaults } from './config'
+import { loadBackdropFont, loadFonts } from './fonts'
+import { openingLanguage, withDefaults } from './config'
+import { frameUrl, lastFrame } from './frames'
+import { forScreen, pickScreen } from './openingScreen'
 
 /**
  * Loading a guest's invitation so it never hangs: the request is retried with a short timeout, the
@@ -76,11 +78,36 @@ export function preloadImage(url: string, timeoutMs = 8000): Promise<void> {
  */
 export function firstAssets(invite: ApiPublicInvite): { fonts: () => Promise<void>; images: string[] } {
   const config = withDefaults(invite)
+  const opening = invite.opening ? forScreen(invite.opening, pickScreen(invite.opening, window.innerWidth, window.innerHeight)) : null
   const url = (id: number | null) => (id != null ? invite.images[String(id)] : undefined)
   const images = [
     config.animation.enabled ? url(config.animation.cover_image) : undefined,
+    config.animation.enabled ? url(config.animation.cover_decor) : undefined,
     config.animation.enabled && config.animation.emblem === 'image' ? url(config.animation.emblem_image) : undefined,
     url(config.content.hero_photo),
+    // An intro animation: its first frame (the rest load as it plays), its idle loop's first frame, and its end
+    // scene: the last frame behind the invitation and the overlay in front of it.
+    // The version for this screen's shape (its phone, tablet or laptop frames: invite/openingScreen.ts).
+    ...(config.animation.intro != null && opening
+      ? [
+          opening.frames_url ? frameUrl(opening.frames_url, 0) : undefined,
+          opening.idle_frames ? frameUrl(opening.idle_frames.frames_url, 0) : undefined,
+          lastFrame(opening) ?? undefined,
+          opening.background ?? undefined,
+        ]
+      : []),
   ].filter((u): u is string => !!u)
-  return { fonts: () => loadFonts(config.design.font, 6000), images }
+  const fonts = async () => {
+    // The cover heading's own font in the language it opens in, when it has one (the other language's loads
+    // when switched to).
+    const language = openingLanguage(config)
+    const follows = language === 'km' ? config.design.cover_title_follow_km : config.design.cover_title_follow_en
+    const heading = follows ? 'default' : language === 'km' ? config.design.cover_title_font_km : config.design.cover_title_font_en
+    await Promise.all([
+      loadFonts(config.design.font, 6000),
+      heading !== 'default' && heading !== config.design.font ? loadFonts(heading, 6000) : undefined,
+      config.content.backdrop_number ? loadBackdropFont(6000) : undefined,
+    ])
+  }
+  return { fonts, images }
 }

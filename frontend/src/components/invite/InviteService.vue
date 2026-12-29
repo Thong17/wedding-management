@@ -41,7 +41,8 @@ const TELEGRAM = 'https://t.me/+855966176917'
   align-items: center;
   gap: 14px;
   width: min(100% - 32px, 520px);
-  margin: clamp(36px, 8cqi, 64px) auto clamp(32px, 6cqi, 48px);
+  /* Below it, as much as the organizer sets (--space-bottom, from the invitation's scroll). */
+  margin: clamp(36px, 8cqi, 64px) auto calc(clamp(32px, 6cqi, 48px) * var(--space-bottom, 1));
   text-align: center;
   color: var(--ink);
 }

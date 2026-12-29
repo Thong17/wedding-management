@@ -28,9 +28,15 @@ function initialTheme(): Theme {
 
 export const theme = ref<Theme>(initialTheme())
 
+/** The browser/OS bar colour of the current theme (what <meta name="theme-color"> normally holds). */
+export const themeBarColor = (): string => BAR_COLORS[theme.value]
+
 function apply(t: Theme) {
   if (typeof document === 'undefined') return
   document.documentElement.dataset.theme = t
+  // A guest's invitation paints the bars in its own colours (src/invite/browserColor.ts, and index.html before
+  // the app runs): leave them.
+  if (location.pathname.startsWith('/e-invite/')) return
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', BAR_COLORS[t])
 }
 apply(theme.value)

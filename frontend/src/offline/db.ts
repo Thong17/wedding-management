@@ -54,7 +54,7 @@ export interface CachedEvent {
   id: number
   name: string
   /** Missing on events cached before event types existed: read it as a wedding. */
-  event_type?: 'wedding' | 'birthday'
+  event_type?: 'wedding' | 'birthday' | 'party'
   date: string
   venue: string
   currency: string
