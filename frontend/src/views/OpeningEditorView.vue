@@ -17,6 +17,7 @@ import { withDefaults as fillDefaults, type PreviewDevice } from '@/invite/confi
 import { MAX_LAYER_FRAMES, canExplode, explodeAnimation, frameSetToken, isAnimated } from '@/invite/animated'
 import type { DecorMove } from '@/invite/config'
 import { convertPicture, eachLimited, framesInOrder } from '@/invite/frames'
+import { MAX_OPENING_FRAMES, TooManyVideoFrames, UnreadableVideo, isVideo, videoFrames } from '@/invite/videoFrames'
 import { SCREEN_SHAPES, forScreen, type OpeningScreen } from '@/invite/openingScreen'
 import type { OpeningScreenKey } from '@/invite/config'
 import { confirmDialog } from '@/utils/confirmDialog'
@@ -80,18 +81,71 @@ async function save() {
   }
 }
 
-// Frames: a folder (or a selection) of pictures, in name order.
+// Frames: a folder (or a selection) of pictures, in name order; or, with no pictures in it, a video (an MP4), its
+// frames taken here at the animation's frames per second (videoFrames), already converted.
 const picked = ref<File[]>([])
 const folderInput = ref<HTMLInputElement | null>(null)
 const filesInput = ref<HTMLInputElement | null>(null)
-function onPick(e: Event) {
+const pickedVideo = ref<File | null>(null)
+// The frames taken from it: their size, and the frames per second they were taken at (taken again at upload if
+// that has changed since).
+let videoShape: { width: number; height: number; fps: number } | null = null
+const reading = ref<{ done: number; total: number } | null>(null)
+let readAbort: AbortController | null = null
+async function onPick(e: Event) {
   const input = e.target as HTMLInputElement
-  picked.value = framesInOrder(input.files ?? [])
+  const files = [...(input.files ?? [])]
   input.value = ''
   done.clear()
   progress.value = null
   versionToken = ''
-  if (!picked.value.length) toast(t('openings.noFrames'), 'error')
+  picked.value = framesInOrder(files)
+  pickedVideo.value = null
+  videoShape = null
+  const video = picked.value.length ? undefined : files.filter(isVideo).sort((a, b) => a.name.localeCompare(b.name))[0]
+  if (video) {
+    pickedVideo.value = video
+    await readVideo()
+  } else if (!picked.value.length) toast(t('openings.noFrames'), 'error')
+}
+/** Takes the picked video's frames at the current frames per second; false if it couldn't. */
+async function readVideo(): Promise<boolean> {
+  const video = pickedVideo.value
+  if (!video) return false
+  readAbort?.abort()
+  const aborter = (readAbort = new AbortController())
+  const fps = form.value.fps
+  picked.value = []
+  reading.value = { done: 0, total: 0 }
+  try {
+    const taken = await videoFrames(video, fps, { max: MAX_OPENING_FRAMES, signal: aborter.signal, onFrame: (done, total) => (reading.value = { done, total }) })
+    picked.value = taken.files
+    videoShape = { width: taken.width, height: taken.height, fps }
+    return true
+  } catch (err) {
+    if (aborter.signal.aborted) return false
+    pickedVideo.value = null
+    if (err instanceof TooManyVideoFrames) toast(t('openings.videoTooLong', { n: err.frames, fps, max: MAX_OPENING_FRAMES }), 'error')
+    else if (err instanceof UnreadableVideo) toast(t('openings.videoUnreadable'), 'error')
+    else showErrors(err)
+    return false
+  } finally {
+    if (readAbort === aborter) {
+      readAbort = null
+      reading.value = null
+    }
+  }
+}
+/** Frame `n` ready to upload: as taken from the video, or a picked picture converted (as the first, `as`). */
+async function frameReady(n: number, as?: string): Promise<{ blob: Blob; width: number; height: number }> {
+  const file = picked.value[n]!
+  if (videoShape) return { blob: file, width: videoShape.width, height: videoShape.height }
+  return convertPicture(file, { as })
+}
+/** Before an upload: a video's frames taken again if the frames per second changed since (nothing sent yet). */
+async function videoUpToDate(): Promise<boolean> {
+  if (!pickedVideo.value || !videoShape || videoShape.fps === form.value.fps || done.size) return true
+  return readVideo()
 }
 const pickedBytes = computed(() => picked.value.reduce((sum, f) => sum + f.size, 0))
 const megabytes = (bytes: number) => (bytes / 1024 / 1024).toFixed(bytes > 100 * 1024 * 1024 ? 0 : 1)
@@ -108,12 +162,13 @@ async function uploadFrames() {
     fieldErrors.value = { name: t('openings.nameNeeded') }
     return
   }
+  if (!(await videoUpToDate()) || !picked.value.length) return
   uploading.value = true
   abort = new AbortController()
   const signal = abort.signal
   try {
     // The first frame gives the size (and, through the browser, the format every frame then uses).
-    const first = await convertPicture(picked.value[0]!)
+    const first = await frameReady(0)
     const shape = { frame_count: picked.value.length, width: first.width, height: first.height }
     let current = style.value
     if (!current) current = await openingsApi.create({ ...settings(), ...shape })
@@ -128,7 +183,7 @@ async function uploadFrames() {
     await eachLimited(picked.value.length, 4, async (n) => {
       if (signal.aborted) throw new DOMException('cancelled', 'AbortError')
       if (done.has(n)) return
-      const { blob } = n === 0 ? first : await convertPicture(picked.value[n]!, { as: type })
+      const { blob } = n === 0 ? first : await frameReady(n, type)
       await openingsApi.uploadFrame(id, n, blob, signal)
       done.add(n)
       progress.value = { done: done.size, total: picked.value.length, bytes: progress.value!.bytes + blob.size }
@@ -151,12 +206,13 @@ const cancelUpload = () => abort?.abort()
 let versionToken = ''
 async function uploadVersion(screen: OpeningScreenKey) {
   if (!style.value || !picked.value.length || uploading.value) return
+  if (!(await videoUpToDate()) || !picked.value.length) return
   uploading.value = true
   abort = new AbortController()
   const signal = abort.signal
   const id = style.value.id
   try {
-    const first = await convertPicture(picked.value[0]!)
+    const first = await frameReady(0)
     // Another shape than the screen's still goes up (the page crops it to fill the screen).
     if (Math.abs(Math.log(first.width / first.height / SCREEN_SHAPES[screen])) > 0.2)
       toast(t('openings.screenShape', { w: first.width, h: first.height, screen: screenName(screen).toLowerCase() }), 'info')
@@ -167,7 +223,7 @@ async function uploadVersion(screen: OpeningScreenKey) {
     await eachLimited(picked.value.length, 4, async (n) => {
       if (signal.aborted) throw new DOMException('cancelled', 'AbortError')
       if (done.has(n)) return
-      const { blob } = n === 0 ? first : await convertPicture(picked.value[n]!, { as: type })
+      const { blob } = n === 0 ? first : await frameReady(n, type)
       await openingsApi.uploadScreenFrame(id, screen, token, n, blob, signal)
       done.add(n)
       progress.value = { done: done.size, total: picked.value.length, bytes: progress.value!.bytes + blob.size }
@@ -178,6 +234,8 @@ async function uploadVersion(screen: OpeningScreenKey) {
     toast(t('openings.screenUploaded', { screen: screenName(screen), n: picked.value.length }))
     // Done: the version's frames now show as uploaded (to replace them, others are picked).
     picked.value = []
+    pickedVideo.value = null
+    videoShape = null
     done.clear()
     progress.value = null
   } catch (err) {
@@ -353,6 +411,7 @@ window.addEventListener('beforeunload', onBeforeUnload)
 onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', onBeforeUnload)
   abort?.abort()
+  readAbort?.abort()
 })
 
 // The live preview: a sample invitation opening with this animation and its current settings.
@@ -371,7 +430,11 @@ const layersReady = computed(() => device.value === 'phone' || !!version.value)
 function chooseScreen(screen: OpeningScreen) {
   if (uploading.value || screen === device.value) return
   device.value = screen
+  // What was picked was for the other screen: a video still being taken apart stops too.
+  readAbort?.abort()
   picked.value = []
+  pickedVideo.value = null
+  videoShape = null
   done.clear()
   progress.value = null
   versionToken = ''
@@ -495,23 +558,33 @@ watch(
                 <template v-else>
                   <p v-if="version && !picked.length" class="small">{{ t('openings.screenHas', { n: version.frame_count, w: version.width, h: version.height }) }}</p>
                   <div class="row wrap">
-                    <button type="button" class="btn-small" :disabled="uploading" @click="folderInput?.click()"><AppIcon name="file" :size="14" />{{ t('openings.pickFolder') }}</button>
-                    <button type="button" class="btn-small" :disabled="uploading" @click="filesInput?.click()"><AppIcon name="image" :size="14" />{{ t('openings.pickFiles') }}</button>
+                    <button type="button" class="btn-small" :disabled="uploading || !!reading" @click="folderInput?.click()"><AppIcon name="file" :size="14" />{{ t('openings.pickFolder') }}</button>
+                    <button type="button" class="btn-small" :disabled="uploading || !!reading" @click="filesInput?.click()"><AppIcon name="image" :size="14" />{{ t('openings.pickFiles') }}</button>
                   </div>
                 </template>
               </template>
               <p v-else-if="style?.status === 'ready'" class="muted small">{{ t('openings.framesFixed', { n: style.frame_count }) }}</p>
               <template v-if="device === 'phone' ? style?.status !== 'ready' : !!style?.frames_url">
                 <template v-if="device === 'phone'">
-                  <p class="muted small">{{ t('openings.framesHint') }}</p>
+                  <p class="muted small">{{ t('openings.framesHint', { fps: form.fps }) }}</p>
                   <div class="row wrap">
-                    <button type="button" class="btn-small" :disabled="uploading" @click="folderInput?.click()"><AppIcon name="file" :size="14" />{{ t('openings.pickFolder') }}</button>
-                    <button type="button" class="btn-small" :disabled="uploading" @click="filesInput?.click()"><AppIcon name="image" :size="14" />{{ t('openings.pickFiles') }}</button>
+                    <button type="button" class="btn-small" :disabled="uploading || !!reading" @click="folderInput?.click()"><AppIcon name="file" :size="14" />{{ t('openings.pickFolder') }}</button>
+                    <button type="button" class="btn-small" :disabled="uploading || !!reading" @click="filesInput?.click()"><AppIcon name="image" :size="14" />{{ t('openings.pickFiles') }}</button>
                   </div>
                 </template>
                 <input ref="folderInput" type="file" webkitdirectory multiple hidden @change="onPick" />
-                <input ref="filesInput" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden @change="onPick" />
-                <p v-if="picked.length" class="small picked">
+                <input ref="filesInput" type="file" accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm,.mp4,.m4v,.mov,.webm" multiple hidden @change="onPick" />
+                <!-- A video: its frames being taken, then how many, at what speed. -->
+                <template v-if="reading">
+                  <div class="progress" role="progressbar" :aria-valuenow="reading.done" :aria-valuemax="reading.total || undefined">
+                    <span :style="{ width: `${reading.total ? (reading.done / reading.total) * 100 : 0}%` }" />
+                  </div>
+                  <p class="muted small">{{ t('openings.videoReading', { done: reading.done, total: reading.total || '…' }) }}</p>
+                </template>
+                <p v-else-if="picked.length && pickedVideo" class="small picked">
+                  {{ t('openings.pickedVideo', { n: picked.length, name: pickedVideo.name, fps: form.fps, mb: megabytes(pickedBytes) }) }}
+                </p>
+                <p v-else-if="picked.length" class="small picked">
                   {{ t('openings.picked', { n: picked.length, mb: megabytes(pickedBytes) }) }}
                   <span class="muted">({{ picked[0]!.name }} … {{ picked[picked.length - 1]!.name }})</span>
                 </p>
@@ -521,7 +594,7 @@ watch(
                 </div>
                 <p v-if="progress" class="muted small">{{ t('openings.progress', { done: progress.done, total: progress.total, mb: megabytes(progress.bytes) }) }}</p>
                 <div class="row wrap">
-                  <button type="button" class="btn-primary btn-small" :disabled="!picked.length || uploading || done.size === picked.length" @click="uploadFrames">
+                  <button type="button" class="btn-primary btn-small" :disabled="!picked.length || uploading || !!reading || done.size === picked.length" @click="uploadFrames">
                     {{ progress && done.size && done.size < picked.length && !uploading ? t('openings.resume') : t('openings.upload') }}
                   </button>
                   <button v-if="uploading" type="button" class="btn-small" @click="cancelUpload">{{ t('common.cancel') }}</button>
