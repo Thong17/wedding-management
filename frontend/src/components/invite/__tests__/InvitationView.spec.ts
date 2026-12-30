@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import InvitationView from '@/components/invite/InvitationView.vue'
+import { InviteAudio } from '@/invite/audio'
 import { defaultConfig } from '@/invite/config'
 
 // Fonts are files the test environment can't load: report them ready at once.
@@ -25,6 +26,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 describe('InvitationView', () => {
@@ -154,6 +156,71 @@ describe('InvitationView', () => {
     silent.audio.music = 'none'
     silent.audio.open_sound = false
     expect(mount(InvitationView, { props: { config: silent, images: {}, event } }).find('button[aria-pressed]').exists()).toBe(false)
+  })
+
+  it('readies the sound at the end of a touch before it opens (a scroll intro starts the music from a scroll)', async () => {
+    const unlock = vi.spyOn(InviteAudio.prototype, 'unlock').mockImplementation(() => {})
+    const wrapper = mount(InvitationView, { props: { config: config(), images: {}, event }, attachTo: document.body })
+    await flushPromises()
+    expect(unlock).toHaveBeenCalledTimes(1) // asked at once (a site allowed sound plays without a tap)
+    wrapper.element.dispatchEvent(new Event('touchend', { bubbles: true }))
+    expect(unlock).toHaveBeenCalledTimes(2)
+    const silent = config()
+    silent.audio.music = 'none'
+    silent.audio.open_sound = false
+    const quiet = mount(InvitationView, { props: { config: silent, images: {}, event }, attachTo: document.body })
+    quiet.element.dispatchEvent(new Event('touchend', { bubbles: true }))
+    expect(unlock).toHaveBeenCalledTimes(2) // no sound to ready
+    wrapper.unmount()
+    quiet.unmount()
+  })
+
+  it('shows the sound off while the browser holds it back (an iPhone, until a tap), and on once it plays', async () => {
+    // An audio engine that starts held back, and plays once resumed within a tap.
+    let tapping = false
+    class HeldBack extends EventTarget {
+      state = 'suspended'
+      currentTime = 0
+      destination = {}
+      createGain = () => ({ gain: new Proxy({ value: 0 } as Record<string, unknown>, { get: (t, k) => (k in t ? t[k as string] : () => {}) }), connect: (n: unknown) => n })
+      createDelay = () => ({ delayTime: { value: 0 }, connect: (n: unknown) => n })
+      createBiquadFilter = () => ({ type: '', frequency: { value: 0 }, connect: (n: unknown) => n })
+      resume() {
+        if (!tapping) return Promise.resolve() // still held back
+        this.state = 'running'
+        this.dispatchEvent(new Event('statechange'))
+        return Promise.resolve()
+      }
+      suspend = () => Promise.resolve()
+      close = () => Promise.resolve()
+    }
+    vi.stubGlobal('AudioContext', HeldBack)
+    const wrapper = mount(InvitationView, { props: { config: config(), images: {}, event } })
+    await flushPromises()
+    const button = () => wrapper.get('button[aria-pressed]')
+    expect(button().attributes('aria-label')).toBe('Turn sound on') // nothing may play yet
+    tapping = true
+    await button().trigger('click') // the tap lets it play
+    expect(button().attributes('aria-label')).toBe('Turn sound off')
+    expect(localStorage.getItem('wms.inviteSound')).toBeNull() // the guest's choice unchanged: still on
+    await button().trigger('click') // now really off
+    expect(button().attributes('aria-label')).toBe('Turn sound on')
+    localStorage.removeItem('wms.inviteSound')
+    wrapper.unmount()
+
+    // The guest allows the site sound (the browser's setting): it plays at once, the button on without a tap.
+    class Allowed extends HeldBack {
+      constructor() {
+        super()
+        this.state = 'running'
+      }
+    }
+    vi.stubGlobal('AudioContext', Allowed)
+    const allowed = mount(InvitationView, { props: { config: config(), images: {}, event } })
+    await flushPromises()
+    expect(allowed.get('button[aria-pressed]').attributes('aria-label')).toBe('Turn sound off')
+    allowed.unmount()
+    vi.unstubAllGlobals()
   })
 
   it('shows the programme by part of the day, each with its place and map, then its numbered moments', () => {
@@ -407,6 +474,19 @@ describe('InvitationView', () => {
     }
   })
 
+  it('stretches the end scene to the screen when its animation says so, else fills and crops as before', () => {
+    const c = config()
+    c.animation.intro = 7
+    const opening = (fit?: 'cover' | 'stretch') => ({
+      id: 7, name: 'Curtain', playback: 'scroll' as const, fps: 30, scroll_screens: 3, frame_count: 2, width: 720, height: 1560,
+      frames_url: '/media/openings/x/f{n}.webp', background: '/media/bg.webp', left: null, right: null, ...(fit ? { fit } : {}),
+    })
+    const root = (fit?: 'cover' | 'stretch') => mount(InvitationView, { props: { config: c, images: {}, event, openings: { 7: opening(fit) } } })
+    expect(root('stretch').classes()).toContain('fit-stretch')
+    expect(root('cover').classes()).not.toContain('fit-stretch')
+    expect(root().classes()).not.toContain('fit-stretch') // (an older copy, without it)
+  })
+
   it("draws the intro's overlay in front of the words, or behind them when its screen's version says so", () => {
     const c = config()
     c.animation.intro = 7
@@ -440,6 +520,218 @@ describe('InvitationView', () => {
     } finally {
       size(1024, 768)
     }
+  })
+
+  describe('with the cover first, then the intro', () => {
+    const opening = (playback: 'autoplay' | 'scroll') => ({
+      7: {
+        id: 7, name: 'Curtain', playback, fps: 30, scroll_screens: 3, frame_count: 2, width: 9, height: 16,
+        frames_url: '/media/openings/x/f{n}.webp', background: null, left: null, right: null,
+      },
+    })
+    const coverFirst = (blend = false) => {
+      const c = config()
+      c.animation.intro = 7
+      c.animation.cover_first = true
+      c.animation.cover_blend = blend
+      return c
+    }
+    const shown = (el: { element: Element }) => (el.element as HTMLElement).style.display !== 'none'
+    type View = { phase: string }
+
+    it('starts on the cover, opens onto the intro, then the intro opens the invitation', async () => {
+      const wrapper = mount(InvitationView, { props: { config: coverFirst(), images: {}, event, openings: opening('autoplay') } })
+      await flushPromises()
+      const vm = wrapper.vm as unknown as View
+      const sequence = () => wrapper.get('.sequence')
+      expect(vm.phase).toBe('cover')
+      expect(shown(wrapper.get('.cover'))).toBe(true)
+      expect(shown(sequence())).toBe(true) // the intro under it, on its first frame (it comes after)
+      expect(wrapper.get('.invitation').classes()).toContain('cover-first')
+
+      await wrapper.get('.cover').trigger('click')
+      expect(vm.phase).toBe('opening')
+      expect(shown(sequence())).toBe(true) // under the cover as it opens
+      expect(wrapper.get('.stage').classes()).toContain('hidden') // not the invitation yet
+      vi.advanceTimersByTime(2600)
+      await nextTick()
+      expect(vm.phase).toBe('intro')
+      expect(shown(wrapper.get('.cover'))).toBe(false)
+
+      const intro = wrapper.getComponent({ name: 'InviteSequence' })
+      intro.vm.$emit('open')
+      intro.vm.$emit('fading')
+      await nextTick()
+      expect(wrapper.get('.stage').classes()).not.toContain('hidden') // the frames dissolve into the invitation
+      intro.vm.$emit('done')
+      await nextTick()
+      expect(vm.phase).toBe('open')
+      expect(shown(wrapper.get('.cover'))).toBe(false)
+      expect(wrapper.emitted('opened')).toHaveLength(1)
+    })
+
+    it('closes back to the start: the intro plays back, then the cover closes over it', async () => {
+      const wrapper = mount(InvitationView, { props: { config: coverFirst(), images: {}, event, openings: opening('autoplay'), startOpen: true } })
+      await flushPromises()
+      const vm = wrapper.vm as unknown as View
+      await wrapper.get('button.close').trigger('click')
+      expect(vm.phase).toBe('intro-back')
+      wrapper.getComponent({ name: 'InviteSequence' }).vm.$emit('closed')
+      await nextTick()
+      expect(vm.phase).toBe('closing')
+      expect(wrapper.get('.cover').classes()).toContain('closing')
+      expect(wrapper.get('.stage').classes()).not.toContain('leaving') // over the intro, not the invitation
+      vi.advanceTimersByTime(2600)
+      await nextTick()
+      expect(vm.phase).toBe('cover')
+    })
+
+    it('goes back from the top of the invitation into the intro, not to the cover', async () => {
+      const wrapper = mount(InvitationView, { props: { config: coverFirst(), images: {}, event, openings: opening('autoplay'), startOpen: true } })
+      await flushPromises()
+      const vm = wrapper.vm as unknown as View
+      wrapper.get('.invitation').element.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true }))
+      await nextTick()
+      expect(vm.phase).toBe('intro-back')
+      wrapper.getComponent({ name: 'InviteSequence' }).vm.$emit('closed')
+      await nextTick()
+      expect(vm.phase).toBe('intro') // and stays in it
+    })
+
+    it('with style "None", brings its words back on the first frame once the intro has played back', async () => {
+      const wrapper = mount(InvitationView, { props: { config: coverFirst(true), images: {}, event, openings: opening('autoplay'), startOpen: true } })
+      await flushPromises()
+      const vm = wrapper.vm as unknown as View
+      wrapper.get('.invitation').element.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true }))
+      await nextTick()
+      expect(vm.phase).toBe('intro-back')
+      wrapper.getComponent({ name: 'InviteSequence' }).vm.$emit('closed') // on its first frame
+      await nextTick()
+      expect(vm.phase).toBe('closing')
+      expect(wrapper.get('.cover').classes()).toContain('closing') // the words fading in
+      vi.advanceTimersByTime(750)
+      await nextTick()
+      expect(vm.phase).toBe('cover')
+    })
+
+    it('goes back to the cover with a scroll up at the very start of the intro, not one that only brought it there', async () => {
+      for (const playback of ['scroll', 'autoplay'] as const) {
+        const wrapper = mount(InvitationView, { props: { config: coverFirst(), images: {}, event, openings: opening(playback) } })
+        await flushPromises()
+        const vm = wrapper.vm as unknown as View
+        await wrapper.get('.cover').trigger('click')
+        vi.advanceTimersByTime(2600) // the cover open, the intro in front
+        await nextTick()
+        expect(vm.phase).toBe('intro')
+        const wheel = (deltaY: number) => wrapper.get('.sequence').element.dispatchEvent(new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true }))
+        wheel(-120) // still settling: the scroll that may have opened it
+        await nextTick()
+        expect(vm.phase).toBe('intro')
+        vi.advanceTimersByTime(1100)
+        vi.setSystemTime(Date.now() + 1000) // a fresh turn of the wheel
+        wheel(-120)
+        await nextTick()
+        expect(vm.phase, playback).toBe('closing')
+        vi.advanceTimersByTime(2600)
+        await nextTick()
+        expect(vm.phase, playback).toBe('cover')
+        wrapper.unmount()
+      }
+    })
+
+    it('with style "None", puts the words on the intro, fades them out, then a tap plays it', async () => {
+      const wrapper = mount(InvitationView, { props: { config: coverFirst(true), images: {}, event, openings: opening('autoplay') } })
+      await flushPromises()
+      const vm = wrapper.vm as unknown as View
+      expect(wrapper.get('.cover').classes()).toEqual(expect.arrayContaining(['blend', 'style-fade']))
+      expect(shown(wrapper.get('.sequence'))).toBe(true) // its frame under the words
+      await wrapper.get('.cover').trigger('click')
+      expect(vm.phase).toBe('opening') // the words fading, the intro not begun
+      expect(wrapper.get('.cover').classes()).toContain('opening')
+      vi.advanceTimersByTime(750)
+      await nextTick()
+      expect(vm.phase).toBe('intro-out') // gone: it plays
+      expect(shown(wrapper.get('.cover'))).toBe(false)
+    })
+
+    it('with style "None" and a scroll intro, a scroll fades the words out as it plays the frames, and they fade in again at its first frame', async () => {
+      const scrollBy = vi.fn()
+      Object.defineProperty(HTMLElement.prototype, 'scrollBy', { value: scrollBy, configurable: true, writable: true })
+      try {
+        const wrapper = mount(InvitationView, { props: { config: coverFirst(true), images: {}, event, openings: opening('scroll') } })
+        await flushPromises()
+        const vm = wrapper.vm as unknown as View
+        wrapper.get('.cover').element.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }))
+        await nextTick()
+        expect(vm.phase).toBe('intro')
+        expect(wrapper.get('.cover').classes()).toContain('opening') // the words fading over the frames
+        expect(scrollBy).toHaveBeenCalledWith({ top: 120 }) // which follow the scroll at once
+        vi.advanceTimersByTime(1100)
+        await nextTick()
+        expect(shown(wrapper.get('.cover'))).toBe(false)
+        // Scrolled back to its first frame: the words fade in again by themselves.
+        wrapper.getComponent({ name: 'InviteSequence' }).vm.$emit('start')
+        await nextTick()
+        expect(vm.phase).toBe('closing')
+        expect(wrapper.get('.cover').classes()).toContain('closing')
+        vi.advanceTimersByTime(750)
+        await nextTick()
+        expect(vm.phase).toBe('cover')
+      } finally {
+        delete (HTMLElement.prototype as { scrollBy?: unknown }).scrollBy
+      }
+    })
+
+    it('with style "None" and a scroll intro, a slow swipe up on the words adds up and starts the intro', async () => {
+      const scrollBy = vi.fn()
+      Object.defineProperty(HTMLElement.prototype, 'scrollBy', { value: scrollBy, configurable: true, writable: true })
+      try {
+        const wrapper = mount(InvitationView, { props: { config: coverFirst(true), images: {}, event, openings: opening('scroll') } })
+        await flushPromises()
+        const vm = wrapper.vm as unknown as View
+        const touch = (type: string, y: number) => {
+          const e = new Event(type, { bubbles: true, cancelable: true })
+          Object.defineProperty(e, 'touches', { value: type === 'touchend' ? [] : [{ clientY: y }] })
+          wrapper.get('.cover').element.dispatchEvent(e)
+        }
+        touch('touchstart', 400)
+        for (let y = 398; y >= 390; y -= 2) touch('touchmove', y) // 2px at a time
+        await nextTick()
+        expect(vm.phase).toBe('intro') // the words fading, the intro begun
+        expect(wrapper.get('.cover').classes()).toContain('opening')
+      } finally {
+        delete (HTMLElement.prototype as { scrollBy?: unknown }).scrollBy
+      }
+    })
+
+    it('has a cover of another style wait for a scroll begun at the first frame', async () => {
+      const wrapper = mount(InvitationView, { props: { config: coverFirst(), images: {}, event, openings: opening('scroll') } })
+      await flushPromises()
+      const vm = wrapper.vm as unknown as View
+      await wrapper.get('.cover').trigger('click')
+      vi.advanceTimersByTime(2600)
+      await nextTick()
+      wrapper.getComponent({ name: 'InviteSequence' }).vm.$emit('start')
+      await nextTick()
+      expect(vm.phase).toBe('intro') // (it closes over the frames: only on a fresh scroll up)
+    })
+
+    it('plays as before without an intro, or with the order not swapped', async () => {
+      const noIntro = config()
+      noIntro.animation.cover_first = true
+      noIntro.animation.cover_blend = true
+      const alone = mount(InvitationView, { props: { config: noIntro, images: {}, event } })
+      expect((alone.vm as unknown as View).phase).toBe('cover')
+      expect(alone.get('.cover').classes()).not.toContain('blend') // nothing to blend into
+      expect(alone.get('.invitation').classes()).not.toContain('cover-first')
+      const usual = config()
+      usual.animation.intro = 7
+      const wrapper = mount(InvitationView, { props: { config: usual, images: {}, event, openings: opening('autoplay') } })
+      expect((wrapper.vm as unknown as View).phase).toBe('intro')
+      wrapper.get('.sequence').element.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true }))
+      await nextTick()
+      expect((wrapper.vm as unknown as View).phase).toBe('intro') // nothing before it
+    })
   })
 
   it('has no close button when the opening is turned off', () => {

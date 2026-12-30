@@ -1,6 +1,6 @@
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { FrameWindow, LATER, LOOP_BUDGET, loadOrder, windowRange, windowSize } from '@/invite/frameWindow'
+import { FrameWindow, LATER, LOOP_BUDGET, loadOrder, prefetchFrames, windowRange, windowSize } from '@/invite/frameWindow'
 
 describe('frame window helpers', () => {
   it('downloads the first and last frames first, then coarse to fine, each frame once', () => {
@@ -118,6 +118,58 @@ describe('FrameWindow', () => {
     expect(fetched.findIndex((url) => url.startsWith('/s2/'))).toBeLessThan(10)
     intro.dispose()
     scene.dispose()
+  })
+
+  it('tells once every frame has downloaded, a failed one counted, and how many have in a row', async () => {
+    let release: () => void = () => {}
+    const held = new Promise<void>((r) => (release = r))
+    vi.stubGlobal('fetch', (url: string) =>
+      (url.endsWith('f5.webp') ? held : Promise.resolve()).then(() =>
+        url.endsWith('f3.webp') ? { ok: false } : { ok: true, blob: () => Promise.resolve({ url }) },
+      ),
+    )
+    const frames = new FrameWindow('/done/f{n}.webp', 8, 4, () => {}, { played: true })
+    await settle()
+    expect(frames.loaded).toBe(false) // frame 5 still on its way (frame 3 failed: done with)
+    expect(frames.downloadedRun).toBe(5) // 0–4 in a row (3 failed: done with), not 6 and 7 past the gap
+    release()
+    await settle()
+    expect(frames.loaded).toBe(true)
+    expect(frames.downloadedRun).toBe(8)
+    frames.dispose()
+  })
+
+  it('downloads a whole sequence ahead of its player, decoding nothing, which then finds it downloaded', async () => {
+    const decoded: string[] = []
+    vi.stubGlobal('createImageBitmap', (blob: { url: string }) => {
+      decoded.push(blob.url)
+      return Promise.resolve({ url: blob.url, width: 9, height: 16, close: () => {} })
+    })
+    const progress: number[] = []
+    const pre = prefetchFrames([{ template: '/pre/f{n}.webp', count: 10 }, { template: '/pre/idle-f{n}.webp', count: 4, played: true }], (p) => progress.push(p))
+    await pre.done
+    expect(fetched.filter((u) => u.startsWith('/pre/f'))).toHaveLength(10)
+    expect(fetched.filter((u) => u.startsWith('/pre/idle-f'))).toEqual(['/pre/idle-f0.webp', '/pre/idle-f1.webp', '/pre/idle-f2.webp', '/pre/idle-f3.webp']) // a loop: in order
+    expect(fetched.indexOf('/pre/f9.webp')).toBeLessThan(fetched.indexOf('/pre/f1.webp')) // the intro: coarse to fine
+    expect(decoded).toEqual([]) // only downloaded
+    expect(progress.at(-1)).toBe(1)
+    expect(progress.every((p, i) => i === 0 || p >= progress[i - 1])).toBe(true)
+    const before = fetched.length
+    const player = new FrameWindow('/pre/f{n}.webp', 10, 4, () => {})
+    await settle()
+    expect(fetched.length).toBe(before) // nothing downloaded again
+    expect(player.get(0)).toBeTruthy() // just decoded
+    player.dispose()
+  })
+
+  it('lets a prefetch go when stopped, and is done at once with nothing to download', async () => {
+    const pre = prefetchFrames([{ template: '/stop/f{n}.webp', count: 50 }])
+    pre.stop()
+    await pre.done
+    await settle()
+    expect(fetched.filter((u) => u.startsWith('/stop/')).length).toBeLessThan(50) // what was under way, no more
+    const none = prefetchFrames([])
+    await none.done
   })
 
   it('keeps decoded just the frames a play needs next', async () => {

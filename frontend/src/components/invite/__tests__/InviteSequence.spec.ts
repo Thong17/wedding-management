@@ -49,6 +49,17 @@ vi.mock('@/invite/frameWindow', async (original) => {
   return { ...(await original<typeof import('@/invite/frameWindow')>()), FrameWindow: FakeWindow }
 })
 
+// Pictures the loading screen already fetched (frames.ts loadFrame), decoded: by address.
+const preloaded = vi.hoisted(() => new Set<string>())
+vi.mock('@/invite/frames', async (original) => {
+  const real = await original<typeof import('@/invite/frames')>()
+  return {
+    ...real,
+    loadFrame: (url: string) => (preloaded.has(url) ? Promise.resolve(true) : real.loadFrame(url)),
+    keptFrame: (url: string) => (preloaded.has(url) ? { url: 'preloaded' + url, complete: true, naturalWidth: 9, naturalHeight: 16 } : real.keptFrame(url)),
+  }
+})
+
 const opening = (extra: Partial<InviteOpening> = {}): InviteOpening => ({
   id: 1, name: 'Curtain', playback: 'autoplay', fps: 10, scroll_screens: 3, frame_count: 5, width: 9, height: 16,
   frames_url: '/f{n}.webp', background: null, left: null, right: null, ...extra,
@@ -63,6 +74,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.useRealTimers()
+  preloaded.clear()
   delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight
 })
 
@@ -165,5 +177,42 @@ describe('InviteSequence versions', () => {
     expect(drawn.at(-1)).toBe('/desktop-f0.webp')
     expect(canvas().dataset.frame).toBe('0')
     cached.clear()
+  })
+})
+
+describe('InviteSequence fit', () => {
+  // The canvas: 1 × 800 here (jsdom lays out no width); the frames 9 × 16.
+  const placed = async (extra: Partial<InviteOpening>) => {
+    const calls: number[][] = []
+    HTMLCanvasElement.prototype.getContext = (() => ({ drawImage: (_img: unknown, ...at: number[]) => calls.push(at), clearRect() {} })) as never
+    const { wrapper } = await mountWith(opening(extra))
+    wrapper.unmount()
+    return calls.at(-1)
+  }
+
+  it('fills the canvas and crops what is past its shape, as before', async () => {
+    expect(await placed({})).toEqual([-224.5, 0, 450, 800]) // 50× (its height), centred
+  })
+
+  it('stretches the frames to its corners when the animation says so', async () => {
+    expect(await placed({ fit: 'stretch' })).toEqual([0, 0, 1, 800])
+  })
+})
+
+describe('InviteSequence first frame', () => {
+  it('shows the first frame the loading screen fetched at once, not a black canvas, until its own copy is ready', () => {
+    preloaded.add('/f0.webp')
+    const drawn: string[] = []
+    HTMLCanvasElement.prototype.getContext = (() => ({ drawImage: (img: { url: string }) => drawn.push(img.url), clearRect() {} })) as never
+    const wrapper = mount(InviteSequence, { props: { opening: opening(), mode: 'idle', labels } })
+    expect(drawn).toEqual(['preloaded/f0.webp']) // on the canvas as it appears (its frames not in yet)
+    wrapper.unmount()
+  })
+
+  it('paints nothing extra when its frames are ready first', async () => {
+    const drawn: string[] = []
+    HTMLCanvasElement.prototype.getContext = (() => ({ drawImage: (img: { url: string }) => drawn.push(img.url), clearRect() {} })) as never
+    await mountWith(opening())
+    expect(drawn).toEqual(['/f0.webp']) // (nothing preloaded: the frames' own first frame only)
   })
 })

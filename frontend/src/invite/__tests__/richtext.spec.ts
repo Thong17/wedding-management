@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { MAX_WISH } from '../config'
-import { safeWish, wishFits, wishText } from '../richtext'
+import { coverColour, safeCoverText, safeWish, wishFits, wishText } from '../richtext'
 import { timeAgo } from '../timeAgo'
 
 describe('wishes as rich text', () => {
@@ -31,5 +31,40 @@ describe('timeAgo', () => {
     expect(timeAgo('2025-01-02T12:00:00Z', now, 'en')).toBe('Jan 2, 2025')
     expect(timeAgo('2026-12-22T11:55:00Z', now, 'km')).not.toBe('5 minutes ago')
     expect(timeAgo('', now, 'en')).toBe('')
+  })
+})
+
+describe('safeCoverText', () => {
+  it("keeps the cover description's formatting in the few forms allowed", () => {
+    const cases: [string, string][] = [
+      ['<div style="text-align: center;">Hi <b>there</b> <i>you</i> <u>all</u></div>', '<div class="al-center">Hi <b>there</b> <i>you</i> <u>all</u></div>'],
+      ['<p align="right">r</p><p class="al-left">l</p>', '<p class="al-right">r</p><p class="al-left">l</p>'],
+      ['<font size="5" color="#FF0000">big red</font>', '<span class="sz-xl" style="color:#ff0000">big red</span>'],
+      ['<font size="1">small</font><font size="3">usual</font>', '<span class="sz-s">small</span>usual'],
+      ['<span style="color: rgb(1, 2, 3); font-size: large">c</span>', '<span class="sz-l" style="color:#010203">c</span>'],
+      ['line one<br>line two<hr>after', 'line one<br>line two<hr>after'],
+      ['<ul><li>a</li><li>b</li></ul><ol><li>one</li></ol>', '<ul><li>a</li><li>b</li></ul><ol><li>one</li></ol>'],
+      ['<strong>s</strong><em>e</em>', '<b>s</b><i>e</i>'],
+      ['<span style="--fs: 18">a</span>', '<span style="--fs:18">a</span>'],
+      ['<font color="#C9A14A"><span style="--fs:24">a</span></font>', '<span style="color:#c9a14a"><span style="--fs:24">a</span></span>'],
+      ['<span style="color:red;--fs:20">a</span>', '<span style="--fs:20">a</span>'],
+      ['<span style="--fs:9">a</span><span style="--fs:49">b</span><span style="--fs:1e1">c</span><span style="--fs:calc(9)">d</span>', 'abcd'],
+      ['<div style="text-align: center;"><hr><b>after</b></div>', '<div class="al-center"><hr><b>after</b></div>'],
+    ]
+    for (const [given, kept] of cases) expect(safeCoverText(given)).toBe(kept)
+  })
+
+  it('drops anything else, and is blank for nothing', () => {
+    const cases: [string, string][] = [
+      ['<script>alert(1)</script>words', 'words'],
+      ['<span onclick="x()" class="sz-l evil">c</span>', '<span class="sz-l">c</span>'],
+      ['<span style="background:url(javascript:x); color: red">c</span>', 'c'],
+      ['<a href="javascript:x()">link</a><img src=x onerror=alert(1)>', 'link'],
+      ['<iframe src=x>inside</iframe><style>p{}</style>ok', 'ok'],
+    ]
+    for (const [given, kept] of cases) expect(safeCoverText(given)).toBe(kept)
+    for (const blank of [null, undefined, '', '   ', '<p><br></p>', '<span></span>']) expect(safeCoverText(blank)).toBe('')
+    expect(safeCoverText('<hr>')).toBe('<hr>') // a line alone is something
+    expect([coverColour('#ABC'), coverColour('rgb(300, 0, 0)'), coverColour('red')]).toEqual(['#aabbcc', null, null])
   })
 })

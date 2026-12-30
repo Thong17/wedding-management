@@ -90,22 +90,34 @@ export class InviteAudio {
   // tap restart it: any tap on the page does.
   private readonly onTap = () => this.wake()
 
-  constructor(settings: SoundSettings, muted = false) {
+  /**
+   * `onPlayable`: told whether the browser lets it play (false until a tap allows sound: an iPhone allows none
+   * from a scroll or a swipe; false again when iOS interrupts it), so the sound button can show it.
+   */
+  constructor(settings: SoundSettings, muted = false, private readonly onPlayable?: (playable: boolean) => void) {
     this.settings = settings
     this.muted = muted
     document.addEventListener('visibilitychange', this.onVisibility)
-    document.addEventListener('pointerdown', this.onTap, true)
+    // (pointerdown, and the end of a touch: where browsers let sound start; on Android also after a swipe)
+    for (const type of ['pointerdown', 'touchend'] as const) document.addEventListener(type, this.onTap, true)
   }
 
-  /** Create the audio engine. Must run inside a tap (browsers block sound otherwise). */
-  unlock() {
-    this.playThroughSilentSwitch()
+  /**
+   * Create the audio engine. Must run inside a tap (browsers block sound otherwise). `onlyAsk`: not in a tap, only
+   * asking whether it may play (onPlayable), with nothing started: not the silent track, which would take over the
+   * phone's sound (stopping the guest's own music) before they open anything, nor the song.
+   */
+  unlock(onlyAsk = false) {
+    if (!onlyAsk) this.playThroughSilentSwitch()
     const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
     if (!this.ctx && Ctx) {
       this.ctx = new Ctx()
       this.master = this.ctx.createGain()
       this.master.gain.value = this.muted ? 0 : 1
       this.master.connect(this.ctx.destination)
+      const ctx = this.ctx
+      ctx.addEventListener('statechange', () => this.onPlayable?.(ctx.state === 'running'))
+      this.onPlayable?.(ctx.state === 'running')
       this.musicBus = this.ctx.createGain()
       this.musicBus.gain.value = 0
       // A soft echo gives the synthesized tunes some space.
@@ -122,7 +134,11 @@ export class InviteAudio {
     }
     void this.ctx?.resume()
     // An uploaded song has to start playing within the tap too (iOS); it stays silent until faded in.
-    if (this.settings.music === 'upload' && this.settings.songUrl) playQuietly(this.prepareSong())
+    // Readied before the music starts (a touch during the intro): paused again until then, to begin at its start.
+    if (!onlyAsk && this.settings.music === 'upload' && this.settings.songUrl) {
+      const song = this.prepareSong()
+      if (song?.paused) playQuietly(song, () => !this.musicOn && song.pause())
+    }
   }
 
   /**
@@ -191,7 +207,7 @@ export class InviteAudio {
 
   dispose() {
     document.removeEventListener('visibilitychange', this.onVisibility)
-    document.removeEventListener('pointerdown', this.onTap, true)
+    for (const type of ['pointerdown', 'touchend'] as const) document.removeEventListener(type, this.onTap, true)
     clearInterval(this.scheduler)
     this.song?.pause()
     this.keepAlive?.pause()
@@ -225,8 +241,23 @@ export class InviteAudio {
   /** A tap after iOS interrupted the sound: pick up again. */
   private wake() {
     if (!this.ctx || this.muted) return
-    if (this.ctx.state !== 'running') void this.ctx.resume()
-    if (this.keepAlive?.paused) playQuietly(this.keepAlive)
+    const ctx = this.ctx
+    if (ctx.state !== 'running') {
+      // Within the tap: a silent sample through the engine, the way an iPhone lets an engine made outside a tap
+      // (on opening, or as a scroll ended the intro) start; told again once it has (a missed statechange).
+      try {
+        const blip = ctx.createBufferSource()
+        blip.buffer = ctx.createBuffer(1, 1, 22050)
+        blip.connect(ctx.destination)
+        blip.start(0)
+      } catch {
+        // no engine to start this way: resume alone
+      }
+      void ctx.resume().then(() => this.onPlayable?.(ctx.state === 'running'), () => undefined)
+    }
+    // The silent track that keeps the phone's sound on (and plays through the silent switch): made here if it
+    // wasn't yet (the engine was made by asking on opening, which starts nothing).
+    if (!this.keepAlive || this.keepAlive.paused) this.playThroughSilentSwitch()
     if (this.musicOn && !document.hidden) this.startMusic()
   }
 
@@ -544,9 +575,9 @@ export class InviteAudio {
 }
 
 /** Start playing, ignoring refusals (no tap yet) and browsers whose play() returns no promise. */
-function playQuietly(media: HTMLMediaElement | null) {
+function playQuietly(media: HTMLMediaElement | null, then?: () => void) {
   try {
-    void media?.play()?.catch(() => undefined)
+    void media?.play()?.then(then, () => undefined)
   } catch {
     // refused: a later tap tries again
   }

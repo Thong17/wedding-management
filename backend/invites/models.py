@@ -133,6 +133,10 @@ class OpeningStyle(models.Model):
         SCROLL = "scroll", "Scroll"  # the guest's scrolling moves through the frames, both ways
         AUTOPLAY = "autoplay", "Tap to play"  # a tap plays it through at `fps`
 
+    class Fit(models.TextChoices):
+        COVER = "cover", "Fill and crop"  # fills the screen, cutting off what is past its shape
+        STRETCH = "stretch", "Stretch to fit"  # reaches every corner, squeezed to the screen's shape
+
     class Status(models.TextChoices):
         DRAFT = "draft", "Draft"  # frames still being uploaded
         READY = "ready", "Ready"
@@ -143,6 +147,10 @@ class OpeningStyle(models.Model):
     fps = models.PositiveSmallIntegerField(default=30)
     # Scroll: how many screen heights of scrolling play the whole sequence.
     scroll_screens = models.PositiveSmallIntegerField(default=3)
+    # How the frames and the end scene's background and overlay fit a screen of another shape than theirs, for all
+    # its versions (phone, tablet, laptop): filling it and cropping, or stretched to its corners. The side
+    # decorations keep their shape either way.
+    fit = models.CharField(max_length=7, choices=Fit.choices, default=Fit.COVER, db_default=Fit.COVER)
     frame_count = models.PositiveSmallIntegerField(default=0)
     # Every frame has the same format: set by the first one uploaded ("webp" or "jpg").
     frame_ext = models.CharField(max_length=4, blank=True)

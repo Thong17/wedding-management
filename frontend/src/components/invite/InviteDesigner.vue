@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import axios from 'axios'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onBeforeRouteLeave } from 'vue-router'
 import { invitesApi, openingsApi } from '@/api/endpoints'
@@ -35,12 +35,15 @@ import {
   MUSIC,
   OPENING_STYLES,
   REVEAL_EFFECTS,
+  COVER_DESC_FONTS,
+  contrastOn,
   newMoment,
   newPart,
   withDefaults as fillDefaults,
   type BankQr,
   type BankQrFiles,
   type CoverTitleFont,
+  type OpeningStyle,
   type InviteConfig,
   type InviteImages,
   type InviteOrnaments,
@@ -61,6 +64,7 @@ import { toast } from '@/utils/toast'
 import InvitationView from './InvitationView.vue'
 import InviteFunctionsEditor from './InviteFunctionsEditor.vue'
 import InviteImagePicker from './InviteImagePicker.vue'
+import CoverTextEditor from './CoverTextEditor.vue'
 import InvitePreviewFrame from './InvitePreviewFrame.vue'
 
 /**
@@ -430,7 +434,19 @@ const ornateVariantOptions = computed(() =>
   })),
 )
 const routeOptions = computed(() => ROUTE_STYLES.map((s) => ({ value: s, label: t(`invite.routes.${s}`) })))
-const openingOptions = computed(() => OPENING_STYLES.map((s) => ({ value: s, label: t(`invite.openings.${s}`) })))
+// The opening styles, and (with an intro) "None": the cover's words on the intro's frame (animation.cover_blend,
+// kept apart from the style, so an older version plays the style instead).
+const openingOptions = computed(() =>
+  [...(hasIntro.value ? (['none'] as const) : []), ...OPENING_STYLES].map((s) => ({ value: s, label: t(`invite.openings.${s}`) })),
+)
+const coverBlends = computed(() => draft.value.animation.cover_blend && hasIntro.value)
+const openingStyle = computed({
+  get: (): OpeningStyle | 'none' => (coverBlends.value ? 'none' : draft.value.animation.style),
+  set: (value: OpeningStyle | 'none') => {
+    draft.value.animation.cover_blend = value === 'none'
+    if (value !== 'none') draft.value.animation.style = value
+  },
+})
 // The intro animation: none, or one of the library's (by id, as the select takes strings).
 const introOptions = computed(() => [
   { value: 'none', label: t('invite.introNone') },
@@ -441,6 +457,13 @@ const introChoice = computed({
   set: (value: string) => (draft.value.animation.intro = value === 'none' ? null : Number(value)),
 })
 const hasIntro = computed(() => draft.value.animation.intro != null)
+// With both an intro and a cover, which comes first (animation.cover_first): swapped by the button between their
+// panels, which swap places too; the preview plays again in the new order.
+const canSwapOpening = computed(() => hasIntro.value && draft.value.animation.enabled)
+function swapOpening() {
+  draft.value.animation.cover_first = !draft.value.animation.cover_first
+  void nextTick(replaySide)
+}
 // Guests can switch languages, or the cover and the opened invitation are each locked to one
 // (animation.cover_language_lock, content.language_lock; the select can't hold "").
 const lockSelect = (get: () => '' | InviteLanguage, set: (lock: '' | InviteLanguage) => void) =>
@@ -467,6 +490,26 @@ const coverLineKey = (line: (typeof COVER_LINES)[number]) => `cover_${line}_y_${
 function resetCoverLines() {
   for (const line of COVER_LINES) draft.value.animation[coverLineKey(line)] = 0
 }
+// The cover description's place, width, size (pixels), line height and font, in the cover's language (each has its own).
+const COVER_DESC = { at: 62, width: 80, px: 15, line: null, font: 'default' } as const
+type CoverDescPart = keyof typeof COVER_DESC
+const coverDescKey = <P extends CoverDescPart>(part: P) => `cover_desc_${part}_${coverLang.value}` as `cover_desc_${P}_${InviteLanguage}`
+const coverDescMoved = computed(() => (Object.keys(COVER_DESC) as CoverDescPart[]).some((p) => draft.value.animation[coverDescKey(p)] !== COVER_DESC[p]))
+function resetCoverDesc() {
+  const anim = draft.value.animation as unknown as Record<string, unknown>
+  for (const part of Object.keys(COVER_DESC) as CoverDescPart[]) anim[coverDescKey(part)] = COVER_DESC[part]
+}
+// Its line height: the usual (null: 185 % in Khmer, 155 % in English), or one of these.
+const coverDescLineOptions = computed(() => [
+  { value: null, label: t('invite.coverDescLineUsual') },
+  ...[100, 120, 140, 160, 180, 200, 225, 250].map((n) => ({ value: n, label: (n / 100).toFixed(n % 10 ? 2 : 1) })),
+])
+const coverDescFontOptions = computed(() =>
+  COVER_DESC_FONTS.map((f) => ({
+    value: f,
+    label: f === 'default' ? t('invite.coverDescDefaultFont') : f === 'invitation' ? t('invite.coverDescInvitationFont') : t(`invite.fonts.${f}`),
+  })),
+)
 const revealOptions = computed(() => REVEAL_EFFECTS.map((e) => ({ value: e, label: t(`invite.reveals.${e}`) })))
 // The particles' colour shown in the picker: the organizer's, else the invitation's accent colour.
 const particleColorShown = computed({
@@ -633,12 +676,14 @@ function replaySide() {
           <details class="section card" open>
             <summary><AppIcon name="gift" :size="16" />{{ t('invite.opening') }}</summary>
             <div class="stack">
-              <!-- The intro animation from the library: it plays first, before the cover (or the invitation). Its own
-                   dark panel, as is the cover's below. -->
-              <div class="opening-panel theme-dark stack">
+              <!-- The intro animation and the cover, each in its own dark panel, in the order they play (the button
+                   between them swaps it: animation.cover_first). -->
+              <div class="opening-order" :class="{ 'cover-first': draft.animation.cover_first && canSwapOpening }">
+              <!-- The intro animation from the library: before the cover (or the invitation), or after it. -->
+              <div class="opening-panel intro-panel theme-dark stack">
               <label>{{ t('invite.introAnimation') }} <AppSelect v-model="introChoice" icon="film" :options="introOptions" /></label>
               <template v-if="hasIntro">
-                <p class="muted small">{{ t('invite.introHint') }}</p>
+                <p class="muted small">{{ t(draft.animation.cover_first && canSwapOpening ? 'invite.introHintAfterCover' : 'invite.introHint') }}</p>
                 <!-- The see-through card on its end scene. -->
                   <label>
                     {{ t('invite.cardBlur', { n: draft.animation.card_blur }) }}
@@ -658,8 +703,14 @@ function replaySide() {
                   </label>
               </template>
               </div>
+              <div class="order-swap">
+                <button type="button" class="btn-icon order-btn" :disabled="!canSwapOpening" :aria-label="t('invite.openingOrderSwap')" :title="t('invite.openingOrderSwap')" @click="swapOpening">
+                  <AppIcon name="swap" :size="18" />
+                </button>
+                <span class="muted small">{{ !canSwapOpening ? t('invite.openingOrderNeedsBoth') : draft.animation.cover_first ? t('invite.openingOrderCoverFirst') : t('invite.openingOrderIntroFirst') }}</span>
+              </div>
               <!-- The drawn cover that opens, and everything on it. -->
-              <div class="opening-panel theme-dark stack">
+              <div class="opening-panel cover-panel theme-dark stack">
               <label class="check"><input v-model="draft.animation.enabled" type="checkbox" />{{ t('invite.openingOn') }}</label>
               <template v-if="draft.animation.enabled">
                 <!-- The cover in both languages (guests switch), or locked to one (the opened invitation has its own). -->
@@ -683,7 +734,44 @@ function replaySide() {
                 <!-- The heading at the top of the closed cover: its words and font, in the cover's language. -->
                 <label>{{ t('invite.coverTitle') }} <AppInputIcon icon="edit"><input v-model="coverWords.cover_title" maxlength="80" :placeholder="coverDefaults.invitation" /></AppInputIcon></label>
                 <label>{{ t('invite.coverTitleFont') }} <AppSelect v-model="coverTitleFont" icon="type" :options="coverTitleFontOptions" /></label>
-                <label>{{ t('invite.openingStyle') }} <AppSelect v-model="draft.animation.style" icon="mail" :options="openingOptions" /></label>
+                <!-- A description on the cover, written with formatting, then where it sits and how wide (in the cover's language). -->
+                <div class="field">
+                  <span>{{ t('invite.coverDescription') }}</span>
+                  <CoverTextEditor
+                    v-model="coverWords.cover_description"
+                    v-model:size="draft.animation[coverDescKey('px')]"
+                    :ink="contrastOn(draft.animation.cover_color)"
+                    :gold="draft.design.accent"
+                    :placeholder="t('invite.coverDescriptionPlaceholder')"
+                  >
+                    <div class="desc-tools">
+                    <label class="slider" :title="t('invite.coverDescAt', { n: draft.animation[coverDescKey('at')] })">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4" /></svg>
+                      <input v-model.number="draft.animation[coverDescKey('at')]" type="range" min="0" max="100" step="1" :aria-label="t('invite.coverDescAt', { n: draft.animation[coverDescKey('at')] })" />
+                      {{ draft.animation[coverDescKey('at')] }}%
+                    </label>
+                    <label class="slider" :title="t('invite.coverDescWidth', { n: draft.animation[coverDescKey('width')] })">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4" /></svg>
+                      <input v-model.number="draft.animation[coverDescKey('width')]" type="range" min="30" max="100" step="1" :aria-label="t('invite.coverDescWidth', { n: draft.animation[coverDescKey('width')] })" />
+                      {{ draft.animation[coverDescKey('width')] }}%
+                    </label>
+                    <label class="slider" :title="t('invite.coverDescLine')">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h11M10 12h11M10 18h11M5 4v16M3 6l2-2 2 2M3 18l2 2 2-2" /></svg>
+                      <select v-model="draft.animation[coverDescKey('line')]" :aria-label="t('invite.coverDescLine')">
+                        <option v-for="o in coverDescLineOptions" :key="String(o.value)" :value="o.value">{{ o.label }}</option>
+                      </select>
+                    </label>
+                    <select v-model="draft.animation[coverDescKey('font')]" :aria-label="t('invite.coverDescFont')" :title="t('invite.coverDescFont')">
+                      <option v-for="o in coverDescFontOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
+                    </select>
+                    <button v-if="coverDescMoved" type="button" :aria-label="t('invite.coverDescReset')" :title="t('invite.coverDescReset')" @click="resetCoverDesc">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4" /></svg>
+                    </button>
+                    </div>
+                  </CoverTextEditor>
+                </div>
+                <label>{{ t('invite.openingStyle') }} <AppSelect v-model="openingStyle" icon="mail" :options="openingOptions" /></label>
+                <p v-if="coverBlends" class="muted small">{{ t('invite.openingNoneHint') }}</p>
                 <label class="color">
                   {{ t('invite.coverColor') }}
                   <span class="row"><input v-model="draft.animation.cover_color" type="color" /><input v-model.lazy="draft.animation.cover_color" class="hex" maxlength="7" /></span>
@@ -734,14 +822,16 @@ function replaySide() {
                   </label>
                   <p class="muted small">{{ t('invite.guestCardHint') }}</p>
                 </template>
+                <!-- (Not with style "None": a cover picture would hide the intro's frame.) -->
                 <InviteImagePicker
+                  v-if="!coverBlends"
                   :label="t('invite.coverImage')"
                   :url="imageUrl(draft.animation.cover_image)"
                   :busy="uploading === 'cover'"
                   @pick="upload($event, 'cover')"
                   @clear="draft.animation.cover_image = null"
                 />
-                <label v-if="draft.animation.cover_image != null && draft.animation.cover_decor == null && draft.animation.cover_border" class="check">
+                <label v-if="!coverBlends && draft.animation.cover_image != null && draft.animation.cover_decor == null && draft.animation.cover_border" class="check">
                   <input v-model="draft.animation.cover_frame" type="checkbox" />{{ t('invite.coverFrame') }}
                 </label>
                 <InviteImagePicker
@@ -775,6 +865,7 @@ function replaySide() {
                   {{ t('invite.coverYReset') }}
                 </button>
               </template>
+              </div>
               </div>
               <!-- The particles: on the cover and over the intro, then behind the open invitation. -->
               <template v-if="draft.animation.enabled || hasIntro">
@@ -1231,6 +1322,13 @@ function replaySide() {
 .section > .stack { padding: 0 16px 16px; }
 /* The intro animation and the cover that opens: each in its own dark panel (the dark theme's colors, style.css). */
 .opening-panel { padding: 14px; border-radius: var(--radius-md); border: 1px solid var(--c-border); }
+/* The two panels in the order they play, the swap button between them. */
+.opening-order { display: flex; flex-direction: column; gap: 8px; }
+.opening-order.cover-first .cover-panel { order: 1; }
+.opening-order.cover-first .order-swap { order: 2; }
+.opening-order.cover-first .intro-panel { order: 3; }
+.order-swap { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.order-btn { width: 40px; height: 40px; min-height: 40px; padding: 0; border-radius: 50%; }
 
 .colors { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .color .row { gap: 6px; flex-wrap: nowrap; }
@@ -1310,4 +1408,14 @@ textarea { resize: vertical; }
 @media (max-width: 599px) {
   .device-label { display: none; }
 }
+/* A field that isn't a label (the cover description's editor), laid out as one. */
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; font-weight: 500; }
+.field > :not(span) { font-weight: 400; }
+/* The cover description's settings, as a row of its editor's toolbar: small sliders with an icon, compact menus. */
+.desc-tools { display: contents; }
+.desc-tools .slider { display: inline-flex; flex-direction: row; align-items: center; gap: 4px; font-size: 0.8rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.desc-tools input[type='range'] { width: 84px; min-height: 0; padding: 0; border: 0; background: none; accent-color: var(--c-primary); }
+.desc-tools select { width: auto; max-width: 170px; min-height: 0; height: 32px; padding: 0 4px; border-radius: 8px; cursor: pointer; }
+.desc-tools button { min-height: 0; width: 32px; height: 32px; padding: 0; border-radius: 8px; }
+.desc-tools svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 </style>

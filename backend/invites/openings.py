@@ -72,6 +72,8 @@ def opening_payload(request, style, admin=False):
         "playback": style.playback,
         "fps": style.fps,
         "scroll_screens": style.scroll_screens,
+        # Filling the screen and cropping, or stretched to its corners (OpeningStyle.fit): all its versions.
+        "fit": style.fit,
         **_version_payload(request, style),
         **{f"{key}_motion": decor_motion(style, key) for key in DECORS},
         # The tablet and laptop versions with their frames finished (played on a screen closer to their shape).
@@ -162,7 +164,7 @@ def openings_for(request, *configs):
 
 
 def _settings(data, style):
-    """The settings sent ({name, playback, fps, scroll_screens, frame_count, width, height}), checked."""
+    """The settings sent ({name, playback, fit, fps, scroll_screens, frame_count, width, height}), checked."""
     changes = {}
     if "name" in data:
         name = data["name"].strip() if isinstance(data["name"], str) else ""
@@ -173,6 +175,10 @@ def _settings(data, style):
         if data["playback"] not in OpeningStyle.Playback.values:
             raise ValidationError({"playback": "Choose scroll or tap to play."})
         changes["playback"] = data["playback"]
+    if "fit" in data:
+        if data["fit"] not in OpeningStyle.Fit.values:
+            raise ValidationError({"fit": "Choose fill and crop, or stretch to fit."})
+        changes["fit"] = data["fit"]
     for key, (low, high) in NUMBERS.items():
         if key not in data:
             continue
@@ -191,7 +197,7 @@ def _settings(data, style):
 
 class OpeningListView(APIView):
     """GET → the library (platform admin: every style, with its status; others: the ready, offered ones).
-    POST {name, playback, fps?, scroll_screens?, frame_count, width, height} → a new draft (platform admin)."""
+    POST {name, playback, fit?, fps?, scroll_screens?, frame_count, width, height} → a new draft (platform admin)."""
 
     parser_classes = [JSONParser]
 

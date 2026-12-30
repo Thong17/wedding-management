@@ -104,6 +104,22 @@ class OpeningTests(TempBankQrStorage, APITestCase):
         res = self.create(playback="autoplay", fps=24)
         self.assertEqual((res.data["playback"], res.data["fps"], res.data["status"], res.data["active"]), ("autoplay", 24, "draft", True))
 
+    def test_fit_fills_and_crops_unless_set_to_stretch_also_once_ready(self):
+        pk = self.ready()
+        self.assertEqual(self.client.get(reverse("opening", args=[pk])).data["fit"], "cover")  # as before
+        res = self.client.patch(reverse("opening", args=[pk]), {"fit": "zoom"}, format="json")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("fit", res.data)
+        res = self.client.patch(reverse("opening", args=[pk]), {"fit": "stretch"}, format="json")
+        self.assertEqual((res.status_code, res.data["fit"]), (200, "stretch"))  # a finished one too
+        # What the pages play: the style's, for all its versions.
+        self.client.force_authenticate(self.owner)
+        listed = {s["id"]: s for s in self.client.get(reverse("openings")).data}
+        self.assertEqual(listed[pk]["fit"], "stretch")
+        self.assertEqual(self.create(fit="stretch").status_code, 403)  # (only the platform admin)
+        self.client.force_authenticate(self.admin)
+        self.assertEqual(self.create(fit="stretch").data["fit"], "stretch")
+
     def test_frames_are_checked_pictures_of_one_format(self):
         pk = self.create(frames=3).data["id"]
         self.assertEqual(self.frame(pk, 3).status_code, 400)  # past the last

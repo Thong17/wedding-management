@@ -155,11 +155,17 @@ export interface FrameWindowOptions {
   priority?: number
   /** Played in time (a loop: `keep`), not scrubbed back and forth (the intro: `want`): downloaded in order. */
   played?: boolean
+  /** Only downloading, nothing decoded (prefetchFrames: no player yet). */
+  downloadOnly?: boolean
+  /** A download finished (any player's: see `downloadedCount`, `loaded`). */
+  onDownloaded?: () => void
 }
 
 export class FrameWindow {
   private turnOf: number
   readonly played: boolean
+  private downloadOnly: boolean
+  private onDownloaded?: () => void
   private bitmaps = new Map<number, ImageBitmap>()
   private pictures = new Map<number, HTMLImageElement>() // the fallback: plain pictures, also kept only in the window
   private decoding = new Set<number>()
@@ -170,6 +176,7 @@ export class FrameWindow {
   private listed: number[] | null = null // `keep`: the frames a play needs next, most needed first
   private kept = new Set<number>()
   private complete = false // every frame downloaded (or failed to): nothing more to ask for
+  private allDownloaded = false // (loaded, once true)
   private disposed = false
 
   /** `onReady(n)`: frame n became ready to draw. */
@@ -182,6 +189,8 @@ export class FrameWindow {
   ) {
     this.turnOf = options.priority ?? NOW
     this.played = !!options.played
+    this.downloadOnly = !!options.downloadOnly
+    this.onDownloaded = options.onDownloaded
     this.order = this.played ? Array.from({ length: count }, (_, i) => i) : loadOrder(count)
     if (this.played) this.listed = this.order.slice(0, size)
     PLAYERS.add(this)
@@ -220,6 +229,26 @@ export class FrameWindow {
     if (before && list.length === before.length && list.every((n, i) => n === before[i])) return
     this.listed = list
     this.pump()
+  }
+
+  /** Every frame downloaded (or failed to): a play can then run through without waiting on the network. */
+  get loaded(): boolean {
+    if (!this.allDownloaded) this.allDownloaded = this.order.every((i) => DONE.has(this.url(i)))
+    return this.allDownloaded
+  }
+
+  /** How many of its frames, from the first in its order (a play's: frame 0 on), have downloaded (or failed to). */
+  get downloadedRun(): number {
+    let n = 0
+    while (n < this.order.length && DONE.has(this.url(this.order[n]))) n++
+    return n
+  }
+
+  /** How many of its frames have downloaded (or failed to), in any order. */
+  get downloadedCount(): number {
+    let n = 0
+    for (let i = 0; i < this.count; i++) if (DONE.has(this.url(i))) n++
+    return n
   }
 
   /** Frame n, if it is ready to draw. */
@@ -276,6 +305,7 @@ export class FrameWindow {
   /** A download finished (any player's): decode what it may have brought. */
   downloaded() {
     this.pump()
+    this.onDownloaded?.()
   }
 
   /** The frames to keep decoded, most needed first: a play's next ones, or the intro's around the frame wanted. */
@@ -317,6 +347,7 @@ export class FrameWindow {
    */
   private pump() {
     if (this.disposed) return
+    if (this.downloadOnly) return download()
     const wanted = this.wanted()
     const anchor = this.listed ? null : this.nearestDownloaded()
     const keep = new Set(wanted)
@@ -379,4 +410,46 @@ export class FrameWindow {
     }
     img.src = this.url(n)
   }
+}
+
+/** A sequence of frames to download ahead of its player: its address pattern ("…/f{n}.webp"), how many, how played. */
+export interface FrameSequence {
+  template: string
+  count: number
+  /** Played in time (an idle loop: in order), else scrubbed (the intro: coarse to fine). */
+  played?: boolean
+}
+
+/**
+ * Downloads every frame of these sequences ahead of their players (the guest page's loading screen), in the page's
+ * queue and in the order their players would ask for them, decoding nothing: the players, made later, find them
+ * downloaded and only decode them. `onProgress` (0–1) as they come in; `done` once all are in (or failed).
+ * `stop()` lets go (downloads under way still finish and stay; the players ask for the rest themselves).
+ */
+export function prefetchFrames(sequences: FrameSequence[], onProgress?: (share: number) => void): { done: Promise<void>; stop: () => void } {
+  const total = sequences.reduce((sum, s) => sum + Math.max(0, s.count), 0)
+  let windows: FrameWindow[] = []
+  let finish: () => void = () => {}
+  const done = new Promise<void>((resolve) => (finish = resolve))
+  const stop = () => {
+    for (const w of windows) w.dispose()
+    windows = []
+    finish()
+  }
+  const check = () => {
+    if (!windows.length) return
+    const arrived = windows.reduce((sum, w) => sum + w.downloadedCount, 0)
+    onProgress?.(total ? arrived / total : 1)
+    if (windows.every((w) => w.loaded)) stop()
+  }
+  if (!total) {
+    onProgress?.(1)
+    finish()
+    return { done, stop }
+  }
+  windows = sequences
+    .filter((s) => s.count > 0)
+    .map((s) => new FrameWindow(s.template, s.count, 1, () => {}, { played: s.played, downloadOnly: true, onDownloaded: check }))
+  check() // (all already downloaded on this page)
+  return { done, stop }
 }

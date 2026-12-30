@@ -113,11 +113,16 @@ export const defaultFeatures = (): InviteFeatures => ({
   photos: { enabled: false },
 })
 /** cover_title: the heading at the top of the closed cover (blank: the default, e.g. "Wedding invitation"). */
-export const TEXT_KEYS = ['greeting', 'title', 'partner1', 'partner2', 'message', 'thanks', 'apology', 'cover_title'] as const
+/** cover_description: a description on the closed cover, as the designer's text editor writes it (HTML, kept to an
+ * allow-list: richtext.ts safeCoverText); blank: none. Placed by animation.cover_desc_*. */
+export const TEXT_KEYS = ['greeting', 'title', 'partner1', 'partner2', 'message', 'thanks', 'apology', 'cover_title', 'cover_description'] as const
 
 export type InviteTemplate = (typeof TEMPLATES)[number]
 export type InviteFont = (typeof FONTS)[number]
 export type CoverTitleFont = (typeof COVER_TITLE_FONTS)[number]
+/** The cover description's font: the cover's usual, the invitation's text font, or a font pairing's names font. */
+export const COVER_DESC_FONTS = ['default', 'invitation', ...FONTS] as const
+export type CoverDescFont = (typeof COVER_DESC_FONTS)[number]
 export type CardStyle = (typeof CARD_STYLES)[number]
 export type RouteStyle = (typeof ROUTE_STYLES)[number]
 export type OrnateArea = (typeof ORNATE_AREAS)[number]
@@ -303,6 +308,11 @@ export interface InviteConfig {
     cover_language_lock: '' | InviteLanguage
     /** The cover's border and its ornaments (the invitation's frame style), or a plain cover. */
     cover_border: boolean
+    /** With an intro animation too: the cover first, then the intro (false: the intro first, as before). */
+    cover_first: boolean
+    /** Opening style "None": the cover without a background of its own, its words on the intro's frame (with an
+     * intro; `style` stays one of OPENING_STYLES, so an older version plays that one instead). */
+    cover_blend: boolean
     /** How far each line of the cover moves up (minus) or down, in % of the cover's height (−50–50): the heading,
      * the couple's names, the guest lines and "tap to open"; per language, as the words differ in each. */
     cover_title_y_km: number
@@ -313,6 +323,21 @@ export interface InviteConfig {
     cover_guest_y_en: number
     cover_hint_y_km: number
     cover_hint_y_en: number
+    /** The cover description, per language: where its middle sits, in % of the cover's height from its top (0–100), its
+     * width in % of the cover's (30–100) and its text size in pixels on a phone (10–48: richtext.ts COVER_PX; a little
+     * larger on a wider screen). */
+    cover_desc_at_km: number
+    cover_desc_at_en: number
+    cover_desc_width_km: number
+    cover_desc_width_en: number
+    cover_desc_px_km: number
+    cover_desc_px_en: number
+    /** Its line height in % of its text size (100–250; null: the usual), and its font: the cover's usual (default), the
+     * invitation's text font (invitation) or a font pairing's names font. */
+    cover_desc_line_km: number | null
+    cover_desc_line_en: number | null
+    cover_desc_font_km: CoverDescFont
+    cover_desc_font_en: CoverDescFont
     cover_image: number | null
     /** A see-through picture (PNG or WebP) drawn in front of the cover's words, or null. */
     cover_decor: number | null
@@ -376,6 +401,9 @@ export interface InviteOpening {
   name: string
   /** scroll: the guest's scrolling moves through the frames (both ways); autoplay: a tap plays them at `fps`. */
   playback: 'scroll' | 'autoplay'
+  /** On a screen of another shape than its frames: filling it and cropping (cover, also when missing), or stretched
+   * to its corners (stretch). The frames, the idle loop and the end scene's background and overlay, every version. */
+  fit?: 'cover' | 'stretch'
   fps: number
   /** Scroll: how many screen heights of scrolling play the whole sequence. */
   scroll_screens: number
@@ -431,7 +459,7 @@ export type InviteImages = Record<string, string>
 /** The invite's SVG drawings for the Custom frame design: upload id → SVG markup (cleaned by the server). */
 export type InviteOrnaments = Record<string, string>
 
-export const emptyText = (): InviteText => ({ greeting: '', title: '', partner1: '', partner2: '', message: '', thanks: '', apology: '', cover_title: '' })
+export const emptyText = (): InviteText => ({ greeting: '', title: '', partner1: '', partner2: '', message: '', thanks: '', apology: '', cover_title: '', cover_description: '' })
 
 export function defaultConfig(): InviteConfig {
   return {
@@ -510,6 +538,8 @@ export function defaultConfig(): InviteConfig {
       cover_guest_name_y: 0,
       cover_language_lock: '',
       cover_border: true,
+      cover_first: false,
+      cover_blend: false,
       cover_title_y_km: 0,
       cover_title_y_en: 0,
       cover_names_y_km: 0,
@@ -518,6 +548,16 @@ export function defaultConfig(): InviteConfig {
       cover_guest_y_en: 0,
       cover_hint_y_km: 0,
       cover_hint_y_en: 0,
+      cover_desc_at_km: 62,
+      cover_desc_at_en: 62,
+      cover_desc_width_km: 80,
+      cover_desc_width_en: 80,
+      cover_desc_px_km: 15,
+      cover_desc_px_en: 15,
+      cover_desc_line_km: null,
+      cover_desc_line_en: null,
+      cover_desc_font_km: 'default',
+      cover_desc_font_en: 'default',
       cover_image: null,
       emblem_image: null,
     },

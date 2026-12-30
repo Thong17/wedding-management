@@ -8,6 +8,7 @@ import { BOOT_NEUTRAL, paintBrowser, restoreBrowser } from '@/invite/browserColo
 import { FEATURES, openingLanguage, viewIn, withDefaults as fillDefaults, type Feature } from '@/invite/config'
 import { inviteLabels } from '@/invite/labels'
 import { fetchInvite, firstAssets, forget, isNotFound, preloadImage, readSaved, save } from '@/invite/load'
+import { prefetchFrames } from '@/invite/frameWindow'
 
 /** /e-invite/:slug — a published wedding invitation, for guests. No login, no app header. */
 const props = defineProps<{ slug: string }>()
@@ -74,13 +75,27 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const FETCH_SHARE = 0.35
 /** At most this long for fonts and pictures: then the invitation shows with whatever is ready. */
 const PREPARE_LIMIT_MS = 12_000
+/** Then at most this long for the intro's frames: then it shows, its player downloading the rest as it plays. */
+const FRAMES_LIMIT_MS = 15_000
+/** The intro's frames' part of the ring (of what is left once the invitation has arrived). */
+const FRAMES_SHARE = 0.5
 
 async function prepare(data: ApiPublicInvite) {
-  const { fonts, images } = firstAssets(data)
-  const share = (1 - reached) / (1 + images.length)
-  begin(1 - reached)
+  const { fonts, images, frames } = firstAssets(data)
+  const framesShare = frames.length ? (1 - reached) * FRAMES_SHARE : 0
+  const share = (1 - reached - framesShare) / (1 + images.length)
+  begin(1 - reached - framesShare)
   const steps = [fonts().then(() => finish(share)), ...images.map((url) => preloadImage(url).then(() => finish(share)))]
   await Promise.race([Promise.all(steps), sleep(PREPARE_LIMIT_MS)])
+  // Then the intro's frames, all of them (after the fonts and first pictures, so those aren't slowed), so it plays
+  // smoothly from the first scroll: in the queue its player uses, which finds them there.
+  if (frames.length) {
+    const base = (reached = Math.max(reached, 1 - framesShare))
+    begin(framesShare)
+    const pre = prefetchFrames(frames, (part) => (reached = Math.max(reached, base + framesShare * part)))
+    await Promise.race([pre.done, sleep(FRAMES_LIMIT_MS)])
+    pre.stop()
+  }
   reached = 1
   await sleep(300) // let the ring close
 }

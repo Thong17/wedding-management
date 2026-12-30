@@ -3,7 +3,8 @@ import { invitesApi } from '@/api/endpoints'
 import type { ApiPublicInvite } from '@/api/types'
 import { loadBackdropFont, loadFonts } from './fonts'
 import { openingLanguage, withDefaults } from './config'
-import { frameUrl, lastFrame } from './frames'
+import { frameUrl, lastFrame, loadFrame } from './frames'
+import type { FrameSequence } from './frameWindow'
 import { forScreen, pickScreen } from './openingScreen'
 
 /**
@@ -58,17 +59,15 @@ export async function fetchInvite(slug: string, { attempts = 3, timeoutMs = 10_0
 }
 
 /** Resolves when the picture is downloaded and decoded, or failed, or after `timeoutMs`: never hangs. */
+// Kept once loaded (frames.ts loadFrame), so what shows first can draw it at once: the intro's first frame, on its
+// canvas, rather than a black screen while its own copy downloads and decodes.
 export function preloadImage(url: string, timeoutMs = 8000): Promise<void> {
   return new Promise((resolve) => {
-    const img = new Image()
-    const finish = () => {
+    const timer = setTimeout(resolve, timeoutMs)
+    void loadFrame(url).then(() => {
       clearTimeout(timer)
       resolve()
-    }
-    const timer = setTimeout(finish, timeoutMs)
-    img.onload = () => (img.decode ? img.decode().catch(() => undefined).then(finish) : finish())
-    img.onerror = finish
-    img.src = url
+    })
   })
 }
 
@@ -76,7 +75,7 @@ export function preloadImage(url: string, timeoutMs = 8000): Promise<void> {
  * What the cover and the top of the card need, so they appear complete: the fonts, the cover picture,
  * the emblem and the couple photo. The gallery loads later, as guests scroll to it.
  */
-export function firstAssets(invite: ApiPublicInvite): { fonts: () => Promise<void>; images: string[] } {
+export function firstAssets(invite: ApiPublicInvite): { fonts: () => Promise<void>; images: string[]; frames: FrameSequence[] } {
   const config = withDefaults(invite)
   const opening = invite.opening ? forScreen(invite.opening, pickScreen(invite.opening, window.innerWidth, window.innerHeight)) : null
   const url = (id: number | null) => (id != null ? invite.images[String(id)] : undefined)
@@ -109,5 +108,14 @@ export function firstAssets(invite: ApiPublicInvite): { fonts: () => Promise<voi
       config.content.backdrop_number ? loadBackdropFont(6000) : undefined,
     ])
   }
-  return { fonts, images }
+  // The intro's frames, all of them, and its idle loop's (it plays first): downloaded before the intro shows, so
+  // it plays smoothly from the first scroll (the end scene's animated layers come later, once it is open).
+  const frames: FrameSequence[] =
+    config.animation.intro != null && opening
+      ? [
+          ...(opening.frames_url ? [{ template: opening.frames_url, count: opening.frame_count }] : []),
+          ...(opening.idle_frames ? [{ template: opening.idle_frames.frames_url, count: opening.idle_frames.count, played: true }] : []),
+        ]
+      : []
+  return { fonts, images, frames }
 }

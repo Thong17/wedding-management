@@ -102,6 +102,7 @@ const LABELS = {
     serviceText: 'លិខិតអញ្ជើញអាពាហ៍ពិពាហ៍ឌីជីថលដ៏ស្រស់ស្អាត មានកម្មវិធី ផែនទី QR ចំណងដៃ រូបថត និងតន្ត្រី ព្រមទាំងប្រព័ន្ធកត់ត្រាចំណងដៃនៅថ្ងៃមង្គលការ។',
     serviceFeatures: 'លិខិតអញ្ជើញឌីជីថល · ភាសាខ្មែរ និងអង់គ្លេស · កត់ត្រាចំណងដៃ',
     serviceContact: 'ទាក់ទងយើងតាម Telegram',
+    version: 'កំណែ {version}',
   },
   en: {
     tapToOpen: 'Tap to open the invitation',
@@ -199,6 +200,7 @@ const LABELS = {
     serviceText: 'Beautiful wedding e-invitations with your programme, maps, gift QR codes, photos and music, plus a gift desk to record every gift on the day.',
     serviceFeatures: 'Digital invitations · Khmer & English · Gift recording',
     serviceContact: 'Contact us on Telegram',
+    version: 'Version {version}',
   },
 } as const
 

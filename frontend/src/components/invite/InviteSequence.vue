@@ -2,13 +2,14 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { InviteOpening } from '@/invite/config'
 import { frameOfStep, lastStep, rewindFrame, rewindFrames, rewindLength, upcomingFrames } from '@/invite/decorPlayback'
-import { frameAt } from '@/invite/frames'
+import { frameAt, frameUrl, keptFrame, loadFrame } from '@/invite/frames'
 import { FrameWindow, LOOP_BUDGET, windowSize, type Picture } from '@/invite/frameWindow'
 import type { InviteLabels } from '@/invite/labels'
 
 /**
  * A library opening animation (InviteOpening) in place of the drawn cover: its frames on a canvas, filling the
- * invitation's frame ("cover" fit, as a video would).
+ * invitation's frame: filling it and cropping ("cover", as a video would), or stretched to its corners when the
+ * animation says so (fit: "stretch", so a screen of another shape loses nothing).
  *
  * - scroll: the guest's scrolling (or swiping) moves through the frames, forward and back; reaching the last
  *   frame opens the invitation (`open`, then `done` once the frames fade into the end scene behind).
@@ -28,7 +29,7 @@ const props = defineProps<{
   labels: InviteLabels
 }>()
 // `fading`: the frames start dissolving into the end scene (the page under them can start coming in).
-const emit = defineEmits<{ open: []; fading: []; done: []; closed: [] }>()
+const emit = defineEmits<{ open: []; fading: []; done: []; closed: []; start: [] }>()
 
 const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
 const count = computed(() => Math.max(1, props.opening.frame_count))
@@ -90,17 +91,36 @@ function paintNow(force = false) {
     return
   }
   const hit = frames?.nearest(shown)
-  if (!hit || (hit.n === drawn && !force) || !paint(hit.picture)) return
+  if (!hit) {
+    if (drawn < 0 && shown === 0) paintFirst()
+    return
+  }
+  if ((hit.n === drawn && !force) || !paint(hit.picture)) return
   drawn = hit.n
   canvas.value!.dataset.frame = String(hit.n) // which frame shows (for tests and debugging)
   canvas.value!.dataset.decoded = String(frames!.decoded) // how many are kept decoded
 }
-/** A picture "cover" fit into the canvas. */
+/**
+ * The first frame as the loading screen fetched it (a plain picture, already decoded): painted at once, so the
+ * intro never opens on a black screen while its own copy goes through the download queue and is decoded (on a
+ * guest's first visit, for a moment or a few seconds). The frames' own copy replaces it as soon as it is ready.
+ */
+const firstFrame = () => (props.opening.frames_url ? frameUrl(props.opening.frames_url, 0) : null)
+function paintFirst() {
+  const url = firstFrame()
+  const img = url ? keptFrame(url) : undefined
+  if (img?.complete && img.naturalWidth) paint(img)
+}
+/** A picture fit into the canvas: "cover", or stretched to it (fit: "stretch"). */
 function paint(img: Picture): boolean {
   const el = canvas.value
   const ctx = el?.getContext('2d')
   const [width, height] = 'naturalWidth' in img ? [img.naturalWidth, img.naturalHeight] : [img.width, img.height]
   if (!el || !ctx || !width) return false
+  if (props.opening.fit === 'stretch') {
+    ctx.drawImage(img, 0, 0, el.width, el.height)
+    return true
+  }
   const scale = Math.max(el.width / width, el.height / height)
   const w = width * scale
   const h = height * scale
@@ -253,6 +273,7 @@ function fit() {
 // Scroll: progress through the spacer below the sticky canvas.
 const scroller = ref<HTMLElement | null>(null)
 let opened = false
+let atFirst = true // scrolled to its first frame (where it starts)
 function onScroll() {
   const el = scroller.value
   if (!el || props.mode !== 'idle') return
@@ -260,6 +281,8 @@ function onScroll() {
   // Within a pixel of the top counts as the start (a scaled preview may rest a fraction of one down).
   const progress = room > 0 ? (el.scrollTop <= 1 ? 0 : el.scrollTop / room) : 1
   quietHint()
+  if (progress <= 0 && !atFirst) emit('start') // scrolled back to its first frame
+  atFirst = progress <= 0
   if (looping) {
     if (progress > 0) handOver(onScroll) // the frames follow from where the scroll is by then
     return
@@ -376,7 +399,12 @@ async function showEnd() {
 function scrollBy(dy: number) {
   scroller.value?.scrollBy({ top: dy })
 }
-defineExpose({ showEnd, scrollBy })
+/** At its very start, waiting (a scroll one at its top, a tap one not yet tapped): going back from here leaves it. */
+function atBeginning(): boolean {
+  if (props.mode !== 'idle') return false
+  return scrolls.value ? (scroller.value?.scrollTop ?? 0) <= 1 : true
+}
+defineExpose({ showEnd, scrollBy, atBeginning })
 
 // The hint ("scroll down to open") shows until the guest scrolls; it comes back when they stop part-way
 // (HINT_BACK_MS still), and when they come back into the frames from the invitation (showEnd).
@@ -406,6 +434,9 @@ onMounted(() => {
   makeFrames()
   fit()
   loadLoop()
+  // (Already there, from the loading screen, on the guest's page: painted by fit; else once it loads.)
+  const first = firstFrame()
+  if (first) void loadFrame(first).then(() => !disposed && drawn < 0 && !looping && paintNow(true))
   if (typeof ResizeObserver !== 'undefined' && canvas.value) {
     resizes = new ResizeObserver(fit)
     resizes.observe(canvas.value)
