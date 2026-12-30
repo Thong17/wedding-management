@@ -7,6 +7,9 @@ import InviteDecor from '@/components/invite/InviteDecor.vue'
 const broken = vi.hoisted(() => new Set<string>())
 const kept = vi.hoisted(() => [] as number[][])
 const made = vi.hoisted(() => [] as { priority?: number; played?: boolean }[]) // each one's options, its priority kept up to date
+// on: its frames are still downloading (loaded false), `run` of them downloaded from frame 0 (a number, or a
+// function of the time, to have them arrive at some speed).
+const downloading = vi.hoisted(() => ({ on: false, run: 0 as number | (() => number) }))
 vi.mock('@/invite/frames', async (original) => ({
   ...(await original<typeof import('@/invite/frames')>()),
   loadFrame: () => Promise.resolve(true),
@@ -15,6 +18,7 @@ vi.mock('@/invite/frames', async (original) => ({
 vi.mock('@/invite/frameWindow', async (original) => {
   class FakeWindow {
     private done = new Set<number>()
+    private count: number
     private options: { priority?: number; played?: boolean }
     constructor(
       private template: string,
@@ -24,6 +28,7 @@ vi.mock('@/invite/frameWindow', async (original) => {
       options: { priority?: number; played?: boolean } = {},
     ) {
       this.options = options
+      this.count = count
       made.push(options)
       void Promise.resolve().then(() => {
         for (let n = 0; n < count; n++) {
@@ -47,6 +52,13 @@ vi.mock('@/invite/frameWindow', async (original) => {
     ready(n: number) {
       return this.done.has(n)
     }
+    get loaded() {
+      return !downloading.on && this.done.size === this.count
+    }
+    get downloadedRun() {
+      if (!downloading.on) return this.count
+      return typeof downloading.run === 'function' ? downloading.run() : downloading.run
+    }
     dispose() {}
   }
   return { ...(await original<typeof import('@/invite/frameWindow')>()), FrameWindow: FakeWindow }
@@ -59,6 +71,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   broken.clear()
+  downloading.on = false
+  downloading.run = 0
   kept.length = 0
   made.length = 0
 })
@@ -91,6 +105,29 @@ describe('InviteDecor', () => {
     expect(kept.at(-1)!.length).toBeLessThan(12)
   })
 
+
+  it('begins before they have all downloaded when they arrive fast enough to stay ahead of it', async () => {
+    downloading.on = true
+    const began = performance.now()
+    downloading.run = () => Math.min(40, Math.floor((performance.now() - began) / 20)) // one every 20 ms; it plays one every 100
+    const { frame } = await play(Array(40).fill(100))
+    await advance(1000)
+    expect(Number(frame())).toBeGreaterThan(0) // on its way, without waiting for all 40
+  })
+
+  it('holds frame 0 while its frames arrive too slowly to play through, then plays from the start', async () => {
+    downloading.on = true
+    const { frame } = await play([100, 100, 100, 100])
+    await advance(1000)
+    expect(frame()).toBe('0') // not stopping and starting as they come in
+    downloading.on = false // all there
+    await advance(50)
+    expect(frame()).toBe('0') // its clock starts now: frame 0 its full length
+    await advance(100)
+    expect(frame()).toBe('1')
+    await advance(100)
+    expect(frame()).toBe('2')
+  })
 
   it('plays a frame longer than a second, and on past it', async () => {
     const { frame } = await play([100, 1500, 100])

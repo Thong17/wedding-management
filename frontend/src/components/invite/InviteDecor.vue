@@ -17,6 +17,10 @@ import { FrameWindow, LATER, LOOP_BUDGET, NOW, windowSize, type Picture } from '
  * Its frames (frameWindow.ts) download after the intro's and its idle loop's, so they don't slow the intro down
  * on a guest's first visit (along with them once it plays: the invitation is open), and only the next few it plays are kept decoded (all of them would take hundreds of
  * MB on a phone). Until they are there (and under reduced motion) it shows `poster`, the layer's still (frame 0).
+ * Like a video buffering, a play begins once the frames still to come will be there before it reaches them, at
+ * the speed they are arriving (frame 0 held till then; at once when they are all there, or arrive fast enough):
+ * begun sooner, on a guest's first visit (nothing in the browser's cache yet), it would run ahead of the
+ * downloads and stop at each frame not there yet, a few frames at a time (on an iPhone, for seconds at a time).
  * One canvas, so the classes and styles given to it (its place, how it comes in and goes) are its own.
  * `data-frame` tells which frame is drawn. A frame that fails to load is passed over (the one before stays).
  */
@@ -34,6 +38,8 @@ function makeFrames() {
   frames?.dispose()
   frames = null
   drawn = -1
+  through = false
+  waitedFrom = null
   if (reduced) return
   // Its size isn't known until a frame is there: as a phone's frames (the most it can be).
   size = windowSize(720, 1280, LOOP_BUDGET)
@@ -104,6 +110,14 @@ function tick(now: number) {
     }
   } else {
     const length = (k: number) => durations[frameOfStep(k, count, smooth)] ?? 40
+    if (frames && !playsThrough(now)) {
+      // Still downloading: held where it is (frame 0 on a first play), its clock starting once it can play on.
+      stepStart = now
+      wantNext()
+      draw(frameOfStep(step, count, smooth))
+      raf = requestAnimationFrame(tick)
+      return
+    }
     if (now - stepStart > length(step) + 1000) stepStart = now // back from a hidden tab: carry on, don't race through
     const last = lastStep(count, loops, smooth)
     // A frame that isn't ready yet holds the play there, so it never skips ahead past it.
@@ -116,6 +130,34 @@ function tick(now: number) {
     if (step >= last) return
   }
   raf = requestAnimationFrame(tick)
+}
+
+// Buffering: whether the play can begin and run on without waiting for a download (see above). Measured from
+// when it began waiting: how fast its frames arrive (in its order, frame 0 on), against how fast it plays them.
+const MEASURE_MS = 800 // at least this long before a guess at the speed
+const MARGIN = 1.25 // downloads taken as this much slower than measured
+let through = false // it can: (once true, a play goes on; a frame that's late then holds it as before)
+let waitedFrom: { at: number; run: number } | null = null
+function playsThrough(now: number): boolean {
+  if (through || !frames) return true
+  if (frames.loaded) return (through = true)
+  const run = frames.downloadedRun
+  if (!waitedFrom) waitedFrom = { at: now, run }
+  const took = now - waitedFrom.at
+  const arrived = run - waitedFrom.run
+  if (took < MEASURE_MS || arrived <= 0) return false
+  const perFrame = (took / arrived) * MARGIN // ms each download takes
+  const { count, durations, smooth } = props.frames
+  // From the frame showing: how long the play takes to reach frame k, and whether frame k will be there by then
+  // (the first and the last still to come are enough to look at: in between it's on the way from one to the other).
+  const from = frameOfStep(step, count, smooth)
+  const reach = (k: number) => {
+    let ms = 0
+    for (let i = from; i < k; i++) ms += durations[i] ?? 40
+    return ms
+  }
+  const inTime = (k: number) => (k - run + 1) * perFrame <= reach(k)
+  return (through = run >= count || (inTime(Math.max(run, from)) && inTime(count - 1)))
 }
 
 function start() {

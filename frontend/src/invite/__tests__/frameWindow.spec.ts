@@ -120,6 +120,25 @@ describe('FrameWindow', () => {
     scene.dispose()
   })
 
+  it('tells once every frame has downloaded, a failed one counted, and how many have in a row', async () => {
+    let release: () => void = () => {}
+    const held = new Promise<void>((r) => (release = r))
+    vi.stubGlobal('fetch', (url: string) =>
+      (url.endsWith('f5.webp') ? held : Promise.resolve()).then(() =>
+        url.endsWith('f3.webp') ? { ok: false } : { ok: true, blob: () => Promise.resolve({ url }) },
+      ),
+    )
+    const frames = new FrameWindow('/done/f{n}.webp', 8, 4, () => {}, { played: true })
+    await settle()
+    expect(frames.loaded).toBe(false) // frame 5 still on its way (frame 3 failed: done with)
+    expect(frames.downloadedRun).toBe(5) // 0–4 in a row (3 failed: done with), not 6 and 7 past the gap
+    release()
+    await settle()
+    expect(frames.loaded).toBe(true)
+    expect(frames.downloadedRun).toBe(8)
+    frames.dispose()
+  })
+
   it('keeps decoded just the frames a play needs next', async () => {
     const frames = new FrameWindow('/loop/f{n}.webp', 30, 4, () => {}, { played: true })
     await settle()

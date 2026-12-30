@@ -170,6 +170,7 @@ export class FrameWindow {
   private listed: number[] | null = null // `keep`: the frames a play needs next, most needed first
   private kept = new Set<number>()
   private complete = false // every frame downloaded (or failed to): nothing more to ask for
+  private allDownloaded = false // (loaded, once true)
   private disposed = false
 
   /** `onReady(n)`: frame n became ready to draw. */
@@ -220,6 +221,19 @@ export class FrameWindow {
     if (before && list.length === before.length && list.every((n, i) => n === before[i])) return
     this.listed = list
     this.pump()
+  }
+
+  /** Every frame downloaded (or failed to): a play can then run through without waiting on the network. */
+  get loaded(): boolean {
+    if (!this.allDownloaded) this.allDownloaded = this.order.every((i) => DONE.has(this.url(i)))
+    return this.allDownloaded
+  }
+
+  /** How many of its frames, from the first in its order (a play's: frame 0 on), have downloaded (or failed to). */
+  get downloadedRun(): number {
+    let n = 0
+    while (n < this.order.length && DONE.has(this.url(this.order[n]))) n++
+    return n
   }
 
   /** Frame n, if it is ready to draw. */
