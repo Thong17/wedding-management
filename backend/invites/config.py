@@ -21,6 +21,8 @@ from datetime import date, time
 
 from rest_framework.exceptions import ValidationError
 
+from .richtext import COVER_PX, clean_cover_text
+
 VERSION = 4
 # "classic" is a wedding; "birthday" has one honoree (partner1) and an optional milestone line (partner2);
 # "party" (a gala, an anniversary, a company party) has the event's title (partner1) and an optional subtitle
@@ -182,6 +184,9 @@ TEXT_FIELDS = {
     "apology": _text(2000),
     # The heading at the top of the closed cover; blank shows the default ("Wedding invitation", ...).
     "cover_title": _text(80),
+    # A description on the closed cover, written in the designer's text editor: HTML kept to an allow-list
+    # (richtext.clean_cover_text); blank shows nothing. Placed by animation.cover_desc_*.
+    "cover_description": lambda value, field: clean_cover_text(value, field),
 }
 
 # The programme (content.timeline): parts of the day, e.g. the morning ceremony at the bride's home and
@@ -355,6 +360,21 @@ SCHEMA = {
         "cover_guest_y_en": (0, _number(-50, 50)),
         "cover_hint_y_km": (0, _number(-50, 50)),
         "cover_hint_y_en": (0, _number(-50, 50)),
+        # The cover description (content.text.*.cover_description), per language: where its middle sits, in % of the
+        # cover's height from its top (just under the names to start), its width in % of the cover's, and its text
+        # size in pixels on a phone (richtext.COVER_PX: a little larger on a wider screen).
+        "cover_desc_at_km": (62, _number(0, 100)),
+        "cover_desc_at_en": (62, _number(0, 100)),
+        "cover_desc_width_km": (80, _number(30, 100)),
+        "cover_desc_width_en": (80, _number(30, 100)),
+        "cover_desc_px_km": (15, _number(*COVER_PX)),
+        "cover_desc_px_en": (15, _number(*COVER_PX)),
+        # Its line height in % of its text size (null: the usual, 155 % in English, 185 % in Khmer), and its font: the
+        # cover's usual ("default"), the invitation's text font ("invitation") or a font pairing's names font.
+        "cover_desc_line_km": (None, _optional_number(100, 250)),
+        "cover_desc_line_en": (None, _optional_number(100, 250)),
+        "cover_desc_font_km": ("default", _choice(("default", "invitation") + FONTS)),
+        "cover_desc_font_en": ("default", _choice(("default", "invitation") + FONTS)),
     },
     "audio": {
         "music": ("musicbox", _choice(MUSIC)),

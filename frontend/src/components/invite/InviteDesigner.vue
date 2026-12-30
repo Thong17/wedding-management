@@ -35,6 +35,8 @@ import {
   MUSIC,
   OPENING_STYLES,
   REVEAL_EFFECTS,
+  COVER_DESC_FONTS,
+  contrastOn,
   newMoment,
   newPart,
   withDefaults as fillDefaults,
@@ -62,6 +64,7 @@ import { toast } from '@/utils/toast'
 import InvitationView from './InvitationView.vue'
 import InviteFunctionsEditor from './InviteFunctionsEditor.vue'
 import InviteImagePicker from './InviteImagePicker.vue'
+import CoverTextEditor from './CoverTextEditor.vue'
 import InvitePreviewFrame from './InvitePreviewFrame.vue'
 
 /**
@@ -487,6 +490,26 @@ const coverLineKey = (line: (typeof COVER_LINES)[number]) => `cover_${line}_y_${
 function resetCoverLines() {
   for (const line of COVER_LINES) draft.value.animation[coverLineKey(line)] = 0
 }
+// The cover description's place, width, size (pixels), line height and font, in the cover's language (each has its own).
+const COVER_DESC = { at: 62, width: 80, px: 15, line: null, font: 'default' } as const
+type CoverDescPart = keyof typeof COVER_DESC
+const coverDescKey = <P extends CoverDescPart>(part: P) => `cover_desc_${part}_${coverLang.value}` as `cover_desc_${P}_${InviteLanguage}`
+const coverDescMoved = computed(() => (Object.keys(COVER_DESC) as CoverDescPart[]).some((p) => draft.value.animation[coverDescKey(p)] !== COVER_DESC[p]))
+function resetCoverDesc() {
+  const anim = draft.value.animation as unknown as Record<string, unknown>
+  for (const part of Object.keys(COVER_DESC) as CoverDescPart[]) anim[coverDescKey(part)] = COVER_DESC[part]
+}
+// Its line height: the usual (null: 185 % in Khmer, 155 % in English), or one of these.
+const coverDescLineOptions = computed(() => [
+  { value: null, label: t('invite.coverDescLineUsual') },
+  ...[100, 120, 140, 160, 180, 200, 225, 250].map((n) => ({ value: n, label: (n / 100).toFixed(n % 10 ? 2 : 1) })),
+])
+const coverDescFontOptions = computed(() =>
+  COVER_DESC_FONTS.map((f) => ({
+    value: f,
+    label: f === 'default' ? t('invite.coverDescDefaultFont') : f === 'invitation' ? t('invite.coverDescInvitationFont') : t(`invite.fonts.${f}`),
+  })),
+)
 const revealOptions = computed(() => REVEAL_EFFECTS.map((e) => ({ value: e, label: t(`invite.reveals.${e}`) })))
 // The particles' colour shown in the picker: the organizer's, else the invitation's accent colour.
 const particleColorShown = computed({
@@ -711,6 +734,42 @@ function replaySide() {
                 <!-- The heading at the top of the closed cover: its words and font, in the cover's language. -->
                 <label>{{ t('invite.coverTitle') }} <AppInputIcon icon="edit"><input v-model="coverWords.cover_title" maxlength="80" :placeholder="coverDefaults.invitation" /></AppInputIcon></label>
                 <label>{{ t('invite.coverTitleFont') }} <AppSelect v-model="coverTitleFont" icon="type" :options="coverTitleFontOptions" /></label>
+                <!-- A description on the cover, written with formatting, then where it sits and how wide (in the cover's language). -->
+                <div class="field">
+                  <span>{{ t('invite.coverDescription') }}</span>
+                  <CoverTextEditor
+                    v-model="coverWords.cover_description"
+                    v-model:size="draft.animation[coverDescKey('px')]"
+                    :ink="contrastOn(draft.animation.cover_color)"
+                    :gold="draft.design.accent"
+                    :placeholder="t('invite.coverDescriptionPlaceholder')"
+                  >
+                    <div class="desc-tools">
+                    <label class="slider" :title="t('invite.coverDescAt', { n: draft.animation[coverDescKey('at')] })">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4" /></svg>
+                      <input v-model.number="draft.animation[coverDescKey('at')]" type="range" min="0" max="100" step="1" :aria-label="t('invite.coverDescAt', { n: draft.animation[coverDescKey('at')] })" />
+                      {{ draft.animation[coverDescKey('at')] }}%
+                    </label>
+                    <label class="slider" :title="t('invite.coverDescWidth', { n: draft.animation[coverDescKey('width')] })">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4" /></svg>
+                      <input v-model.number="draft.animation[coverDescKey('width')]" type="range" min="30" max="100" step="1" :aria-label="t('invite.coverDescWidth', { n: draft.animation[coverDescKey('width')] })" />
+                      {{ draft.animation[coverDescKey('width')] }}%
+                    </label>
+                    <label class="slider" :title="t('invite.coverDescLine')">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h11M10 12h11M10 18h11M5 4v16M3 6l2-2 2 2M3 18l2 2 2-2" /></svg>
+                      <select v-model="draft.animation[coverDescKey('line')]" :aria-label="t('invite.coverDescLine')">
+                        <option v-for="o in coverDescLineOptions" :key="String(o.value)" :value="o.value">{{ o.label }}</option>
+                      </select>
+                    </label>
+                    <select v-model="draft.animation[coverDescKey('font')]" :aria-label="t('invite.coverDescFont')" :title="t('invite.coverDescFont')">
+                      <option v-for="o in coverDescFontOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
+                    </select>
+                    <button v-if="coverDescMoved" type="button" :aria-label="t('invite.coverDescReset')" :title="t('invite.coverDescReset')" @click="resetCoverDesc">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4" /></svg>
+                    </button>
+                    </div>
+                  </CoverTextEditor>
+                </div>
                 <label>{{ t('invite.openingStyle') }} <AppSelect v-model="openingStyle" icon="mail" :options="openingOptions" /></label>
                 <p v-if="coverBlends" class="muted small">{{ t('invite.openingNoneHint') }}</p>
                 <label class="color">
@@ -1349,4 +1408,14 @@ textarea { resize: vertical; }
 @media (max-width: 599px) {
   .device-label { display: none; }
 }
+/* A field that isn't a label (the cover description's editor), laid out as one. */
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; font-weight: 500; }
+.field > :not(span) { font-weight: 400; }
+/* The cover description's settings, as a row of its editor's toolbar: small sliders with an icon, compact menus. */
+.desc-tools { display: contents; }
+.desc-tools .slider { display: inline-flex; flex-direction: row; align-items: center; gap: 4px; font-size: 0.8rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.desc-tools input[type='range'] { width: 84px; min-height: 0; padding: 0; border: 0; background: none; accent-color: var(--c-primary); }
+.desc-tools select { width: auto; max-width: 170px; min-height: 0; height: 32px; padding: 0 4px; border-radius: 8px; cursor: pointer; }
+.desc-tools button { min-height: 0; width: 32px; height: 32px; padding: 0; border-radius: 8px; }
+.desc-tools svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 </style>

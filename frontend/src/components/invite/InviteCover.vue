@@ -4,6 +4,7 @@ import { contrastOn, initials, openingLanguage, type InviteConfig, type InviteIm
 import { maskUrl, readDrawing } from '@/invite/customOrnaments'
 import { FONT_PAIRINGS, loadFonts } from '@/invite/fonts'
 import type { InviteLabels } from '@/invite/labels'
+import { safeCoverText } from '@/invite/richtext'
 import InviteBackdropNumber from './InviteBackdropNumber.vue'
 import InviteEmblem from './InviteEmblem.vue'
 
@@ -20,7 +21,7 @@ const props = defineProps<{
    * The couple's names (a birthday: the honoree, then a milestone line) and the cover heading, in the language
    * shown (`language`).
    */
-  names: Pick<InviteText, 'partner1' | 'partner2'> & Partial<Pick<InviteText, 'cover_title'>> & { language?: InviteLanguage }
+  names: Pick<InviteText, 'partner1' | 'partner2'> & Partial<Pick<InviteText, 'cover_title' | 'cover_description'>> & { language?: InviteLanguage }
   /** The guest's name from the link, per language; shown in place of "Our honoured guest". */
   guestName?: { en?: string; km?: string } | null
   images: InviteImages
@@ -51,6 +52,29 @@ const anim = computed(() => props.config.animation)
 // pairing's names font, or as before).
 const lang = computed(() => props.names.language ?? openingLanguage(props.config))
 const heading = computed(() => props.names.cover_title || props.labels.invitation)
+// The organizer's description (from the designer's text editor), in the language shown: cleaned again before it is
+// drawn as HTML; none, nothing drawn.
+const description = computed(() => safeCoverText(props.names.cover_description))
+// Its font in the language shown: the cover's usual (none set here), the invitation's text font, or a pairing's names font.
+const descFontChoice = computed(() => (lang.value === 'km' ? anim.value.cover_desc_font_km : anim.value.cover_desc_font_en) ?? 'default')
+const descStyle = computed(() => {
+  const choice = descFontChoice.value
+  const line = lang.value === 'km' ? anim.value.cover_desc_line_km : anim.value.cover_desc_line_en
+  let fontFamily: string | undefined
+  if (choice === 'invitation') fontFamily = FONT_PAIRINGS[props.config.design.font]?.text
+  else if (choice !== 'default' && FONT_PAIRINGS[choice]) {
+    const pairing = FONT_PAIRINGS[choice]
+    fontFamily = lang.value === 'en' && pairing.latin ? pairing.latin.names : pairing.names
+  }
+  return { fontFamily, '--desc-line': line != null ? line / 100 : undefined }
+})
+watch(
+  descFontChoice,
+  (font) => {
+    if (font !== 'default' && font !== 'invitation') void loadFonts(font)
+  },
+  { immediate: true },
+)
 // "Our honoured guest", or the guest's name from the link: in the language shown, else the other language's.
 const guestLine = computed(() => {
   const names = props.guestName ?? {}
@@ -192,6 +216,9 @@ function onKey(e: KeyboardEvent) {
       '--names-y': anim[`cover_names_y_${lang}`],
       '--guest-y': anim[`cover_guest_y_${lang}`],
       '--hint-y': anim[`cover_hint_y_${lang}`],
+      '--desc-at': anim[`cover_desc_at_${lang}`] ?? 62,
+      '--desc-width': anim[`cover_desc_width_${lang}`] ?? 80,
+      '--desc-px': anim[`cover_desc_px_${lang}`] ?? 15,
     }"
     role="button"
     tabindex="0"
@@ -246,6 +273,9 @@ function onKey(e: KeyboardEvent) {
             </div>
             <p v-else class="guest-title invite-frame invite-ornate">{{ guestLine }}</p>
           </div>
+          <!-- The organizer's description: anywhere from the top to the bottom, as wide as set (cover_desc_*). -->
+          <!-- eslint-disable-next-line vue/no-v-html -- kept to an allow-list (safeCoverText), on the server too -->
+          <div v-if="description" class="description" :class="{ ready: fontsReady }" :style="descStyle" v-html="description" />
         </div>
         <!-- The organizer's decoration, in front of the words (its transparent parts show them). -->
         <img v-if="coverDecor" class="cover-decor" :class="{ loaded: decorLoaded && shown !== false, handed: mode !== 'idle' }" :src="coverDecor" alt="" @load="decorLoaded = true" />
@@ -638,11 +668,65 @@ function onKey(e: KeyboardEvent) {
   animation: hint-pulse 2.4s ease-in-out infinite;
 }
 /* Text waits for its font so it never shows in a fallback first. */
-.eyebrow, .names, .guest, .hint { opacity: 0; transition: opacity 0.6s ease; }
-.eyebrow.ready, .names.ready, .guest.ready { opacity: 1; }
+.eyebrow, .names, .guest, .hint, .description { opacity: 0; transition: opacity 0.6s ease; }
+.eyebrow.ready, .names.ready, .guest.ready, .description.ready { opacity: 1; }
 .hint.ready { opacity: 1; }
 .opening .hint, .closing .hint { opacity: 0; transition-duration: 0.3s; }
 .eyebrow:lang(km), .hint:lang(km) { letter-spacing: 0; text-transform: none; }
+
+/*
+ * The organizer's description: its middle at --desc-at % of the cover's height (0 its top, 100 its bottom), as wide as
+ * --desc-width % of it, centred. In the cover's text colour unless a word has its own; aligned, sized and coloured as
+ * the editor wrote it (richtext.ts safeCoverText: al-*, sz-* or --fs, a hex colour). Its sizes are in pixels on a phone
+ * (--desc-px, a word's --fs): --desc-unit is one of them, a pixel up to a cover 380 wide, growing with a wider one to
+ * 1.25 px (as the cover's other lines grow).
+ */
+.description {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--desc-at, 62) * 1%);
+  width: calc(var(--desc-width, 80) * 1%);
+  transform: translate(-50%, -50%);
+  font-family: 'Cormorant Garamond', 'Apple Khmer', 'Suwannaphum', serif;
+  --desc-unit: clamp(1px, calc(100cqi / 380), 1.25px);
+  font-size: calc(var(--desc-px, 15) * var(--desc-unit));
+  line-height: var(--desc-line, 1.55);
+  color: var(--ink);
+  text-align: center;
+  text-shadow: 0 1px 8px rgb(0 0 0 / 0.3);
+  overflow-wrap: anywhere;
+}
+.description:lang(km) { line-height: var(--desc-line, 1.85); }
+.description :deep(p) { margin: 0 0 0.4em; }
+.description :deep(p:last-child) { margin-bottom: 0; }
+.description :deep(ul), .description :deep(ol) { margin: 0.2em 0 0.4em; padding-left: 1.3em; text-align: left; display: inline-block; }
+.description :deep(.al-left) { text-align: left; }
+.description :deep(.al-center) { text-align: center; }
+.description :deep(.al-right) { text-align: right; }
+.description :deep(.sz-s) { font-size: 0.8em; }
+.description :deep(.sz-l) { font-size: 1.3em; }
+.description :deep(.sz-xl) { font-size: 1.7em; }
+.description :deep([style*='--fs']) { font-size: calc(var(--fs) * var(--desc-unit)); }
+/* The decorative line: gold, fading at its ends, with a small diamond in its middle (like the royal divider). */
+.description :deep(hr) {
+  position: relative;
+  height: 1px;
+  margin: 0.8em auto;
+  width: 80%;
+  border: 0;
+  overflow: visible;
+  background: linear-gradient(90deg, transparent, var(--gold) 20%, var(--gold) 80%, transparent);
+}
+.description :deep(hr)::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  background: var(--gold);
+  transform: translate(-50%, -50%) rotate(45deg);
+}
 
 @keyframes seal-breathe {
   50% { transform: scale(1.035); filter: drop-shadow(0 0 18px color-mix(in srgb, var(--gold) 55%, transparent)); }
