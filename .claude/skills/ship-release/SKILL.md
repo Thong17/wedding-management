@@ -12,12 +12,17 @@ Stop and ask whenever something below says **stop**. Never force-push, never ski
 ## Arguments
 
 - A version (`1.4.7`): release that version.
-- `patch` / `minor` / `major`, or nothing: bump from the version in the root `package.json` (default `patch`).
+- `patch` / `minor` / `major`, or nothing: bump from the version in `main`'s root `package.json`
+  (`git show main:package.json`; default `patch`). A feature branch may still carry an older version, if it started
+  before the last release was bumped.
   New user-facing features usually mean `minor`, so mention it if the work looks like one. Don't decide it alone.
 
 ## 1. Look before touching anything
 
 - `git status`, `git branch --show-current`, `git log --oneline -5`, `git diff --stat`, `git diff --cached --stat`.
+- `git fetch origin`, then compare `main` with `origin/main` (`git rev-parse main origin/main`). If `origin/main` has
+  commits that local `main` lacks, **stop**. Suggest `git checkout main && git pull --no-rebase origin main`, but don't
+  run it without a yes.
 - Other Claude sessions may edit this repo at the same time. Commit only files that belong to this work, and
   look at every untracked file before adding it.
 - **Never commit**:
@@ -56,7 +61,17 @@ conversation for these changes, offer to run the `regression-review` skill first
 
 ## 4. Cut the release branch and bump the version
 
-- `git checkout -b release/X.Y.Z` from the feature branch. **Stop** if that branch exists already.
+Cut the release branch from `main`, never from the feature branch. A feature branch that started before the last
+release's version bump still carries the older version. Bumping it there would clash with `main`'s version in
+the merge (both change the same lines).
+
+- **Stop** if `release/X.Y.Z` exists already, locally or on `origin` (`git ls-remote --heads origin release/X.Y.Z`).
+- `git checkout -b release/X.Y.Z main`.
+- `git merge --no-ff <feature branch> -m "Merge <feature branch>: <one-line summary>"`.
+  - On a conflict: `git merge --abort`, go back to the feature branch, and **stop**. Report the conflicting files;
+    don't resolve them by guessing.
+  - If the merge brought in anything beyond the version files (the feature branch was missing commits of `main`
+    other than a version bump), run the checks of step 2 again on the release branch.
 - Bump the version in exactly these places, and nowhere else:
   - `package.json` (`"version"`);
   - `frontend/package.json` (`"version"`);
@@ -67,9 +82,9 @@ conversation for these changes, offer to run the `regression-review` skill first
 ## 5. Merge into main
 
 - `git checkout main`, then `git merge --no-ff release/X.Y.Z -m "Merge release/X.Y.Z: <one-line summary>"`.
-- On a conflict: `git merge --abort`, go back to the release branch, and **stop**. Report the conflicting files;
-  don't resolve them by guessing.
-- Run `npx vitest run` once more on `main` if the merge brought in anything beyond the release branch.
+- The release branch started from `main`, so this merge has no conflicts. If it does, `main` moved during the
+  release: `git merge --abort` and **stop**.
+- `git diff --stat release/X.Y.Z main` should print nothing: `main` now has exactly the release's files.
 
 ## 6. Push
 
