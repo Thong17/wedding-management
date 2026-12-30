@@ -81,12 +81,14 @@ const items = computed<Item[]>(() => {
   position: sticky;
   top: var(--header-height, 70px);
   height: calc(100vh - var(--header-height, 70px));
+  /* The height actually visible: on an iPhone 100vh reaches behind Safari's toolbar, hiding the version. */
+  height: calc(100dvh - var(--header-height, 70px));
   overflow-y: auto;
   display: flex;
   flex-direction: column;
 }
 /* The release, at the bottom of the menu. */
-.version { margin-top: auto; padding: 16px 10px calc(4px + env(safe-area-inset-bottom)); }
+.version { margin-top: auto; padding: 16px 10px calc(4px + env(safe-area-inset-bottom)); text-align: center; }
 .client { padding: 0 10px 10px; font-weight: 600; overflow-wrap: anywhere; }
 .items { display: flex; flex-direction: column; gap: 2px; }
 .item {
@@ -112,6 +114,7 @@ const items = computed<Item[]>(() => {
     top: 0;
     left: 0;
     height: 100vh;
+    height: 100dvh;
     padding-top: calc(16px + env(safe-area-inset-top));
     transform: translateX(-100%);
     transition: transform 0.2s ease;

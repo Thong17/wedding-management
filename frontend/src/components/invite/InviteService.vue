@@ -9,6 +9,8 @@ defineProps<{ labels: InviteLabels }>()
 
 /** Where guests reach us. */
 const TELEGRAM = 'https://t.me/+855966176917'
+/** The release (package.json), at the very bottom, in the invitation's language. */
+const version = __APP_VERSION__
 </script>
 
 <template>
@@ -31,6 +33,7 @@ const TELEGRAM = 'https://t.me/+855966176917'
         {{ labels.serviceContact }}
       </a>
     </div>
+    <p class="version">{{ labels.version.replace('{version}', version) }}</p>
   </aside>
 </template>
 
@@ -88,5 +91,6 @@ h2 { margin: 0; font-size: clamp(1.15rem, 4.4cqi, 1.45rem); line-height: 1.35; f
   transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 .contact:hover { transform: translateY(-1px); box-shadow: 0 12px 26px rgb(34 158 217 / 0.45); }
+.version { margin: 4px 0 0; font-size: 0.75rem; color: var(--gold); opacity: 0.85; }
 .contact svg { width: 20px; height: 20px; fill: currentColor; }
 </style>

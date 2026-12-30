@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import InvitationView from '@/components/invite/InvitationView.vue'
+import { InviteAudio } from '@/invite/audio'
 import { defaultConfig } from '@/invite/config'
 
 // Fonts are files the test environment can't load: report them ready at once.
@@ -25,6 +26,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 describe('InvitationView', () => {
@@ -154,6 +156,71 @@ describe('InvitationView', () => {
     silent.audio.music = 'none'
     silent.audio.open_sound = false
     expect(mount(InvitationView, { props: { config: silent, images: {}, event } }).find('button[aria-pressed]').exists()).toBe(false)
+  })
+
+  it('readies the sound at the end of a touch before it opens (a scroll intro starts the music from a scroll)', async () => {
+    const unlock = vi.spyOn(InviteAudio.prototype, 'unlock').mockImplementation(() => {})
+    const wrapper = mount(InvitationView, { props: { config: config(), images: {}, event }, attachTo: document.body })
+    await flushPromises()
+    expect(unlock).toHaveBeenCalledTimes(1) // asked at once (a site allowed sound plays without a tap)
+    wrapper.element.dispatchEvent(new Event('touchend', { bubbles: true }))
+    expect(unlock).toHaveBeenCalledTimes(2)
+    const silent = config()
+    silent.audio.music = 'none'
+    silent.audio.open_sound = false
+    const quiet = mount(InvitationView, { props: { config: silent, images: {}, event }, attachTo: document.body })
+    quiet.element.dispatchEvent(new Event('touchend', { bubbles: true }))
+    expect(unlock).toHaveBeenCalledTimes(2) // no sound to ready
+    wrapper.unmount()
+    quiet.unmount()
+  })
+
+  it('shows the sound off while the browser holds it back (an iPhone, until a tap), and on once it plays', async () => {
+    // An audio engine that starts held back, and plays once resumed within a tap.
+    let tapping = false
+    class HeldBack extends EventTarget {
+      state = 'suspended'
+      currentTime = 0
+      destination = {}
+      createGain = () => ({ gain: new Proxy({ value: 0 } as Record<string, unknown>, { get: (t, k) => (k in t ? t[k as string] : () => {}) }), connect: (n: unknown) => n })
+      createDelay = () => ({ delayTime: { value: 0 }, connect: (n: unknown) => n })
+      createBiquadFilter = () => ({ type: '', frequency: { value: 0 }, connect: (n: unknown) => n })
+      resume() {
+        if (!tapping) return Promise.resolve() // still held back
+        this.state = 'running'
+        this.dispatchEvent(new Event('statechange'))
+        return Promise.resolve()
+      }
+      suspend = () => Promise.resolve()
+      close = () => Promise.resolve()
+    }
+    vi.stubGlobal('AudioContext', HeldBack)
+    const wrapper = mount(InvitationView, { props: { config: config(), images: {}, event } })
+    await flushPromises()
+    const button = () => wrapper.get('button[aria-pressed]')
+    expect(button().attributes('aria-label')).toBe('Turn sound on') // nothing may play yet
+    tapping = true
+    await button().trigger('click') // the tap lets it play
+    expect(button().attributes('aria-label')).toBe('Turn sound off')
+    expect(localStorage.getItem('wms.inviteSound')).toBeNull() // the guest's choice unchanged: still on
+    await button().trigger('click') // now really off
+    expect(button().attributes('aria-label')).toBe('Turn sound on')
+    localStorage.removeItem('wms.inviteSound')
+    wrapper.unmount()
+
+    // The guest allows the site sound (the browser's setting): it plays at once, the button on without a tap.
+    class Allowed extends HeldBack {
+      constructor() {
+        super()
+        this.state = 'running'
+      }
+    }
+    vi.stubGlobal('AudioContext', Allowed)
+    const allowed = mount(InvitationView, { props: { config: config(), images: {}, event } })
+    await flushPromises()
+    expect(allowed.get('button[aria-pressed]').attributes('aria-label')).toBe('Turn sound off')
+    allowed.unmount()
+    vi.unstubAllGlobals()
   })
 
   it('shows the programme by part of the day, each with its place and map, then its numbered moments', () => {

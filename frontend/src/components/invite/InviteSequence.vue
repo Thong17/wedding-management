@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { InviteOpening } from '@/invite/config'
 import { frameOfStep, lastStep, rewindFrame, rewindFrames, rewindLength, upcomingFrames } from '@/invite/decorPlayback'
-import { frameAt } from '@/invite/frames'
+import { frameAt, frameUrl, keptFrame, loadFrame } from '@/invite/frames'
 import { FrameWindow, LOOP_BUDGET, windowSize, type Picture } from '@/invite/frameWindow'
 import type { InviteLabels } from '@/invite/labels'
 
@@ -90,12 +90,27 @@ function paintNow(force = false) {
     return
   }
   const hit = frames?.nearest(shown)
-  if (!hit || (hit.n === drawn && !force) || !paint(hit.picture)) return
+  if (!hit) {
+    if (drawn < 0 && shown === 0) paintFirst()
+    return
+  }
+  if ((hit.n === drawn && !force) || !paint(hit.picture)) return
   drawn = hit.n
   canvas.value!.dataset.frame = String(hit.n) // which frame shows (for tests and debugging)
   canvas.value!.dataset.decoded = String(frames!.decoded) // how many are kept decoded
 }
 /** A picture "cover" fit into the canvas. */
+/**
+ * The first frame as the loading screen fetched it (a plain picture, already decoded): painted at once, so the
+ * intro never opens on a black screen while its own copy goes through the download queue and is decoded (on a
+ * guest's first visit, for a moment or a few seconds). The frames' own copy replaces it as soon as it is ready.
+ */
+const firstFrame = () => (props.opening.frames_url ? frameUrl(props.opening.frames_url, 0) : null)
+function paintFirst() {
+  const url = firstFrame()
+  const img = url ? keptFrame(url) : undefined
+  if (img?.complete && img.naturalWidth) paint(img)
+}
 function paint(img: Picture): boolean {
   const el = canvas.value
   const ctx = el?.getContext('2d')
@@ -414,6 +429,9 @@ onMounted(() => {
   makeFrames()
   fit()
   loadLoop()
+  // (Already there, from the loading screen, on the guest's page: painted by fit; else once it loads.)
+  const first = firstFrame()
+  if (first) void loadFrame(first).then(() => !disposed && drawn < 0 && !looping && paintNow(true))
   if (typeof ResizeObserver !== 'undefined' && canvas.value) {
     resizes = new ResizeObserver(fit)
     resizes.observe(canvas.value)

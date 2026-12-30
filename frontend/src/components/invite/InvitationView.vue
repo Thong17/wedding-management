@@ -198,14 +198,25 @@ const soundSettings = computed<SoundSettings>(() => {
   }
 })
 const hasSound = computed(() => props.config.audio.music !== 'none' || props.config.audio.open_sound)
+// Whether the browser lets it play: on an iPhone not until a tap (a scroll or a swipe allows no sound), so until then
+// the button shows the sound off, and comes on with the tap. (Always, where there is no audio engine to ask.)
+const audioSupported = typeof window !== 'undefined' && !!(window.AudioContext ?? (window as unknown as { webkitAudioContext?: unknown }).webkitAudioContext)
+const soundPlayable = ref(!audioSupported)
+const soundShownOn = computed(() => soundOn.value && soundPlayable.value)
 let sound: InviteAudio | null = null
-function soundEngine(): InviteAudio {
-  sound ??= new InviteAudio(soundSettings.value, !soundOn.value)
-  sound.unlock()
+function soundEngine(onlyAsk = false): InviteAudio {
+  sound ??= new InviteAudio(soundSettings.value, !soundOn.value, (playable) => (soundPlayable.value = playable))
+  sound.unlock(onlyAsk)
   return sound
 }
 watch(soundSettings, (settings) => sound?.update(settings), { deep: true })
 function toggleSound() {
+  if (soundOn.value && !soundPlayable.value) {
+    // Shown off only because the browser held it back: this tap lets it play (it comes on), not off.
+    const engine = soundEngine()
+    if (phase.value === 'open') engine.startMusic()
+    return
+  }
   soundOn.value = !soundOn.value
   saveSoundPreference(soundOn.value)
   const engine = soundEngine()
@@ -213,6 +224,18 @@ function toggleSound() {
   if (soundOn.value && phase.value === 'open') engine.startMusic()
 }
 onBeforeUnmount(() => sound?.dispose())
+// Asked at once whether it may play: where the guest allows the site sound (Safari's Auto-Play setting for the
+// website, Chrome's Sound) it does, and the button shows it on without a tap; elsewhere the first tap anywhere does.
+onMounted(() => hasSound.value && soundEngine(true))
+/**
+ * The end of any touch, a click or a key, before the invitation is open: the sound gets ready there. The music
+ * starts as the intro ends, and with a scroll intro that comes from a scroll, where browsers allow no sound to
+ * start: ready from a touch before, it plays then. (Android allows it at the end of a swipe; an iPhone only at a
+ * tap, so there the button shows the sound off until one.)
+ */
+function primeSound() {
+  if (hasSound.value && phase.value !== 'open') soundEngine()
+}
 
 const fontsReady = ref(false)
 watch(
@@ -669,12 +692,14 @@ onMounted(() => {
   root.value?.addEventListener('touchstart', onTouchStart, { passive: true })
   root.value?.addEventListener('touchmove', onTouchMove, { passive: false })
   root.value?.addEventListener('touchend', onTouchEnd, { passive: true })
+  for (const type of ['touchend', 'click', 'keydown'] as const) root.value?.addEventListener(type, primeSound, { passive: true })
 })
 onBeforeUnmount(() => {
   root.value?.removeEventListener('wheel', onWheel)
   root.value?.removeEventListener('touchstart', onTouchStart)
   root.value?.removeEventListener('touchmove', onTouchMove)
   root.value?.removeEventListener('touchend', onTouchEnd)
+  for (const type of ['touchend', 'click', 'keydown'] as const) root.value?.removeEventListener(type, primeSound)
   stopGlide()
 })
 /** Back to the start at once (the intro, else the cover), to watch it again. */
@@ -833,14 +858,14 @@ defineExpose({ replay, close, phase, language })
         v-if="hasSound"
         type="button"
         class="control"
-        :aria-label="soundOn ? labels.soundOff : labels.soundOn"
-        :aria-pressed="soundOn"
-        :title="soundOn ? labels.soundOff : labels.soundOn"
+        :aria-label="soundShownOn ? labels.soundOff : labels.soundOn"
+        :aria-pressed="soundShownOn"
+        :title="soundShownOn ? labels.soundOff : labels.soundOn"
         @click="toggleSound"
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 9h4l5-4v14l-5-4H4z" />
-          <template v-if="soundOn"><path d="M16.5 8.5a5 5 0 0 1 0 7" /><path d="M19 6a8.5 8.5 0 0 1 0 12" /></template>
+          <template v-if="soundShownOn"><path d="M16.5 8.5a5 5 0 0 1 0 7" /><path d="M19 6a8.5 8.5 0 0 1 0 12" /></template>
           <path v-else d="M17 9l5 6M22 9l-5 6" />
         </svg>
       </button>

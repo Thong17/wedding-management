@@ -311,5 +311,15 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.particles { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.particles {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  /* A layer of its own: on an iPhone a see-through card blurring what is behind it (backdrop-filter, the end scene)
+     otherwise kept showing the particles as they were under it, moving only when a touch redrew the page. */
+  transform: translateZ(0);
+  will-change: transform;
+}
 </style>
