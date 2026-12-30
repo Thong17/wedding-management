@@ -743,7 +743,7 @@ defineExpose({ replay, close, phase, language })
       `frames-${config.design.ornate_style}-${config.design.ornate_variant}`,
       `frames-tone-${tone}`,
       ...customLook.classes,
-      { 'fonts-ready': fontsReady, 'on-scene': !!intro, 'cover-first': coverFirst },
+      { 'fonts-ready': fontsReady, 'on-scene': !!intro, 'cover-first': coverFirst, 'fit-stretch': intro?.fit === 'stretch' },
     ]"
     :style="{
       '--paper': config.design.background,
@@ -946,6 +946,9 @@ defineExpose({ replay, close, phase, language })
 .scene { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
 .scene-front { z-index: 2; }
 .scene-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* The animation stretched to the screen (fit "stretch"): its end scene's background and overlay too, picture or
+   frames (an animated layer's canvas is drawn at its frames' size, fitted here). The side decorations keep their shape. */
+.fit-stretch .scene-bg { object-fit: fill; }
 /* The cover's decoration over the open invitation: like the cover (z-index 5), after it, so above it as it
    opens; under the intro's frames, the particles in front and the controls. */
 .cover-decor-front { position: absolute; inset: 0; z-index: 5; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }

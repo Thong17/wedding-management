@@ -38,7 +38,7 @@ const router = useRouter()
 const style = ref<ApiOpening | null>(null)
 const loading = ref(false)
 const loadError = ref<string | null>(null)
-const form = ref({ name: '', playback: 'scroll' as 'scroll' | 'autoplay', fps: 30, scroll_screens: 3, active: true })
+const form = ref({ name: '', playback: 'scroll' as 'scroll' | 'autoplay', fit: 'cover' as 'cover' | 'stretch', fps: 30, scroll_screens: 3, active: true })
 const savedForm = ref('')
 const fieldErrors = ref<Record<string, string>>({})
 const saving = ref(false)
@@ -46,7 +46,7 @@ const saving = ref(false)
 function take(s: ApiOpening, resetForm = false) {
   style.value = s
   if (resetForm) {
-    form.value = { name: s.name, playback: s.playback, fps: s.fps, scroll_screens: s.scroll_screens, active: s.active }
+    form.value = { name: s.name, playback: s.playback, fit: s.fit ?? 'cover', fps: s.fps, scroll_screens: s.scroll_screens, active: s.active }
     savedForm.value = JSON.stringify(form.value)
   }
 }
@@ -65,7 +65,11 @@ const playbackOptions = computed(() => [
   { value: 'scroll', label: t('openings.playbackScroll') },
   { value: 'autoplay', label: t('openings.playbackAutoplay') },
 ])
-const settings = () => ({ name: form.value.name.trim(), playback: form.value.playback, fps: form.value.fps, scroll_screens: form.value.scroll_screens })
+const fitOptions = computed(() => [
+  { value: 'cover', label: t('openings.fitCover') },
+  { value: 'stretch', label: t('openings.fitStretch') },
+])
+const settings = () => ({ name: form.value.name.trim(), playback: form.value.playback, fit: form.value.fit, fps: form.value.fps, scroll_screens: form.value.scroll_screens })
 
 async function save() {
   if (!style.value) return
@@ -442,7 +446,7 @@ function chooseScreen(screen: OpeningScreen) {
 const previewKey = ref(0)
 const replay = () => previewKey.value++
 // A change of playback starts the preview again (it plays differently).
-watch(() => [form.value.playback, form.value.scroll_screens, form.value.fps], replay)
+watch(() => [form.value.playback, form.value.fit, form.value.scroll_screens, form.value.fps], replay)
 const previewConfig = computed(() => {
   const config = fillDefaults(null)
   if (style.value) {
@@ -461,7 +465,7 @@ const previewConfig = computed(() => {
   return config
 })
 const previewOpenings = computed(() =>
-  style.value ? { [String(style.value.id)]: { ...style.value, playback: form.value.playback, fps: form.value.fps, scroll_screens: form.value.scroll_screens } } : {},
+  style.value ? { [String(style.value.id)]: { ...style.value, playback: form.value.playback, fit: form.value.fit, fps: form.value.fps, scroll_screens: form.value.scroll_screens } } : {},
 )
 const sampleGuest = { en: 'Mr. Chan', km: 'លោក ចាន់' }
 useOwnCrumb()
@@ -479,7 +483,7 @@ watch(
     done.clear()
     progress.value = null
     if (id === 'new') {
-      form.value = { name: '', playback: 'scroll', fps: 30, scroll_screens: 3, active: true }
+      form.value = { name: '', playback: 'scroll', fit: 'cover', fps: 30, scroll_screens: 3, active: true }
       return
     }
     loading.value = true
@@ -535,6 +539,8 @@ watch(
                 <input v-model.number="form.scroll_screens" type="range" min="1" max="6" step="1" class="slider" />
               </label>
               <p class="muted small">{{ form.playback === 'scroll' ? t('openings.scrollHint') : t('openings.autoplayHint') }}</p>
+              <label>{{ t('openings.fit') }} <AppSelect v-model="form.fit" :options="fitOptions" /></label>
+              <p class="muted small">{{ t('openings.fitHint') }}</p>
               <label v-if="style?.status === 'ready'" class="check"><input v-model="form.active" type="checkbox" />{{ t('openings.offered') }}</label>
               <p v-if="style && style.status !== 'ready' && dirty" class="muted small">{{ t('openings.savedOnFinish') }}</p>
             </div>

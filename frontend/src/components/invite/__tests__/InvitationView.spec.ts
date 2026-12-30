@@ -474,6 +474,19 @@ describe('InvitationView', () => {
     }
   })
 
+  it('stretches the end scene to the screen when its animation says so, else fills and crops as before', () => {
+    const c = config()
+    c.animation.intro = 7
+    const opening = (fit?: 'cover' | 'stretch') => ({
+      id: 7, name: 'Curtain', playback: 'scroll' as const, fps: 30, scroll_screens: 3, frame_count: 2, width: 720, height: 1560,
+      frames_url: '/media/openings/x/f{n}.webp', background: '/media/bg.webp', left: null, right: null, ...(fit ? { fit } : {}),
+    })
+    const root = (fit?: 'cover' | 'stretch') => mount(InvitationView, { props: { config: c, images: {}, event, openings: { 7: opening(fit) } } })
+    expect(root('stretch').classes()).toContain('fit-stretch')
+    expect(root('cover').classes()).not.toContain('fit-stretch')
+    expect(root().classes()).not.toContain('fit-stretch') // (an older copy, without it)
+  })
+
   it("draws the intro's overlay in front of the words, or behind them when its screen's version says so", () => {
     const c = config()
     c.animation.intro = 7

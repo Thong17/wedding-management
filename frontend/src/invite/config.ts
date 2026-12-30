@@ -381,6 +381,9 @@ export interface InviteOpening {
   name: string
   /** scroll: the guest's scrolling moves through the frames (both ways); autoplay: a tap plays them at `fps`. */
   playback: 'scroll' | 'autoplay'
+  /** On a screen of another shape than its frames: filling it and cropping (cover, also when missing), or stretched
+   * to its corners (stretch). The frames, the idle loop and the end scene's background and overlay, every version. */
+  fit?: 'cover' | 'stretch'
   fps: number
   /** Scroll: how many screen heights of scrolling play the whole sequence. */
   scroll_screens: number

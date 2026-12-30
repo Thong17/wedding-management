@@ -254,6 +254,7 @@ export type ApiOpening = InviteOpening & {
 export interface OpeningInput {
   name?: string
   playback?: 'scroll' | 'autoplay'
+  fit?: 'cover' | 'stretch'
   fps?: number
   scroll_screens?: number
   frame_count?: number

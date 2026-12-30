@@ -8,7 +8,8 @@ import type { InviteLabels } from '@/invite/labels'
 
 /**
  * A library opening animation (InviteOpening) in place of the drawn cover: its frames on a canvas, filling the
- * invitation's frame ("cover" fit, as a video would).
+ * invitation's frame: filling it and cropping ("cover", as a video would), or stretched to its corners when the
+ * animation says so (fit: "stretch", so a screen of another shape loses nothing).
  *
  * - scroll: the guest's scrolling (or swiping) moves through the frames, forward and back; reaching the last
  *   frame opens the invitation (`open`, then `done` once the frames fade into the end scene behind).
@@ -99,7 +100,6 @@ function paintNow(force = false) {
   canvas.value!.dataset.frame = String(hit.n) // which frame shows (for tests and debugging)
   canvas.value!.dataset.decoded = String(frames!.decoded) // how many are kept decoded
 }
-/** A picture "cover" fit into the canvas. */
 /**
  * The first frame as the loading screen fetched it (a plain picture, already decoded): painted at once, so the
  * intro never opens on a black screen while its own copy goes through the download queue and is decoded (on a
@@ -111,11 +111,16 @@ function paintFirst() {
   const img = url ? keptFrame(url) : undefined
   if (img?.complete && img.naturalWidth) paint(img)
 }
+/** A picture fit into the canvas: "cover", or stretched to it (fit: "stretch"). */
 function paint(img: Picture): boolean {
   const el = canvas.value
   const ctx = el?.getContext('2d')
   const [width, height] = 'naturalWidth' in img ? [img.naturalWidth, img.naturalHeight] : [img.width, img.height]
   if (!el || !ctx || !width) return false
+  if (props.opening.fit === 'stretch') {
+    ctx.drawImage(img, 0, 0, el.width, el.height)
+    return true
+  }
   const scale = Math.max(el.width / width, el.height / height)
   const w = width * scale
   const h = height * scale

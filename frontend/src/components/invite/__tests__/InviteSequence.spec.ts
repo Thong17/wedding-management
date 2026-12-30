@@ -180,6 +180,25 @@ describe('InviteSequence versions', () => {
   })
 })
 
+describe('InviteSequence fit', () => {
+  // The canvas: 1 × 800 here (jsdom lays out no width); the frames 9 × 16.
+  const placed = async (extra: Partial<InviteOpening>) => {
+    const calls: number[][] = []
+    HTMLCanvasElement.prototype.getContext = (() => ({ drawImage: (_img: unknown, ...at: number[]) => calls.push(at), clearRect() {} })) as never
+    const { wrapper } = await mountWith(opening(extra))
+    wrapper.unmount()
+    return calls.at(-1)
+  }
+
+  it('fills the canvas and crops what is past its shape, as before', async () => {
+    expect(await placed({})).toEqual([-224.5, 0, 450, 800]) // 50× (its height), centred
+  })
+
+  it('stretches the frames to its corners when the animation says so', async () => {
+    expect(await placed({ fit: 'stretch' })).toEqual([0, 0, 1, 800])
+  })
+})
+
 describe('InviteSequence first frame', () => {
   it('shows the first frame the loading screen fetched at once, not a black canvas, until its own copy is ready', () => {
     preloaded.add('/f0.webp')
