@@ -561,6 +561,15 @@ const coverTitleFont = computed({
   },
 })
 // The cover heading's size in the cover's language (design.cover_title_size_km / _en).
+// The names' and the guest name's sizes on the cover, in the cover's language (each has its own).
+const coverNamesSize = computed({
+  get: () => draft.value.design[`cover_names_size_${coverLang.value}`],
+  set: (n: number) => (draft.value.design[`cover_names_size_${coverLang.value}`] = n),
+})
+const guestNameSize = computed({
+  get: () => draft.value.animation[`cover_guest_name_size_${coverLang.value}`],
+  set: (n: number) => (draft.value.animation[`cover_guest_name_size_${coverLang.value}`] = n),
+})
 const coverTitleSize = computed({
   get: () => (coverLang.value === 'km' ? draft.value.design.cover_title_size_km : draft.value.design.cover_title_size_en),
   set: (n: number) => {
@@ -784,8 +793,8 @@ function replaySide() {
                   <input v-model.number="coverTitleSize" type="range" min="60" max="160" step="5" class="volume" />
                 </label>
                 <label v-if="!draft.animation.cover_guest">
-                  {{ t('invite.coverNamesSize', { n: draft.design.cover_names_size }) }}
-                  <input v-model.number="draft.design.cover_names_size" type="range" min="60" max="160" step="5" class="volume" />
+                  {{ t('invite.coverNamesSize', { n: coverNamesSize }) }}
+                  <input v-model.number="coverNamesSize" type="range" min="60" max="160" step="5" class="volume" />
                 </label>
                 <template v-if="draft.animation.cover_guest">
                   <InviteImagePicker
@@ -813,12 +822,12 @@ function replaySide() {
                     <input v-model.number="coverTitleSize" type="range" min="60" max="160" step="5" class="volume" />
                   </label>
                   <label>
-                    {{ t('invite.coverNamesSize', { n: draft.design.cover_names_size }) }}
-                    <input v-model.number="draft.design.cover_names_size" type="range" min="60" max="160" step="5" class="volume" />
+                    {{ t('invite.coverNamesSize', { n: coverNamesSize }) }}
+                    <input v-model.number="coverNamesSize" type="range" min="60" max="160" step="5" class="volume" />
                   </label>
                   <label>
-                    {{ t('invite.guestNameSize', { n: draft.animation.cover_guest_name_size }) }}
-                    <input v-model.number="draft.animation.cover_guest_name_size" type="range" min="50" max="160" step="5" class="volume" />
+                    {{ t('invite.guestNameSize', { n: guestNameSize }) }}
+                    <input v-model.number="guestNameSize" type="range" min="50" max="160" step="5" class="volume" />
                   </label>
                   <p class="muted small">{{ t('invite.guestCardHint') }}</p>
                 </template>

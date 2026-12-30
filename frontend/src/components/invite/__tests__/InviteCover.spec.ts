@@ -43,6 +43,20 @@ describe('InviteCover', () => {
     expect(own).toContain('font-family:')
   })
 
+  it("sizes the guest's name in the language shown", () => {
+    const config = defaultConfig()
+    config.animation = { ...config.animation, cover_guest: true, cover_guest_name_size_km: 150, cover_guest_name_size_en: 60 }
+    const scale = (language: 'km' | 'en') =>
+      mount(InviteCover, {
+        props: {
+          config, names: { partner1: 'Sokha', partner2: 'Dara', language }, guestName: { km: 'Vanna', en: 'Vanna' }, images: {},
+          labels: inviteLabels(language, 'classic'), namesFont: 'serif', fontsReady: true, mode: 'idle' as const,
+        },
+      }).get('.guest').attributes('style')
+    expect(scale('km')).toContain('--guest-scale: 1.5')
+    expect(scale('en')).toContain('--guest-scale: 0.6')
+  })
+
   it('with style "None", has no cover of its own and comes and goes as the fade does; else as before', () => {
     const blended = (style: 'envelope' | 'gatefold') =>
       mount(InviteCover, {

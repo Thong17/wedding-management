@@ -136,7 +136,7 @@ const cardStyle = computed(() => {
   }
 })
 // The guest's name size, apart from the card's (both copies of the guest lines, so the gatefold seal stays put).
-const guestStyle = computed(() => ({ '--guest-scale': anim.value.cover_guest_name_size / 100 }))
+const guestStyle = computed(() => ({ '--guest-scale': (lang.value === 'km' ? anim.value.cover_guest_name_size_km : anim.value.cover_guest_name_size_en) / 100 }))
 const guestFit = computed(() => Math.max(0.55, Math.min(1, 16 / guestLine.value.length)))
 const emblemImage = computed(() => (anim.value.emblem_image != null ? props.images[String(anim.value.emblem_image)] : null))
 const ink = computed(() => contrastOn(anim.value.cover_color))
