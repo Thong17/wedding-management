@@ -265,6 +265,10 @@ SCHEMA = {
         # The names on the closed cover, the same way; designs from before it had one setting for both, so a
         # design without it takes names_size (see clean_config).
         "cover_names_size": (100, _number(60, 160)),
+        # Per language since 1.4.8, as the heading's: a design without them takes cover_names_size in both (see
+        # clean_config). cover_names_size is kept as it was, for going back to an older release.
+        "cover_names_size_km": (100, _number(60, 160)),
+        "cover_names_size_en": (100, _number(60, 160)),
         # The cover's heading, per language like its words: its size (a percentage of its usual size; Khmer is
         # drawn larger) and its font ("default": as before, in spaced capitals; or a font pairing's names font).
         "cover_title_size_km": (100, _number(60, 160)),
@@ -313,6 +317,10 @@ SCHEMA = {
         "enabled": (True, _bool),
         "style": ("gatefold", _choice(OPENING_STYLES)),
         "cover_color": ("#6e1423", _color),
+        # The cover's own accent colour (emblem, "&", border and ornaments, the description's line; "" for
+        # Appearance's accent) and text colour ("" for cream or dark, whichever reads on cover_color).
+        "cover_accent": ("", _optional_color),
+        "cover_text_color": ("", _optional_color),
         "emblem": ("monogram", _choice(EMBLEMS)),
         "particles": (True, _bool),
         # Their shapes (PARTICLE_STYLES, mixed; none: the usual), colour ("" for the default: gold on the cover,
@@ -339,6 +347,10 @@ SCHEMA = {
         # The guest's name: its size in % (with or without a card, apart from the card's size), and on a card
         # how far it moves up (minus) or down, in % of the card's height.
         "cover_guest_name_size": (100, _number(50, 160)),
+        # Per language since 1.4.8: a design without them takes cover_guest_name_size in both (see clean_config),
+        # which is kept as it was, for going back to an older release.
+        "cover_guest_name_size_km": (100, _number(50, 160)),
+        "cover_guest_name_size_en": (100, _number(50, 160)),
         "cover_guest_name_y": (0, _number(-30, 30)),
         # The cover locked to one language ("km" or "en"), apart from the opened invitation's
         # (content.language_lock); "" lets guests switch.
@@ -641,6 +653,13 @@ def clean_config(data, files, event=None, bank_qr_ids=frozenset(), legacy_bank_i
     if "cover_guest_name_size" not in animation and animation.get("cover_guest_card") is not None:
         size = round(config["animation"]["cover_guest_card_size"] / 80 * 100 / 5) * 5
         config["animation"]["cover_guest_name_size"] = min(160, max(50, size))
+    # The names' and the guest name's sizes on the cover used to be one for both languages: an older design keeps
+    # that size in each.
+    for lang in LANGUAGES:
+        if f"cover_names_size_{lang}" not in (data.get("design") or {}):
+            config["design"][f"cover_names_size_{lang}"] = config["design"]["cover_names_size"]
+        if f"cover_guest_name_size_{lang}" not in animation:
+            config["animation"][f"cover_guest_name_size_{lang}"] = config["animation"]["cover_guest_name_size"]
 
     text = (data.get("content") or {}).get("text") or {}
     if not isinstance(text, dict):

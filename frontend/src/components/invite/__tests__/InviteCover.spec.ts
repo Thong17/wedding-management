@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import InviteCover from '@/components/invite/InviteCover.vue'
-import { defaultConfig } from '@/invite/config'
+import { contrastOn, defaultConfig } from '@/invite/config'
 import { inviteLabels } from '@/invite/labels'
 
 function cover(animation: Partial<ReturnType<typeof defaultConfig>['animation']> = {}) {
@@ -41,6 +41,35 @@ describe('InviteCover', () => {
     const own = shown('<p>Join us</p>').get('.description').attributes('style')
     expect(own).toContain('--desc-line: 2')
     expect(own).toContain('font-family:')
+  })
+
+  it("takes its own text and accent colours, else cream or dark to suit it and Appearance's accent", () => {
+    const config = defaultConfig()
+    const style = () =>
+      mount(InviteCover, {
+        props: { config, names: { partner1: 'Sokha', partner2: 'Dara' }, images: {}, labels: inviteLabels('en', 'classic'), namesFont: 'serif', fontsReady: true, mode: 'idle' as const },
+      }).get('.cover').attributes('style')
+    config.design = { ...config.design, accent: '#c9a24a' }
+    config.animation = { ...config.animation, cover_color: '#6e1423' }
+    expect(style()).toContain(`--ink: ${contrastOn('#6e1423')}`)
+    expect(style()).toContain('--gold: #c9a24a')
+    config.animation = { ...config.animation, cover_text_color: '#123456', cover_accent: '#1f6f5c' }
+    expect(style()).toContain('--ink: #123456')
+    expect(style()).toContain('--gold: #1f6f5c')
+  })
+
+  it("sizes the guest's name in the language shown", () => {
+    const config = defaultConfig()
+    config.animation = { ...config.animation, cover_guest: true, cover_guest_name_size_km: 150, cover_guest_name_size_en: 60 }
+    const scale = (language: 'km' | 'en') =>
+      mount(InviteCover, {
+        props: {
+          config, names: { partner1: 'Sokha', partner2: 'Dara', language }, guestName: { km: 'Vanna', en: 'Vanna' }, images: {},
+          labels: inviteLabels(language, 'classic'), namesFont: 'serif', fontsReady: true, mode: 'idle' as const,
+        },
+      }).get('.guest').attributes('style')
+    expect(scale('km')).toContain('--guest-scale: 1.5')
+    expect(scale('en')).toContain('--guest-scale: 0.6')
   })
 
   it('with style "None", has no cover of its own and comes and goes as the fade does; else as before', () => {

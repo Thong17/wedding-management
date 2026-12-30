@@ -9,6 +9,18 @@ describe('invite config', () => {
     expect(withDefaults({}).design.cover_names_size).toBe(100)
   })
 
+  it('sizes the cover names and the guest name per language, an older design keeping its one size in both', () => {
+    const own = withDefaults({ design: { cover_names_size_km: 130, cover_names_size_en: 80 }, animation: { cover_guest_name_size_km: 150, cover_guest_name_size_en: 60 } } as never)
+    expect(own.design).toMatchObject({ cover_names_size_km: 130, cover_names_size_en: 80 })
+    expect(own.animation).toMatchObject({ cover_guest_name_size_km: 150, cover_guest_name_size_en: 60 })
+    const older = withDefaults({ design: { cover_names_size: 90 }, animation: { cover_guest_name_size: 120 } } as never)
+    expect(older.design).toMatchObject({ cover_names_size: 90, cover_names_size_km: 90, cover_names_size_en: 90 })
+    expect(older.animation).toMatchObject({ cover_guest_name_size: 120, cover_guest_name_size_km: 120, cover_guest_name_size_en: 120 })
+    const oldest = withDefaults({ design: { names_size: 130 }, animation: { cover_guest_card: 4, cover_guest_card_size: 60 } } as never)
+    expect(oldest.design).toMatchObject({ cover_names_size_km: 130, cover_names_size_en: 130 })
+    expect(oldest.animation).toMatchObject({ cover_guest_name_size_km: 75, cover_guest_name_size_en: 75 })
+  })
+
   it('keeps the usual space at the top and bottom of the invitation in older designs', () => {
     expect(withDefaults({}).design).toMatchObject({ space_top_px: null, space_bottom: 100 })
     expect(withDefaults({ design: { space_top_px: 100, space_bottom: 250 } } as never).design).toMatchObject({ space_top_px: 100, space_bottom: 250 })

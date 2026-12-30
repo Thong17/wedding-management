@@ -221,6 +221,9 @@ export interface InviteConfig {
     names_size: number
     /** The names on the closed cover, the same way; older designs (one setting for both) take names_size. */
     cover_names_size: number
+    /** The names on the cover per language (60–160); older designs take cover_names_size, kept for an older release. */
+    cover_names_size_km: number
+    cover_names_size_en: number
     /** The cover's heading, per language like its words: its size (60–160, % of its usual size) and its font. */
     cover_title_size_km: number
     cover_title_size_en: number
@@ -274,6 +277,10 @@ export interface InviteConfig {
     /** The intro animation from the library (an id), played before the cover (or the invitation), or null. */
     intro: number | null
     cover_color: string
+    /** The cover's own accent colour ("" for Appearance's accent) and text colour ("" for cream or dark, whichever
+     * reads on cover_color). */
+    cover_accent: string
+    cover_text_color: string
     emblem: Emblem
     particles: boolean
     /** The particles' shapes, mixed (none: the usual sparks, or confetti with the Gala frames). */
@@ -301,6 +308,9 @@ export interface InviteConfig {
     cover_guest_card_size: number
     /** The guest's name size in % (50–160), with or without a card, apart from the card's size. */
     cover_guest_name_size: number
+    /** The guest's name size per language (50–160); older designs take cover_guest_name_size, kept for an older release. */
+    cover_guest_name_size_km: number
+    cover_guest_name_size_en: number
     /** On a card: how far the name moves up (minus) or down, in % of the card's height (−30–30). */
     cover_guest_name_y: number
     /** The cover locked to one language, apart from the opened invitation's (content.language_lock); "": guests
@@ -484,6 +494,8 @@ export function defaultConfig(): InviteConfig {
       custom_divider: null,
       names_size: 100,
       cover_names_size: 100,
+      cover_names_size_km: 100,
+      cover_names_size_en: 100,
       cover_title_size_km: 100,
       cover_title_size_en: 100,
       cover_title_font_km: 'default',
@@ -520,6 +532,8 @@ export function defaultConfig(): InviteConfig {
       intro: null,
       cover_decor: null,
       cover_color: '#6e1423',
+      cover_accent: '',
+      cover_text_color: '',
       emblem: 'monogram',
       particles: true,
       particle_styles: [],
@@ -535,6 +549,8 @@ export function defaultConfig(): InviteConfig {
       cover_guest_card_tone: 'original',
       cover_guest_card_size: 80,
       cover_guest_name_size: 100,
+      cover_guest_name_size_km: 100,
+      cover_guest_name_size_en: 100,
       cover_guest_name_y: 0,
       cover_language_lock: '',
       cover_border: true,
@@ -633,6 +649,10 @@ export function withDefaults(config: (Partial<Omit<InviteConfig, 'content'>> & {
   // programme, and keeping them would only make an unchanged design look edited.
   const words = (given?: Partial<InviteText>): InviteText =>
     Object.fromEntries(TEXT_KEYS.map((k) => [k, typeof given?.[k] === 'string' ? given[k] : ''])) as InviteText
+  // The names' and the guest name's sizes on the cover used to be one for both languages: an older design keeps
+  // that size in each (as the server does).
+  const coverNames = config.design?.cover_names_size ?? config.design?.names_size ?? base.design.cover_names_size
+  const guestName = guestNameSize(config.animation)
   return {
     ...base,
     ...config,
@@ -641,7 +661,9 @@ export function withDefaults(config: (Partial<Omit<InviteConfig, 'content'>> & {
       ...base.design,
       ...config.design,
       // One names size used to cover both the card and the cover: an older design keeps its cover names as they were.
-      cover_names_size: config.design?.cover_names_size ?? config.design?.names_size ?? base.design.cover_names_size,
+      cover_names_size: coverNames,
+      cover_names_size_km: config.design?.cover_names_size_km ?? coverNames,
+      cover_names_size_en: config.design?.cover_names_size_en ?? coverNames,
       ornate_frames: ornateFrames(config),
     },
     content: {
@@ -660,7 +682,9 @@ export function withDefaults(config: (Partial<Omit<InviteConfig, 'content'>> & {
     animation: introFromSequence({
       ...base.animation,
       ...config.animation,
-      cover_guest_name_size: guestNameSize(config.animation),
+      cover_guest_name_size: guestName,
+      cover_guest_name_size_km: config.animation?.cover_guest_name_size_km ?? guestName,
+      cover_guest_name_size_en: config.animation?.cover_guest_name_size_en ?? guestName,
       // The cover's frame and shade used to be over every cover picture: an older design keeps them.
       cover_frame: config.animation?.cover_frame ?? true,
     }),

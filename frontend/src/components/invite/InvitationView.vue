@@ -750,7 +750,7 @@ defineExpose({ replay, close, phase, language })
       '--ink': config.design.text_color,
       '--gold': config.design.accent,
       '--names-scale': config.design.names_size / 100,
-      '--cover-names-scale': config.design.cover_names_size / 100,
+      '--cover-names-scale': (coverLanguage === 'km' ? config.design.cover_names_size_km : config.design.cover_names_size_en) / 100,
       '--scene-card-blur': `${config.animation.card_blur ?? 6}px`,
       '--scene-card-color': config.animation.card_color || config.design.background,
       '--scene-card-opacity': `${config.animation.card_opacity ?? 12}%`,
