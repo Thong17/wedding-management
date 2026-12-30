@@ -317,6 +317,10 @@ SCHEMA = {
         "enabled": (True, _bool),
         "style": ("gatefold", _choice(OPENING_STYLES)),
         "cover_color": ("#6e1423", _color),
+        # The cover's own accent colour (emblem, "&", border and ornaments, the description's line; "" for
+        # Appearance's accent) and text colour ("" for cream or dark, whichever reads on cover_color).
+        "cover_accent": ("", _optional_color),
+        "cover_text_color": ("", _optional_color),
         "emblem": ("monogram", _choice(EMBLEMS)),
         "particles": (True, _bool),
         # Their shapes (PARTICLE_STYLES, mixed; none: the usual), colour ("" for the default: gold on the cover,

@@ -517,6 +517,15 @@ const particleColorShown = computed({
   set: (value: string) => (draft.value.animation.particle_color = value),
 })
 // The end-scene card's colour shown in the picker: the organizer's, else the invitation's background colour.
+// The cover's own accent and text colours, shown as what the cover uses while left at the default.
+const coverAccentShown = computed({
+  get: () => draft.value.animation.cover_accent || draft.value.design.accent,
+  set: (value: string) => (draft.value.animation.cover_accent = value),
+})
+const coverTextShown = computed({
+  get: () => draft.value.animation.cover_text_color || contrastOn(draft.value.animation.cover_color),
+  set: (value: string) => (draft.value.animation.cover_text_color = value),
+})
 const cardColorShown = computed({
   get: () => draft.value.animation.card_color || draft.value.design.background,
   set: (value: string) => (draft.value.animation.card_color = value),
@@ -749,8 +758,8 @@ function replaySide() {
                   <CoverTextEditor
                     v-model="coverWords.cover_description"
                     v-model:size="draft.animation[coverDescKey('px')]"
-                    :ink="contrastOn(draft.animation.cover_color)"
-                    :gold="draft.design.accent"
+                    :ink="coverTextShown"
+                    :gold="coverAccentShown"
                     :placeholder="t('invite.coverDescriptionPlaceholder')"
                   >
                     <div class="desc-tools">
@@ -785,6 +794,24 @@ function replaySide() {
                   {{ t('invite.coverColor') }}
                   <span class="row"><input v-model="draft.animation.cover_color" type="color" /><input v-model.lazy="draft.animation.cover_color" class="hex" maxlength="7" /></span>
                 </label>
+                <!-- The cover's own text and accent colours, apart from Appearance's (Default: as before). -->
+                <label class="color">
+                  {{ t('invite.coverTextColor') }}
+                  <span class="row">
+                    <input v-model="coverTextShown" type="color" />
+                    <input v-model.lazy="coverTextShown" class="hex" maxlength="7" />
+                    <button v-if="draft.animation.cover_text_color" type="button" class="btn-small" @click="draft.animation.cover_text_color = ''">{{ t('invite.particleColorDefault') }}</button>
+                  </span>
+                </label>
+                <label class="color">
+                  {{ t('invite.coverAccent') }}
+                  <span class="row">
+                    <input v-model="coverAccentShown" type="color" />
+                    <input v-model.lazy="coverAccentShown" class="hex" maxlength="7" />
+                    <button v-if="draft.animation.cover_accent" type="button" class="btn-small" @click="draft.animation.cover_accent = ''">{{ t('invite.particleColorDefault') }}</button>
+                  </span>
+                </label>
+                <p class="muted small">{{ t('invite.coverColorsHint') }}</p>
                 <label class="check"><input v-model="draft.animation.cover_guest" type="checkbox" />{{ t('invite.coverGuest') }}</label>
                 <p v-if="draft.animation.cover_guest" class="muted small">{{ t('invite.coverGuestHint') }}</p>
                 <!-- The heading's size (in the cover's language), then the names': just above the guest name's (below, with the guest lines shown). -->

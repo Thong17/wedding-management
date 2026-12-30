@@ -139,7 +139,9 @@ const cardStyle = computed(() => {
 const guestStyle = computed(() => ({ '--guest-scale': (lang.value === 'km' ? anim.value.cover_guest_name_size_km : anim.value.cover_guest_name_size_en) / 100 }))
 const guestFit = computed(() => Math.max(0.55, Math.min(1, 16 / guestLine.value.length)))
 const emblemImage = computed(() => (anim.value.emblem_image != null ? props.images[String(anim.value.emblem_image)] : null))
-const ink = computed(() => contrastOn(anim.value.cover_color))
+// The cover's text and accent colours: its own, else cream or dark to suit its colour, and Appearance's accent.
+const ink = computed(() => anim.value.cover_text_color || contrastOn(anim.value.cover_color))
+const gold = computed(() => anim.value.cover_accent || props.config.design.accent)
 const pair = computed(() => initials(props.names, props.config.template))
 // A birthday's or party's second line is a milestone ("1st birthday") or subtitle: smaller, without the "&".
 const birthday = computed(() => props.config.template !== 'classic')
@@ -211,7 +213,7 @@ function onKey(e: KeyboardEvent) {
       '--flap-tip': flapTip != null ? `${flapTip}px` : undefined,
       '--cover': anim.cover_color,
       '--ink': ink,
-      '--gold': config.design.accent,
+      '--gold': gold,
       '--title-y': anim[`cover_title_y_${lang}`],
       '--names-y': anim[`cover_names_y_${lang}`],
       '--guest-y': anim[`cover_guest_y_${lang}`],
@@ -247,7 +249,7 @@ function onKey(e: KeyboardEvent) {
               :kind="anim.emblem"
               :initials="pair"
               :image-url="emblemImage"
-              :accent="config.design.accent"
+              :accent="gold"
               :wax="anim.cover_color"
               :names-font="namesFont"
             />
@@ -298,7 +300,7 @@ function onKey(e: KeyboardEvent) {
           :kind="anim.emblem"
           :initials="pair"
           :image-url="emblemImage"
-          :accent="config.design.accent"
+          :accent="gold"
           :wax="anim.cover_color"
           :names-font="namesFont"
         />

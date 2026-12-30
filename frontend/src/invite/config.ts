@@ -277,6 +277,10 @@ export interface InviteConfig {
     /** The intro animation from the library (an id), played before the cover (or the invitation), or null. */
     intro: number | null
     cover_color: string
+    /** The cover's own accent colour ("" for Appearance's accent) and text colour ("" for cream or dark, whichever
+     * reads on cover_color). */
+    cover_accent: string
+    cover_text_color: string
     emblem: Emblem
     particles: boolean
     /** The particles' shapes, mixed (none: the usual sparks, or confetti with the Gala frames). */
@@ -528,6 +532,8 @@ export function defaultConfig(): InviteConfig {
       intro: null,
       cover_decor: null,
       cover_color: '#6e1423',
+      cover_accent: '',
+      cover_text_color: '',
       emblem: 'monogram',
       particles: true,
       particle_styles: [],
