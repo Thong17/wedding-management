@@ -33,16 +33,16 @@ describe('the cover laid out per screen shape', () => {
     const config = defaultConfig()
     const before = JSON.stringify({ ...config.design, ...config.animation, cover_screens: undefined })
     setCoverValue(config, 'desktop', 'km', 'names', 'y', 12.6)
-    setCoverValue(config, 'desktop', 'km', 'desc', 'width', 10)
+    setCoverValue(config, 'desktop', 'km', 'desc', 'width', 2)
     setCoverValue(config, 'phone', 'km', 'title', 'size', 999)
     setCoverValue(config, 'phone', 'km', 'title', 'width', 50) // the heading has no width
-    expect(config.animation.cover_screens).toEqual({ desktop: { km: { names: { y: 13 }, desc: { width: 30 } } }, phone: { km: { title: { size: 160 } } } })
+    expect(config.animation.cover_screens).toEqual({ desktop: { km: { names: { y: 13 }, desc: { width: 5 } } }, phone: { km: { title: { size: 160 } } } })
     expect(JSON.stringify({ ...config.design, ...config.animation, cover_screens: undefined })).toBe(before)
     expect(hasOwnLayout(config, 'desktop', 'km')).toBe(true)
     expect(hasOwnLayout(config, 'desktop', 'km', 'title')).toBe(false)
 
     resetCoverLayout(config, 'desktop', 'km', 'names') // one item
-    expect(config.animation.cover_screens.desktop).toEqual({ km: { desc: { width: 30 } } })
+    expect(config.animation.cover_screens.desktop).toEqual({ km: { desc: { width: 5 } } })
     resetCoverLayout(config, 'desktop', 'km') // the whole screen
     expect(config.animation.cover_screens).toEqual({ phone: { km: { title: { size: 160 } } } })
     resetCoverLayout(config, 'tablet', 'en') // nothing there: nothing changes

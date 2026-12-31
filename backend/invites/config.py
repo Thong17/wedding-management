@@ -211,14 +211,14 @@ def _object(value, field):
 # The cover's layout per screen shape, set by dragging its items in the designer's preview (animation.cover_screens):
 # {screen: {language: {item: {field: number}}}}. A value here takes priority over the cover's own field for that item
 # (cover_title_y_*, cover_names_size_*, ...) on that screen; the fields themselves are left as they are. Each range is
-# its field's; the emblem and the hint's size have no field of their own. Unknown screens, languages, items and fields
+# its field's, but the description can be narrower (down to 5 %); the emblem and the hint's size have no field of their own. Unknown screens, languages, items and fields
 # are dropped.
 COVER_SCREENS = ("phone", "tablet", "desktop")
 COVER_BOXES = {
     "title": {"y": (-50, 50), "size": (60, 160)},
     "names": {"y": (-50, 50), "size": (60, 160)},
     "guest": {"y": (-50, 50), "size": (50, 160)},
-    "desc": {"y": (0, 100), "size": COVER_PX, "width": (30, 100)},
+    "desc": {"y": (0, 100), "size": COVER_PX, "width": (5, 100)},
     "hint": {"y": (-50, 50), "size": (60, 160)},
     "emblem": {"y": (-50, 50), "size": (50, 200)},
 }

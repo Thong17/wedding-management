@@ -10,13 +10,14 @@ import { SCREEN_SHAPES } from './openingScreen'
  * until changed there, and what an older release shows.
  */
 
-/** Each item's fields and their ranges (as the server's COVER_BOXES): the same units as the field it stands for. */
+/** Each item's fields and their ranges (as the server's COVER_BOXES): the same units as the field it stands for (the
+ * description's width down to 5 %, narrower than its field's 30). */
 export const COVER_BOXES: Record<CoverBox, Partial<Record<CoverBoxField, readonly [number, number]>>> = {
   title: { y: [-50, 50], size: [60, 160] },
   emblem: { y: [-50, 50], size: [50, 200] },
   names: { y: [-50, 50], size: [60, 160] },
   guest: { y: [-50, 50], size: [50, 160] },
-  desc: { y: [0, 100], size: [10, 48], width: [30, 100] },
+  desc: { y: [0, 100], size: [10, 48], width: [5, 100] },
   hint: { y: [-50, 50], size: [60, 160] },
 }
 export const COVER_BOX_ORDER: CoverBox[] = ['title', 'emblem', 'names', 'guest', 'desc', 'hint']
