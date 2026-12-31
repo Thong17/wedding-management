@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { contrastOn, initials, openingLanguage, type InviteConfig, type InviteImages, type InviteLanguage, type InviteOrnaments, type InviteText } from '@/invite/config'
+import { contrastOn, initials, openingLanguage, type CoverBox, type CoverBoxField, type InviteConfig, type InviteImages, type InviteLanguage, type InviteOrnaments, type InviteText, type PreviewDevice } from '@/invite/config'
+import { boxValue, COVER_BOX_ORDER, coverLayout, type CoverLayoutChange } from '@/invite/coverLayout'
 import { maskUrl, readDrawing } from '@/invite/customOrnaments'
 import { FONT_PAIRINGS, loadFonts } from '@/invite/fonts'
 import type { InviteLabels } from '@/invite/labels'
@@ -36,8 +37,22 @@ const props = defineProps<{
   /** Opening style "None" (animation.cover_blend, with an intro): no background of its own, its words on the
    * intro's frame; its words alone fade out and in (BLEND_MS). */
   blend?: boolean
+  /** The screen shape it is laid out for (coverLayout.ts; the invitation's own measure): the phone's if not given. */
+  screen?: PreviewDevice
+  /**
+   * The designer's preview: each item is a box that can be selected, moved up or down, scaled and (the description)
+   * made narrower or wider, for this screen and language (emitted as `layout`, and `reset` for one item). With the
+   * box names and the reset button's label. Not on the guest's page.
+   */
+  edit?: { labels: Record<CoverBox | 'reset', string> } | null
 }>()
-const emit = defineEmits<{ open: []; done: []; closed: [] }>()
+const emit = defineEmits<{
+  open: []
+  done: []
+  closed: []
+  layout: [change: CoverLayoutChange]
+  reset: [where: { screen: PreviewDevice; lang: InviteLanguage; box: CoverBox }]
+}>()
 
 const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
 // How long each opening / closing takes (ms), matching the CSS below. The gatefold opens faster than it
@@ -55,6 +70,9 @@ const heading = computed(() => props.names.cover_title || props.labels.invitatio
 // The organizer's description (from the designer's text editor), in the language shown: cleaned again before it is
 // drawn as HTML; none, nothing drawn.
 const description = computed(() => safeCoverText(props.names.cover_description))
+// Each item's place, scale and width on this screen, in this language (its own where set, else the cover's fields).
+const screenShown = computed<PreviewDevice>(() => props.screen ?? 'phone')
+const layout = computed(() => coverLayout(props.config, screenShown.value, lang.value))
 // Its font in the language shown: the cover's usual (none set here), the invitation's text font, or a pairing's names font.
 const descFontChoice = computed(() => (lang.value === 'km' ? anim.value.cover_desc_font_km : anim.value.cover_desc_font_en) ?? 'default')
 const descStyle = computed(() => {
@@ -96,7 +114,7 @@ const headingFont = computed(() => {
   return lang.value === 'en' && pairing.latin ? pairing.latin.names : pairing.names
 })
 const headingStyle = computed(() => ({
-  '--heading-scale': (lang.value === 'km' ? props.config.design.cover_title_size_km : props.config.design.cover_title_size_en) / 100,
+  '--heading-scale': layout.value.title.size / 100,
   fontFamily: headingFont.value,
 }))
 // A font of its own: load it (the public invite also loads it before showing; see load.ts).
@@ -136,7 +154,7 @@ const cardStyle = computed(() => {
   }
 })
 // The guest's name size, apart from the card's (both copies of the guest lines, so the gatefold seal stays put).
-const guestStyle = computed(() => ({ '--guest-scale': (lang.value === 'km' ? anim.value.cover_guest_name_size_km : anim.value.cover_guest_name_size_en) / 100 }))
+const guestStyle = computed(() => ({ '--guest-scale': layout.value.guest.size / 100 }))
 const guestFit = computed(() => Math.max(0.55, Math.min(1, 16 / guestLine.value.length)))
 const emblemImage = computed(() => (anim.value.emblem_image != null ? props.images[String(anim.value.emblem_image)] : null))
 // The cover's text and accent colours: its own, else cream or dark to suit its colour, and Appearance's accent.
@@ -193,8 +211,182 @@ onMounted(() => {
   resizes.observe(root.value)
   root.value.querySelectorAll('.face .center').forEach((el) => resizes!.observe(el))
 })
-watch([style, () => props.fontsReady, names], () => nextTick(measureFlap))
+watch([style, () => props.fontsReady, names, layout], () => nextTick(measureFlap))
 onBeforeUnmount(() => resizes?.disconnect())
+
+/*
+ * The designer's preview (edit): a layer over the cover with a box around each item, measured from the items
+ * themselves (their words, not their full-width lines) every frame while it shows (fonts, pictures and the seal's
+ * breathing change them). Clicking a box selects it; dragging it moves it up or down, its corner scales it, the
+ * description's sides make it narrower or wider. Values in the same units as the cover's own fields.
+ */
+interface EditRect { box: CoverBox; x: number; y: number; w: number; h: number }
+const editing = computed(() => !!props.edit && props.mode === 'idle')
+const selected = ref<CoverBox | null>(null)
+const editRects = ref<EditRect[]>([])
+// The preview's scale undone for the handles and the chip, so they keep their size on screen.
+const editZoom = ref(1)
+const BOX_SELECTOR: Record<CoverBox, string> = {
+  title: '.face .eyebrow',
+  emblem: '.face .seal',
+  names: '.face .names',
+  guest: '.face .guest',
+  desc: '.face .description',
+  hint: ':scope > .hint',
+}
+const PAD = 6
+function measureBoxes() {
+  const cover = root.value
+  if (!cover) return
+  const outer = cover.getBoundingClientRect()
+  // The preview frame is scaled down (InvitePreviewFrame): the layer's own pixels are the cover's.
+  const k = cover.offsetWidth ? outer.width / cover.offsetWidth : 1
+  if (!k) return
+  const zoom = Math.round((1 / k) * 100) / 100
+  if (zoom !== editZoom.value) editZoom.value = zoom
+  const rects: EditRect[] = []
+  for (const box of COVER_BOX_ORDER) {
+    if (box === 'guest' && !anim.value.cover_guest) continue
+    const el = cover.querySelector<HTMLElement>(BOX_SELECTOR[box])
+    if (!el) continue
+    let r: DOMRect
+    if (box === 'emblem' || box === 'desc') r = el.getBoundingClientRect()
+    else {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      r = range.getBoundingClientRect()
+    }
+    if (!r.width && !r.height) continue
+    rects.push({
+      box,
+      x: Math.round((r.left - outer.left) / k) - PAD,
+      y: Math.round((r.top - outer.top) / k) - PAD,
+      w: Math.round(r.width / k) + PAD * 2,
+      h: Math.round(r.height / k) + PAD * 2,
+    })
+  }
+  const same = rects.length === editRects.value.length && rects.every((r, i) => {
+    const o = editRects.value[i]!
+    return o.box === r.box && o.x === r.x && o.y === r.y && o.w === r.w && o.h === r.h
+  })
+  if (!same) editRects.value = rects
+}
+let frame = 0
+function measureLoop() {
+  measureBoxes()
+  frame = requestAnimationFrame(measureLoop)
+}
+
+// The click that ends a drag is not a click (it may land on another box, or beside one, as the box moved).
+let dragged = false
+function change(box: CoverBox, field: CoverBoxField, value: number) {
+  const next = boxValue(box, field, value)
+  if (drag) dragged = true
+  if (next === layout.value[box][field]) return
+  emit('layout', { screen: screenShown.value, lang: lang.value, box, field, value: next })
+}
+type DragKind = 'move' | 'scale' | 'left' | 'right'
+let drag: { box: CoverBox; kind: DragKind; x: number; y: number; start: number; rect: DOMRect; cx: number; cy: number; d0: number } | null = null
+function startDrag(e: PointerEvent, box: CoverBox, kind: DragKind) {
+  if (e.button > 0 || !root.value) return
+  e.preventDefault()
+  selected.value = box
+  const target = (e.currentTarget as HTMLElement).closest<HTMLElement>('.edit-box')
+  const b = target?.getBoundingClientRect()
+  const cx = b ? b.left + b.width / 2 : e.clientX
+  const cy = b ? b.top + b.height / 2 : e.clientY
+  const field: CoverBoxField = kind === 'move' ? 'y' : kind === 'scale' ? 'size' : 'width'
+  drag = {
+    box,
+    kind,
+    x: e.clientX,
+    y: e.clientY,
+    start: layout.value[box][field],
+    rect: root.value.getBoundingClientRect(),
+    cx,
+    cy,
+    d0: Math.max(8, Math.hypot(e.clientX - cx, e.clientY - cy)),
+  }
+  // Kept on the box or handle, so letting go outside the window still ends the drag.
+  try {
+    ;(e.currentTarget as Element).setPointerCapture?.(e.pointerId)
+  } catch {
+    // not this pointer (a synthetic event): the window's listeners below still end it
+  }
+  window.addEventListener('pointermove', onDrag)
+  window.addEventListener('pointerup', endDrag)
+  window.addEventListener('pointercancel', endDrag)
+  window.addEventListener('blur', endDrag)
+}
+function onDrag(e: PointerEvent) {
+  const d = drag
+  if (!d) return
+  if (d.kind === 'move') change(d.box, 'y', d.start + ((e.clientY - d.y) / d.rect.height) * 100)
+  else if (d.kind === 'scale') {
+    const raw = d.start * (Math.hypot(e.clientX - d.cx, e.clientY - d.cy) / d.d0)
+    change(d.box, 'size', d.box === 'desc' ? raw : Math.round(raw / 5) * 5)
+  } else {
+    const dx = (e.clientX - d.x) * (d.kind === 'right' ? 1 : -1)
+    change(d.box, 'width', d.start + ((dx * 2) / d.rect.width) * 100)
+  }
+}
+function endDrag() {
+  if (drag && dragged) setTimeout(() => (dragged = false), 0)
+  else dragged = false
+  drag = null
+  window.removeEventListener('pointermove', onDrag)
+  window.removeEventListener('pointerup', endDrag)
+  window.removeEventListener('pointercancel', endDrag)
+  window.removeEventListener('blur', endDrag)
+}
+watch(
+  editing,
+  (on) => {
+    cancelAnimationFrame(frame)
+    if (on) frame = requestAnimationFrame(measureLoop)
+    else {
+      selected.value = null
+      editRects.value = []
+      endDrag()
+    }
+  },
+  { immediate: true },
+)
+// A click on the cover outside the boxes: lets go of the one selected, else opens the cover as usual.
+function onLayerClick() {
+  if (dragged) return
+  if (selected.value) selected.value = null
+  else emit('open')
+}
+function onEditKey(e: KeyboardEvent) {
+  const box = selected.value
+  if (!editing.value || !box) return
+  const t = e.target as HTMLElement | null
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
+  if (e.key === 'Escape') selected.value = null
+  else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    e.preventDefault()
+    change(box, 'y', layout.value[box].y + (e.key === 'ArrowUp' ? -1 : 1))
+  }
+}
+// A press anywhere outside the cover (the designer's form) lets go of the box, and with it the arrow keys.
+function onPressOutside(e: PointerEvent) {
+  if (selected.value && root.value && !root.value.contains(e.target as Node)) selected.value = null
+}
+function listenEditKeys(on: boolean) {
+  window[on ? 'addEventListener' : 'removeEventListener']('keydown', onEditKey as EventListener)
+  window[on ? 'addEventListener' : 'removeEventListener']('pointerdown', onPressOutside as EventListener, true)
+}
+watch(editing, listenEditKeys, { immediate: true })
+onBeforeUnmount(() => {
+  cancelAnimationFrame(frame)
+  endDrag()
+  listenEditKeys(false)
+})
+const chipValue = (box: CoverBox) => {
+  const l = layout.value[box]
+  return box === 'desc' ? `${l.size}px · ${l.width}%` : `${l.size}%`
+}
 
 function onKey(e: KeyboardEvent) {
   if (e.key === 'Enter' || e.key === ' ') {
@@ -214,13 +406,17 @@ function onKey(e: KeyboardEvent) {
       '--cover': anim.cover_color,
       '--ink': ink,
       '--gold': gold,
-      '--title-y': anim[`cover_title_y_${lang}`],
-      '--names-y': anim[`cover_names_y_${lang}`],
-      '--guest-y': anim[`cover_guest_y_${lang}`],
-      '--hint-y': anim[`cover_hint_y_${lang}`],
-      '--desc-at': anim[`cover_desc_at_${lang}`] ?? 62,
-      '--desc-width': anim[`cover_desc_width_${lang}`] ?? 80,
-      '--desc-px': anim[`cover_desc_px_${lang}`] ?? 15,
+      '--title-y': layout.title.y,
+      '--names-y': layout.names.y,
+      '--guest-y': layout.guest.y,
+      '--hint-y': layout.hint.y,
+      '--desc-at': layout.desc.y,
+      '--desc-width': layout.desc.width,
+      '--desc-px': layout.desc.size,
+      '--cover-names-scale': layout.names.size / 100,
+      '--seal-y': layout.emblem.y,
+      '--seal-scale': layout.emblem.size / 100,
+      '--hint-scale': layout.hint.size / 100,
     }"
     role="button"
     tabindex="0"
@@ -323,6 +519,32 @@ function onKey(e: KeyboardEvent) {
       </div>
     </div>
     <p class="hint" :class="{ ready: fontsReady }">{{ labels.tapToOpen }}</p>
+    <!-- The designer's preview: a box around each item, to select, move, scale and (the description) resize it. -->
+    <!-- Touches stay here: the invitation's own swipes (open, back to the intro) would take a box's drag. -->
+    <div v-if="editing" class="edit-layer" :style="{ '--edit-zoom': editZoom }" @click.stop="onLayerClick" @touchstart.stop @touchmove.stop @touchend.stop>
+      <div
+        v-for="r in editRects"
+        :key="r.box"
+        class="edit-box"
+        :class="{ selected: selected === r.box }"
+        :data-box="r.box"
+        :style="{ left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` }"
+        @pointerdown.stop="startDrag($event, r.box, 'move')"
+        @click.stop="!dragged && (selected = r.box)"
+      >
+        <template v-if="selected === r.box">
+          <span class="edit-handle scale" data-handle="scale" @pointerdown.stop="startDrag($event, r.box, 'scale')" />
+          <template v-if="r.box === 'desc'">
+            <span class="edit-handle side left" data-handle="left" @pointerdown.stop="startDrag($event, r.box, 'left')" />
+            <span class="edit-handle side right" data-handle="right" @pointerdown.stop="startDrag($event, r.box, 'right')" />
+          </template>
+          <span class="edit-chip" :class="{ below: r.y < 40 }" @pointerdown.stop>
+            {{ edit!.labels[r.box] }} · {{ chipValue(r.box) }}
+            <button type="button" @click.stop="emit('reset', { screen: screenShown, lang, box: r.box })">{{ edit!.labels.reset }}</button>
+          </span>
+        </template>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -482,7 +704,7 @@ function onKey(e: KeyboardEvent) {
  * from there, in the language shown (cover_title_y_km / _en, _names_y_*, _guest_y_*, _hint_y_*: % of the cover's
  * height); the seal stays put.
  */
-.cover { --seal-at: 37%; --names-at: 53%; --guest-at: 66%; --seal-size: clamp(80px, 21vmin, 128px); }
+.cover { --seal-at: 37%; --names-at: 53%; --guest-at: 66%; --seal-size: calc(clamp(80px, 21vmin, 128px) * var(--seal-scale, 1)); }
 .cover.no-emblem { --names-at: 44%; --guest-at: 57%; }
 .eyebrow {
   position: absolute;
@@ -507,7 +729,7 @@ function onKey(e: KeyboardEvent) {
 .seal {
   position: absolute;
   left: 50%;
-  top: var(--seal-at);
+  top: calc(var(--seal-at) + var(--seal-y, 0) * 1%);
   width: var(--seal-size);
   margin: calc(var(--seal-size) / -2) 0 0 calc(var(--seal-size) / -2);
   aspect-ratio: 1;
@@ -664,7 +886,7 @@ function onKey(e: KeyboardEvent) {
   margin: 0;
   text-align: center;
   font-family: 'Cormorant Garamond', 'Apple Khmer', 'Suwannaphum', serif;
-  font-size: 0.95rem;
+  font-size: calc(0.95rem * var(--hint-scale, 1));
   letter-spacing: 0.08em;
   color: color-mix(in srgb, var(--ink) 80%, transparent);
   animation: hint-pulse 2.4s ease-in-out infinite;
@@ -848,4 +1070,65 @@ function onKey(e: KeyboardEvent) {
 @media (prefers-reduced-motion: reduce) {
   .seal, .hint { animation: none; }
 }
+
+/* The designer's preview: the boxes over the cover's items (edit). Above everything on the cover. */
+.edit-layer { position: absolute; inset: 0; z-index: 20; cursor: default; }
+.edit-box {
+  position: absolute;
+  border: 1px dashed rgb(255 255 255 / 0.45);
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.25);
+  cursor: grab;
+  touch-action: none;
+  transition: border-color 0.15s ease;
+}
+.edit-box:hover { border-color: rgb(255 255 255 / 0.9); }
+.edit-box.selected { z-index: 1; border: calc(2px * var(--edit-zoom, 1)) solid var(--gold); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.4), 0 0 18px rgb(0 0 0 / 0.25); }
+.edit-box.selected:active { cursor: grabbing; }
+.edit-handle {
+  position: absolute;
+  --z: var(--edit-zoom, 1);
+  width: calc(14px * var(--z));
+  height: calc(14px * var(--z));
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid var(--gold);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+  touch-action: none;
+}
+.edit-handle.scale { right: calc(-8px * var(--z)); bottom: calc(-8px * var(--z)); cursor: nwse-resize; }
+.edit-handle.side { top: 50%; margin-top: calc(-10px * var(--z)); width: calc(8px * var(--z)); height: calc(20px * var(--z)); border-radius: calc(4px * var(--z)); cursor: ew-resize; }
+.edit-handle.side.left { left: calc(-5px * var(--z)); }
+.edit-handle.side.right { right: calc(-5px * var(--z)); }
+.edit-chip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px * var(--edit-zoom, 1));
+  transform: translateX(-50%) scale(var(--edit-zoom, 1));
+  transform-origin: 50% 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 10px;
+  border-radius: 999px;
+  background: rgb(20 17 19 / 0.88);
+  color: #f6efe3;
+  font: 600 12px/1.2 system-ui, sans-serif;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  cursor: default;
+}
+.edit-chip.below { bottom: auto; top: calc(100% + 8px * var(--edit-zoom, 1)); transform-origin: 50% 0; }
+.edit-chip button {
+  border: 0;
+  border-radius: 999px;
+  padding: 3px 9px;
+  min-height: 0;
+  background: rgb(255 255 255 / 0.14);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.edit-chip button:hover { background: rgb(255 255 255 / 0.24); }
 </style>

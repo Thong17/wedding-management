@@ -348,6 +348,9 @@ export interface InviteConfig {
     cover_desc_line_en: number | null
     cover_desc_font_km: CoverDescFont
     cover_desc_font_en: CoverDescFont
+    /** The cover's layout per screen shape, set by dragging its items in the designer's preview: a value here takes
+     * priority over the field above for that item on that screen (coverLayout.ts), the fields left as they are. */
+    cover_screens: CoverScreens
     cover_image: number | null
     /** A see-through picture (PNG or WebP) drawn in front of the cover's words, or null. */
     cover_decor: number | null
@@ -400,6 +403,11 @@ export interface OpenBankQr {
 
 /** Screens the editor can preview on. */
 export type PreviewDevice = 'phone' | 'tablet' | 'desktop'
+
+/** The cover's items laid out per screen (animation.cover_screens): position (y), scale (size), width (the description). */
+export type CoverBox = 'title' | 'names' | 'guest' | 'desc' | 'hint' | 'emblem'
+export type CoverBoxField = 'y' | 'size' | 'width'
+export type CoverScreens = Partial<Record<PreviewDevice, Partial<Record<InviteLanguage, Partial<Record<CoverBox, Partial<Record<CoverBoxField, number>>>>>>>>
 
 /**
  * An opening animation from the platform's library, as a page plays it. `frames_url` has "{n}" where the
@@ -574,6 +582,7 @@ export function defaultConfig(): InviteConfig {
       cover_desc_line_en: null,
       cover_desc_font_km: 'default',
       cover_desc_font_en: 'default',
+      cover_screens: {},
       cover_image: null,
       emblem_image: null,
     },
@@ -687,6 +696,7 @@ export function withDefaults(config: (Partial<Omit<InviteConfig, 'content'>> & {
       cover_guest_name_size_en: config.animation?.cover_guest_name_size_en ?? guestName,
       // The cover's frame and shade used to be over every cover picture: an older design keeps them.
       cover_frame: config.animation?.cover_frame ?? true,
+      cover_screens: config.animation?.cover_screens ?? {},
     }),
     features: completeFeatures(config.features),
     audio: { ...base.audio, ...config.audio },

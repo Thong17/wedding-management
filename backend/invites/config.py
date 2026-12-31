@@ -208,6 +208,49 @@ def _object(value, field):
     return value
 
 
+# The cover's layout per screen shape, set by dragging its items in the designer's preview (animation.cover_screens):
+# {screen: {language: {item: {field: number}}}}. A value here takes priority over the cover's own field for that item
+# (cover_title_y_*, cover_names_size_*, ...) on that screen; the fields themselves are left as they are. Each range is
+# its field's; the emblem and the hint's size have no field of their own. Unknown screens, languages, items and fields
+# are dropped.
+COVER_SCREENS = ("phone", "tablet", "desktop")
+COVER_BOXES = {
+    "title": {"y": (-50, 50), "size": (60, 160)},
+    "names": {"y": (-50, 50), "size": (60, 160)},
+    "guest": {"y": (-50, 50), "size": (50, 160)},
+    "desc": {"y": (0, 100), "size": COVER_PX, "width": (30, 100)},
+    "hint": {"y": (-50, 50), "size": (60, 160)},
+    "emblem": {"y": (-50, 50), "size": (50, 200)},
+}
+
+
+def _cover_screens(value, field):
+    def part(given, where):
+        if not isinstance(given, dict):
+            raise ValidationError({where: "Must be an object."})
+        return given
+
+    clean = {}
+    for screen, langs in part(_object(value, field), field).items():
+        if screen not in COVER_SCREENS:
+            continue
+        for lang, boxes in part(langs, f"{field}.{screen}").items():
+            if lang not in LANGUAGES:
+                continue
+            for box, values in part(boxes, f"{field}.{screen}.{lang}").items():
+                if box not in COVER_BOXES:
+                    continue
+                for name, number in part(values, f"{field}.{screen}.{lang}.{box}").items():
+                    if name not in COVER_BOXES[box]:
+                        continue
+                    if isinstance(number, float) and number.is_integer():
+                        number = int(number)
+                    low, high = COVER_BOXES[box][name]
+                    checked = _number(low, high)(number, f"{field}.{screen}.{lang}.{box}.{name}")
+                    clean.setdefault(screen, {}).setdefault(lang, {}).setdefault(box, {})[name] = checked
+    return clean
+
+
 def _list(value, field, most):
     if value in (None, ""):
         return []
@@ -387,6 +430,8 @@ SCHEMA = {
         "cover_desc_line_en": (None, _optional_number(100, 250)),
         "cover_desc_font_km": ("default", _choice(("default", "invitation") + FONTS)),
         "cover_desc_font_en": ("default", _choice(("default", "invitation") + FONTS)),
+        # The cover's layout per screen shape, over the fields above where set (see COVER_BOXES).
+        "cover_screens": ({}, _cover_screens),
     },
     "audio": {
         "music": ("musicbox", _choice(MUSIC)),
