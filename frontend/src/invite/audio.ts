@@ -8,6 +8,11 @@ import type { Music } from './config'
  * Browsers only allow sound after a tap, so nothing exists until `unlock()` is called from one (the tap
  * that opens the invitation, or the sound button). The music fades in and out, pauses while the page is
  * hidden, and `setMuted` silences everything.
+ *
+ * A short uploaded song (SHORT_SONG, on our own domain) is looped by the page itself: it starts on its <audio>
+ * element as any song does (within the tap, as an iPhone wants), is downloaded and decoded meanwhile, and once
+ * ready plays on from the same point as a sample-exact loop (crossfaded). An iPhone's own looping of a song,
+ * a WAV especially, replays its last second or two once more at every turn.
  */
 export interface SoundSettings {
   music: Music
@@ -50,6 +55,10 @@ const TUNES: Record<'musicbox' | 'harp', Tune> = {
 
 const freq = (midi: number) => 440 * 2 ** ((midi - 69) / 12)
 
+/** Songs up to this long (seconds) are looped by the page (decoded: at most ~46 MB at 48 kHz stereo). */
+export const SHORT_SONG = 120
+const HANDOVER = 0.4 // seconds of crossfade from the element to the page's own loop
+
 // The hall reverb's impulse (royalDoor): 230,000 random samples, too slow to make inside the tap (it
 // held up the first frames of the opening). Made when the page is idle, or on first use if not yet.
 const HALL_RATE = 48000
@@ -78,6 +87,18 @@ export class InviteAudio {
   private hall: GainNode | null = null
   private song: HTMLAudioElement | null = null
   private songNode: MediaElementAudioSourceNode | null = null
+  // The element's own way into the music (faded out as the page's loop takes over).
+  private songGain: GainNode | null = null
+  // A short song decoded and looped by the page (see the top): the song it is for, the playing source and
+  // its gain, when its start was (in the engine's time, as if from 0) and where it was paused.
+  private loopUrl: string | null = null
+  // Its download, cancelled once the song isn't wanted (another song chosen, the invitation closed).
+  private loopDownload: AbortController | null = null
+  private loopBuffer: AudioBuffer | null = null
+  private loopSource: AudioBufferSourceNode | null = null
+  private loopGain: GainNode | null = null
+  private loopStartedAt = 0
+  private loopOffset = 0
   private scheduler: ReturnType<typeof setInterval> | undefined
   private nextNote = 0
   private noteIndex = 0
@@ -135,7 +156,8 @@ export class InviteAudio {
     void this.ctx?.resume()
     // An uploaded song has to start playing within the tap too (iOS); it stays silent until faded in.
     // Readied before the music starts (a touch during the intro): paused again until then, to begin at its start.
-    if (!onlyAsk && this.settings.music === 'upload' && this.settings.songUrl) {
+    // (Not once the page loops it itself: the element is done with.)
+    if (!onlyAsk && this.settings.music === 'upload' && this.settings.songUrl && !this.loopBuffer) {
       const song = this.prepareSong()
       if (song?.paused) playQuietly(song, () => !this.musicOn && song.pause())
     }
@@ -167,7 +189,9 @@ export class InviteAudio {
     if (music === 'none') return
     this.fadeMusic(this.musicLevel(), 2.5)
     if (music === 'upload') {
-      if (songUrl) playQuietly(this.prepareSong())
+      if (this.loopBuffer) {
+        if (!this.loopSource) this.startLoop(this.loopOffset)
+      } else if (songUrl) playQuietly(this.prepareSong())
       return
     }
     if (this.scheduler) return
@@ -196,9 +220,16 @@ export class InviteAudio {
     this.settings = settings
     if (changed) {
       this.pauseMusic(true)
+      this.stopLoop()
+      this.cancelLoopDownload()
+      this.loopUrl = null
+      this.loopBuffer = null
+      this.loopOffset = 0
       this.song = null
       this.songNode?.disconnect()
       this.songNode = null
+      this.songGain?.disconnect()
+      this.songGain = null
       if (this.musicOn) this.startMusic()
     } else if (this.musicOn && !this.muted) {
       this.fadeMusic(this.musicLevel(), 0.3)
@@ -210,6 +241,9 @@ export class InviteAudio {
     for (const type of ['pointerdown', 'touchend'] as const) document.removeEventListener(type, this.onTap, true)
     clearInterval(this.scheduler)
     this.song?.pause()
+    this.stopLoop()
+    this.cancelLoopDownload()
+    this.loopBuffer = null
     this.keepAlive?.pause()
     void this.ctx?.close()
     this.ctx = null
@@ -282,7 +316,14 @@ export class InviteAudio {
     this.scheduler = undefined
     this.fadeMusic(0, now ? 0.05 : 0.6)
     const song = this.song
-    if (song) setTimeout(() => !this.musicOn || this.muted || document.hidden ? song.pause() : undefined, now ? 60 : 650)
+    if (song || this.loopSource) {
+      setTimeout(() => {
+        if (!this.musicOn || this.muted || document.hidden) {
+          song?.pause()
+          this.stopLoop()
+        }
+      }, now ? 60 : 650)
+    }
   }
 
   private visibilityChanged() {
@@ -313,12 +354,93 @@ export class InviteAudio {
     // own domain: anything else would play silently through the graph without CORS headers.
     if (new URL(url, location.href).origin === location.origin) {
       this.songNode = this.ctx.createMediaElementSource(song)
-      this.songNode.connect(this.musicBus)
+      this.songGain = this.ctx.createGain()
+      this.songNode.connect(this.songGain).connect(this.musicBus)
+      // A short one: looped by the page once decoded (see the top).
+      song.addEventListener('loadedmetadata', () => {
+        if (Number.isFinite(song.duration) && song.duration > 0 && song.duration <= SHORT_SONG) void this.loadLoop(url, song)
+      }, { once: true })
     } else {
       song.volume = 0
     }
     this.song = song
     return song
+  }
+
+  /** Download and decode a short song, then play it on as the page's own loop if it is playing (see the top). */
+  private async loadLoop(url: string, song: HTMLAudioElement) {
+    const ctx = this.ctx
+    if (!ctx || this.loopUrl === url) return
+    this.loopUrl = url
+    const download = typeof AbortController === 'function' ? new AbortController() : null
+    this.loopDownload = download
+    try {
+      const data = await (await fetch(url, { signal: download?.signal })).arrayBuffer()
+      if (this.loopDownload === download) this.loopDownload = null
+      const buffer = await new Promise<AudioBuffer>((resolve, reject) => {
+        // (the callback form: older iPhones' decodeAudioData returns no promise)
+        const promise = ctx.decodeAudioData(data, resolve, reject) as Promise<AudioBuffer> | undefined
+        promise?.catch(reject)
+      })
+      // Another song meanwhile, or the engine closed: not this one.
+      if (this.loopUrl !== url || this.song !== song || this.ctx !== ctx || this.loopBuffer) return
+      this.loopBuffer = buffer
+      this.loopOffset = song.currentTime % buffer.duration
+      if (song.paused) return // the music starts from here with the loop (startMusic)
+      // Playing: on from the same point, crossfaded, and the element then stopped.
+      this.startLoop(song.currentTime % buffer.duration, HANDOVER)
+      const g = this.songGain?.gain
+      g?.setValueAtTime(g.value, ctx.currentTime)
+      g?.linearRampToValueAtTime(0, ctx.currentTime + HANDOVER)
+      setTimeout(() => song.pause(), HANDOVER * 1000 + 50)
+    } catch {
+      // not downloaded (or cancelled) or not decodable here: the element plays it on as before
+      if (this.loopDownload === download) this.loopDownload = null
+      if (this.loopUrl === url) this.loopUrl = null
+    }
+  }
+
+  /** Stop a short song's download that is no longer wanted (it would only be thrown away). */
+  private cancelLoopDownload() {
+    this.loopDownload?.abort()
+    this.loopDownload = null
+  }
+
+  /** The page's own loop of the song, from `offset` seconds, faded in over `fade` seconds. */
+  private startLoop(offset: number, fade = 0) {
+    const ctx = this.ctx
+    const buffer = this.loopBuffer
+    if (!ctx || !buffer || !this.musicBus) return
+    this.stopLoop()
+    const source = ctx.createBufferSource()
+    source.buffer = buffer
+    source.loop = true
+    const gain = ctx.createGain()
+    gain.gain.setValueAtTime(fade ? 0 : 1, ctx.currentTime)
+    if (fade) gain.gain.linearRampToValueAtTime(1, ctx.currentTime + fade)
+    source.connect(gain).connect(this.musicBus)
+    const from = ((offset % buffer.duration) + buffer.duration) % buffer.duration
+    source.start(0, from)
+    this.loopSource = source
+    this.loopGain = gain
+    this.loopStartedAt = ctx.currentTime - from
+  }
+
+  /** Stop the page's loop, remembering where it was. */
+  private stopLoop() {
+    const source = this.loopSource
+    if (!source) return
+    const duration = source.buffer?.duration ?? 0
+    if (this.ctx && duration) this.loopOffset = (this.ctx.currentTime - this.loopStartedAt) % duration
+    try {
+      source.stop()
+    } catch {
+      // already stopped
+    }
+    source.disconnect()
+    this.loopGain?.disconnect()
+    this.loopSource = null
+    this.loopGain = null
   }
 
   private schedule() {
