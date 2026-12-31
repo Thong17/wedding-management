@@ -27,7 +27,7 @@ class CoverScreensTests(SimpleTestCase):
             with_screens(
                 {
                     "desktop": {
-                        "km": {"desc": {"y": 70, "size": 18, "width": 40.0}, "emblem": {"size": 150}, "names": {"width": 50, "y": -4}},
+                        "km": {"desc": {"y": 70, "size": 18, "width": 5.0}, "emblem": {"size": 150}, "names": {"width": 50, "y": -4}},
                         "fr": {"names": {"y": 3}},
                     },
                     "phone": {"en": {"hint": {"size": 120}, "card": {"y": 1}}},
@@ -39,7 +39,7 @@ class CoverScreensTests(SimpleTestCase):
         self.assertEqual(
             cleaned["animation"]["cover_screens"],
             {
-                "desktop": {"km": {"desc": {"y": 70, "size": 18, "width": 40}, "emblem": {"size": 150}, "names": {"y": -4}}},
+                "desktop": {"km": {"desc": {"y": 70, "size": 18, "width": 5}, "emblem": {"size": 150}, "names": {"y": -4}}},
                 "phone": {"en": {"hint": {"size": 120}}},
             },
         )
@@ -48,6 +48,7 @@ class CoverScreensTests(SimpleTestCase):
         for bad in (
             {"desktop": {"km": {"names": {"y": 51}}}},
             {"desktop": {"km": {"desc": {"size": 9}}}},
+            {"desktop": {"km": {"desc": {"width": 4}}}},
             {"tablet": {"en": {"emblem": {"size": 201}}}},
             {"tablet": {"en": {"title": {"y": "up"}}}},
             {"tablet": {"en": {"title": {"y": 2.5}}}},
