@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { InviteAudio, saveSoundPreference, soundPreference, type SoundSettings } from '@/invite/audio'
-import { contentLanguageLock, coverLanguageLock, particleColor, particleCount, particleKinds, particleScale, viewIn, type BankQrFiles, type Feature, type OpenBankQr, type InviteConfig, type InviteImages, type InviteLanguage, type InviteOpenings, type InviteOrnaments } from '@/invite/config'
+import { contentLanguageLock, coverLanguageLock, particleColor, particleCount, particleKinds, particleScale, viewIn, type BankQrFiles, type Feature, type OpenBankQr, type InviteConfig, type InviteImages, type InviteLanguage, type InviteOpenings, type InviteOrnaments, type CoverBox, type PreviewDevice } from '@/invite/config'
+import { coverScreen, type CoverLayoutChange } from '@/invite/coverLayout'
 import { CUSTOM_DIVIDER, customOrnamentLook, isCustomDesign } from '@/invite/customOrnaments'
 import { FONT_PAIRINGS, loadFonts } from '@/invite/fonts'
 import { lastFrame } from '@/invite/frames'
@@ -50,8 +51,10 @@ const props = withDefaults(
      * invitation open and scrolled to it.
      */
     jumpTo?: Feature | null
+    /** The designer's preview: the cover's items can be moved, scaled and resized there (InviteCover's `edit`). */
+    editCover?: { labels: Record<CoverBox | 'reset', string> } | null
   }>(),
-  { bankQrFiles: null, ornaments: null, event: null, startOpen: false, language: null, guestName: null, openings: null, slug: null, jumpTo: null },
+  { bankQrFiles: null, ornaments: null, event: null, startOpen: false, language: null, guestName: null, openings: null, slug: null, jumpTo: null, editCover: null },
 )
 // The intro animation from the library: its frames play first (before the cover, or the invitation), and its
 // end scene stays behind the invitation. Not known (yet): no intro.
@@ -65,6 +68,8 @@ const box = ref({ width: typeof window === 'undefined' ? 0 : window.innerWidth, 
 // The animation's version nearest the box's shape: the phone's, or its tablet or laptop one (openingScreen.ts).
 const introScreen = computed(() => (introStyle.value ? pickScreen(introStyle.value, box.value.width, box.value.height) : 'phone'))
 const intro = computed(() => (introStyle.value ? forScreen(introStyle.value, introScreen.value) : null))
+// The cover's layout for the box's shape: its own per screen where set (coverLayout.ts).
+const coverScreenShown = computed(() => coverScreen(box.value.width, box.value.height))
 // The drawn cover that opens (animation.enabled), after the intro if there is one.
 const hasCover = computed(() => props.config.animation.enabled)
 // With both, the cover can come first, then the intro (animation.cover_first); else (as before) the intro first.
@@ -95,7 +100,12 @@ const tone = computed(() =>
   isCustomDesign(props.config.design) && props.config.design.ornate_tone === 'colorful' ? 'plain' : props.config.design.ornate_tone,
 )
 provide(CUSTOM_DIVIDER, computed(() => customLook.value.classes.includes('frames-custom-divider')))
-const emit = defineEmits<{ opened: []; closed: [] }>()
+const emit = defineEmits<{
+  opened: []
+  closed: []
+  coverLayout: [change: CoverLayoutChange]
+  coverReset: [where: { screen: PreviewDevice; lang: InviteLanguage; box: CoverBox }]
+}>()
 
 /**
  * intro: the intro's frames (scrolled through, or waiting for a tap); intro-out: they play on and dissolve;
@@ -714,6 +724,8 @@ function replay() {
   phase.value = firstPhase()
   scroll.value?.scrollTo?.({ top: 0 })
 }
+// The cover on screen (else only hidden: see the template); the designer's boxes only while it is.
+const coverVisible = computed(() => (coverFirst.value ? coverShown.value : phase.value !== 'open'))
 const coverMode = computed(() => (phase.value === 'opening' || wordsFading.value ? 'opening' : phase.value === 'closing' ? 'closing' : 'idle'))
 const introMode = computed(() => (phase.value === 'intro-out' ? 'opening' : phase.value === 'intro-back' ? 'closing' : 'idle'))
 // The particles: one set from the start, so they never start again as one part gives way to the next. In
@@ -818,7 +830,7 @@ defineExpose({ replay, close, phase, language })
          mouse moves, and a removed one would take those turns nowhere (see onWheel). -->
     <InviteCover
       v-if="hasCover"
-      v-show="coverFirst ? coverShown : phase !== 'open'"
+      v-show="coverVisible"
       :config="config"
       :names="coverView"
       :guest-name="guestName"
@@ -830,7 +842,11 @@ defineExpose({ replay, close, phase, language })
       :fonts-ready="fontsReady"
       :mode="coverMode"
       :blend="blend"
+      :screen="coverScreenShown"
+      :edit="coverVisible ? editCover : null"
       :shown="coverFirst ? coverShown : phase !== 'intro' && phase !== 'intro-back'"
+      @layout="emit('coverLayout', $event)"
+      @reset="emit('coverReset', $event)"
       @open="open"
       @done="coverDone"
       @closed="coverClosed"

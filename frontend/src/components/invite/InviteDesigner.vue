@@ -53,6 +53,7 @@ import {
   type PreviewDevice,
 } from '@/invite/config'
 import { convertPicture } from '@/invite/frames'
+import { COVER_BOX_ORDER, coverLayout, hasOwnLayout, resetCoverLayout, setCoverValue, type CoverLayoutChange } from '@/invite/coverLayout'
 import { inviteLabels } from '@/invite/labels'
 import { copyText } from '@/utils/clipboard'
 import { confirmDialog } from '@/utils/confirmDialog'
@@ -484,14 +485,29 @@ watch(
   },
 )
 const languageLockOptions = computed(() => ['both', 'en', 'km'].map((value) => ({ value, label: t(`invite.languageLocks.${value}`) })))
-// The cover's lines, each moved up or down on its own, in the cover's language (animation.cover_<line>_y_km / _en).
-const COVER_LINES = ['title', 'names', 'guest', 'hint'] as const
-const coverLineKey = (line: (typeof COVER_LINES)[number]) => `cover_${line}_y_${coverLang.value}` as const
-function resetCoverLines() {
-  for (const line of COVER_LINES) draft.value.animation[coverLineKey(line)] = 0
+// The cover's layout (each item's place, scale and the description's width) is set in the side preview, by dragging
+// the items, for the screen shown there and the cover's language: kept in animation.cover_screens, over the cover's own
+// fields, which stay as they are (coverLayout.ts).
+const coverEdit = computed(() => ({
+  labels: {
+    ...(Object.fromEntries(COVER_BOX_ORDER.map((box) => [box, t(`invite.coverBoxes.${box}`)])) as Record<(typeof COVER_BOX_ORDER)[number], string>),
+    reset: t('invite.coverBoxReset'),
+  },
+}))
+function onCoverLayout(c: CoverLayoutChange) {
+  setCoverValue(draft.value, c.screen, c.lang, c.box, c.field, c.value)
 }
-// The cover description's place, width, size (pixels), line height and font, in the cover's language (each has its own).
-const COVER_DESC = { at: 62, width: 80, px: 15, line: null, font: 'default' } as const
+function onCoverReset(where: { screen: PreviewDevice; lang: InviteLanguage; box: (typeof COVER_BOX_ORDER)[number] }) {
+  resetCoverLayout(draft.value, where.screen, where.lang, where.box)
+}
+const coverLayoutOwn = computed(() => hasOwnLayout(draft.value, sideDevice.value, coverLang.value))
+// The description's size on the preview's screen (the text editor's size menu, with no words selected).
+const coverDescSize = computed({
+  get: () => coverLayout(draft.value, sideDevice.value, coverLang.value).desc.size,
+  set: (px: number) => setCoverValue(draft.value, sideDevice.value, coverLang.value, 'desc', 'size', px),
+})
+// The cover description's line height and font, in the cover's language (each has its own).
+const COVER_DESC = { line: null, font: 'default' } as const
 type CoverDescPart = keyof typeof COVER_DESC
 const coverDescKey = <P extends CoverDescPart>(part: P) => `cover_desc_${part}_${coverLang.value}` as `cover_desc_${P}_${InviteLanguage}`
 const coverDescMoved = computed(() => (Object.keys(COVER_DESC) as CoverDescPart[]).some((p) => draft.value.animation[coverDescKey(p)] !== COVER_DESC[p]))
@@ -567,23 +583,6 @@ const coverTitleFont = computed({
       design.cover_title_follow_en = follow
       if (!follow) design.cover_title_font_en = f
     }
-  },
-})
-// The cover heading's size in the cover's language (design.cover_title_size_km / _en).
-// The names' and the guest name's sizes on the cover, in the cover's language (each has its own).
-const coverNamesSize = computed({
-  get: () => draft.value.design[`cover_names_size_${coverLang.value}`],
-  set: (n: number) => (draft.value.design[`cover_names_size_${coverLang.value}`] = n),
-})
-const guestNameSize = computed({
-  get: () => draft.value.animation[`cover_guest_name_size_${coverLang.value}`],
-  set: (n: number) => (draft.value.animation[`cover_guest_name_size_${coverLang.value}`] = n),
-})
-const coverTitleSize = computed({
-  get: () => (coverLang.value === 'km' ? draft.value.design.cover_title_size_km : draft.value.design.cover_title_size_en),
-  set: (n: number) => {
-    if (coverLang.value === 'km') draft.value.design.cover_title_size_km = n
-    else draft.value.design.cover_title_size_en = n
   },
 })
 const otherWords = computed(() => draft.value.content.text[otherLang.value])
@@ -734,6 +733,11 @@ function replaySide() {
                 <!-- The cover in both languages (guests switch), or locked to one (the opened invitation has its own). -->
                 <label>{{ t('invite.coverLanguageLock') }} <AppSelect v-model="coverLanguageLock" icon="globe" :options="languageLockOptions" /></label>
                 <p v-if="draft.animation.cover_language_lock" class="muted small">{{ t('invite.coverLanguageLockHint') }}</p>
+                <!-- The layout is set in the preview, per screen (coverLayout.ts): how, and back to the cover's own. -->
+                <div class="row cover-layout-hint">
+                  <p class="muted small">{{ t('invite.coverLayoutHint', { screen: t(`invite.devices.${sideDevice}`) }) }}</p>
+                  <button v-if="coverLayoutOwn" type="button" class="btn-small" @click="resetCoverLayout(draft, sideDevice, coverLang)">{{ t('invite.coverLayoutReset') }}</button>
+                </div>
                 <!-- The cover's words, heading size and font are written per language: these tabs are Content's (the
                      preview follows them); hidden while the cover is locked to one language, which they then are in. -->
                 <div v-if="!draft.animation.cover_language_lock" class="tabs lang-tabs" role="tablist" :aria-label="t('invite.writingIn')">
@@ -757,22 +761,12 @@ function replaySide() {
                   <span>{{ t('invite.coverDescription') }}</span>
                   <CoverTextEditor
                     v-model="coverWords.cover_description"
-                    v-model:size="draft.animation[coverDescKey('px')]"
+                    v-model:size="coverDescSize"
                     :ink="coverTextShown"
                     :gold="coverAccentShown"
                     :placeholder="t('invite.coverDescriptionPlaceholder')"
                   >
                     <div class="desc-tools">
-                    <label class="slider" :title="t('invite.coverDescAt', { n: draft.animation[coverDescKey('at')] })">
-                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4" /></svg>
-                      <input v-model.number="draft.animation[coverDescKey('at')]" type="range" min="0" max="100" step="1" :aria-label="t('invite.coverDescAt', { n: draft.animation[coverDescKey('at')] })" />
-                      {{ draft.animation[coverDescKey('at')] }}%
-                    </label>
-                    <label class="slider" :title="t('invite.coverDescWidth', { n: draft.animation[coverDescKey('width')] })">
-                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4" /></svg>
-                      <input v-model.number="draft.animation[coverDescKey('width')]" type="range" min="30" max="100" step="1" :aria-label="t('invite.coverDescWidth', { n: draft.animation[coverDescKey('width')] })" />
-                      {{ draft.animation[coverDescKey('width')] }}%
-                    </label>
                     <label class="slider" :title="t('invite.coverDescLine')">
                       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h11M10 12h11M10 18h11M5 4v16M3 6l2-2 2 2M3 18l2 2 2-2" /></svg>
                       <select v-model="draft.animation[coverDescKey('line')]" :aria-label="t('invite.coverDescLine')">
@@ -814,15 +808,6 @@ function replaySide() {
                 <p class="muted small">{{ t('invite.coverColorsHint') }}</p>
                 <label class="check"><input v-model="draft.animation.cover_guest" type="checkbox" />{{ t('invite.coverGuest') }}</label>
                 <p v-if="draft.animation.cover_guest" class="muted small">{{ t('invite.coverGuestHint') }}</p>
-                <!-- The heading's size (in the cover's language), then the names': just above the guest name's (below, with the guest lines shown). -->
-                <label v-if="!draft.animation.cover_guest">
-                  {{ t('invite.coverTitleSize', { n: coverTitleSize }) }}
-                  <input v-model.number="coverTitleSize" type="range" min="60" max="160" step="5" class="volume" />
-                </label>
-                <label v-if="!draft.animation.cover_guest">
-                  {{ t('invite.coverNamesSize', { n: coverNamesSize }) }}
-                  <input v-model.number="coverNamesSize" type="range" min="60" max="160" step="5" class="volume" />
-                </label>
                 <template v-if="draft.animation.cover_guest">
                   <InviteImagePicker
                     :label="t('invite.guestCard')"
@@ -844,18 +829,6 @@ function replaySide() {
                       <input v-model.number="draft.animation.cover_guest_name_y" type="range" min="-30" max="30" step="1" class="volume" />
                     </label>
                   </template>
-                  <label>
-                    {{ t('invite.coverTitleSize', { n: coverTitleSize }) }}
-                    <input v-model.number="coverTitleSize" type="range" min="60" max="160" step="5" class="volume" />
-                  </label>
-                  <label>
-                    {{ t('invite.coverNamesSize', { n: coverNamesSize }) }}
-                    <input v-model.number="coverNamesSize" type="range" min="60" max="160" step="5" class="volume" />
-                  </label>
-                  <label>
-                    {{ t('invite.guestNameSize', { n: guestNameSize }) }}
-                    <input v-model.number="guestNameSize" type="range" min="50" max="160" step="5" class="volume" />
-                  </label>
                   <p class="muted small">{{ t('invite.guestCardHint') }}</p>
                 </template>
                 <!-- (Not with style "None": a cover picture would hide the intro's frame.) -->
@@ -890,16 +863,8 @@ function replaySide() {
                   @pick="upload($event, 'emblem')"
                   @clear="draft.animation.emblem_image = null"
                 />
-                <!-- The cover's border, and where each of its lines sits. -->
+                <!-- The cover's border. -->
                 <label class="check"><input v-model="draft.animation.cover_border" type="checkbox" />{{ t('invite.coverBorder') }}</label>
-                <p class="muted small">{{ t('invite.coverPositionsHint') }}</p>
-                <label v-for="line in COVER_LINES" :key="line">
-                  {{ t(`invite.coverY.${line}`, { n: draft.animation[coverLineKey(line)] }) }}
-                  <input v-model.number="draft.animation[coverLineKey(line)]" type="range" min="-50" max="50" step="1" class="volume" />
-                </label>
-                <button v-if="COVER_LINES.some((line) => draft.animation[coverLineKey(line)])" type="button" class="btn-small" @click="resetCoverLines">
-                  {{ t('invite.coverYReset') }}
-                </button>
               </template>
               </div>
               </div>
@@ -1289,7 +1254,20 @@ function replaySide() {
           </div>
           <div class="preview-area">
             <InvitePreviewFrame :device="sideDevice">
-              <InvitationView ref="sideView" :config="draft" :images="images" :bank-qr-files="bankQrFiles" :ornaments="ornaments" :openings="openings" :event="eventFacts" :language="editLang" start-open />
+              <InvitationView
+                ref="sideView"
+                :config="draft"
+                :images="images"
+                :bank-qr-files="bankQrFiles"
+                :ornaments="ornaments"
+                :openings="openings"
+                :event="eventFacts"
+                :language="editLang"
+                :edit-cover="coverEdit"
+                start-open
+                @cover-layout="onCoverLayout"
+                @cover-reset="onCoverReset"
+              />
             </InvitePreviewFrame>
           </div>
         </div>
