@@ -73,7 +73,9 @@ class CoverTextTests(SimpleTestCase):
             [cleaned["animation"][k] for k in ("cover_desc_at_en", "cover_desc_width_en", "cover_desc_px_km", "cover_desc_line_en", "cover_desc_font_km")],
             [0, 100, 48, 200, "invitation"],
         )
-        bad = (("cover_desc_at_km", 101), ("cover_desc_width_en", 20), ("cover_desc_px_en", 9), ("cover_desc_px_km", 49), ("cover_desc_at_en", "top"), ("cover_desc_line_km", 90), ("cover_desc_font_en", "comic"))
+        tight = clean_config({**config, "animation": {**config["animation"], "cover_desc_line_km": 70}}, {})
+        self.assertEqual(tight["animation"]["cover_desc_line_km"], 70)
+        bad = (("cover_desc_at_km", 101), ("cover_desc_width_en", 20), ("cover_desc_px_en", 9), ("cover_desc_px_km", 49), ("cover_desc_at_en", "top"), ("cover_desc_line_km", 60), ("cover_desc_font_en", "comic"))
         for key, value in bad:
             with self.subTest(key=key, value=value), self.assertRaises(ValidationError):
                 clean_config({**config, "animation": {**config["animation"], key: value}}, {})

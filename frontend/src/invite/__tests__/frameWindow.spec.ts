@@ -66,6 +66,25 @@ describe('FrameWindow', () => {
     expect(closed).toContain('/a/f30.webp')
   })
 
+  it('decodes its frames again from what it downloaded, drawing the old ones until each new one is ready', async () => {
+    const ready: number[] = []
+    const frames = new FrameWindow('/r/f{n}.webp', 4, 8, (n) => ready.push(n))
+    await settle()
+    const before = frames.get(0)
+    const downloads = fetched.length
+    ready.length = 0
+    frames.redecode()
+    expect(frames.get(0)).toBe(before) // still drawn meanwhile
+    await settle()
+    expect(frames.get(0)).not.toBe(before)
+    expect(frames.get(0)).toMatchObject({ url: '/r/f0.webp' })
+    expect(closed.filter((url) => url.startsWith('/r/'))).toHaveLength(4) // the old copies let go
+    expect([...ready].sort()).toEqual([0, 1, 2, 3]) // each announced again
+    expect(fetched.length).toBe(downloads) // nothing fetched again
+    frames.dispose()
+    expect(closed.filter((url) => url.startsWith('/r/'))).toHaveLength(8)
+  })
+
   it('shows the nearest ready frame while the one wanted is not ready yet', async () => {
     const frames = new FrameWindow('/b/f{n}.webp', 40, 8, () => {})
     await settle()

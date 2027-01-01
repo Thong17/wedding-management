@@ -7,6 +7,7 @@ import { inviteLabels } from '@/invite/labels'
 // jsdom loads no pictures and draws nothing: drawing is counted. Frames in `cached` are already on the page
 // (loaded before).
 const cached = vi.hoisted(() => new Set<string>())
+const redecoded = vi.hoisted(() => [] as string[])
 // The intro's and its idle loop's frames (frameWindow.ts): each ready a moment after the window is made, or from the start if
 // `cached`. Drawn pictures carry their address.
 vi.mock('@/invite/frameWindow', async (original) => {
@@ -31,6 +32,9 @@ vi.mock('@/invite/frameWindow', async (original) => {
     }
     want() {}
     keep() {}
+    redecode() {
+      redecoded.push(this.template)
+    }
     get(n: number) {
       return this.done.has(n) ? { url: this.url(n), width: 9, height: 16 } : undefined
     }
@@ -163,6 +167,34 @@ describe('InviteSequence painting', () => {
     vi.advanceTimersByTime(20)
     expect(drawn).toEqual(['/f3.webp'])
     delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight
+  })
+})
+
+describe('InviteSequence back on the page', () => {
+  it('paints the frame showing again and decodes the frames again when the page comes back after being hidden', async () => {
+    const drawn: string[] = []
+    let mine: HTMLCanvasElement | null = null // (earlier tests' animations are still mounted)
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement) {
+      return { drawImage: (img: { url: string }) => this === mine && drawn.push(img.url), clearRect() {} }
+    } as never
+    redecoded.length = 0
+    const { wrapper, canvas } = await mountWith(opening({ frames_url: '/back/f{n}.webp' }))
+    mine = canvas()
+    let state = 'hidden'
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(drawn).toEqual([]) // hidden: nothing
+    state = 'visible'
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(drawn).toEqual(['/back/f0.webp'])
+    expect(redecoded).toContain('/back/f{n}.webp')
+    wrapper.unmount()
+    state = 'hidden'
+    document.dispatchEvent(new Event('visibilitychange'))
+    state = 'visible'
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(redecoded.filter((t) => t === '/back/f{n}.webp')).toHaveLength(1) // no longer listening
+    delete (document as { visibilityState?: string }).visibilityState
   })
 })
 

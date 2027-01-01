@@ -518,7 +518,7 @@ function resetCoverDesc() {
 // Its line height: the usual (null: 185 % in Khmer, 155 % in English), or one of these.
 const coverDescLineOptions = computed(() => [
   { value: null, label: t('invite.coverDescLineUsual') },
-  ...[100, 120, 140, 160, 180, 200, 225, 250].map((n) => ({ value: n, label: (n / 100).toFixed(n % 10 ? 2 : 1) })),
+  ...[70, 80, 90, 100, 120, 140, 160, 180, 200, 225, 250].map((n) => ({ value: n, label: (n / 100).toFixed(n % 10 ? 2 : 1) })),
 ])
 const coverDescFontOptions = computed(() =>
   COVER_DESC_FONTS.map((f) => ({
