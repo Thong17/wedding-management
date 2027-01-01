@@ -426,8 +426,8 @@ SCHEMA = {
         "cover_desc_px_en": (15, _number(*COVER_PX)),
         # Its line height in % of its text size (null: the usual, 155 % in English, 185 % in Khmer), and its font: the
         # cover's usual ("default"), the invitation's text font ("invitation") or a font pairing's names font.
-        "cover_desc_line_km": (None, _optional_number(100, 250)),
-        "cover_desc_line_en": (None, _optional_number(100, 250)),
+        "cover_desc_line_km": (None, _optional_number(70, 250)),
+        "cover_desc_line_en": (None, _optional_number(70, 250)),
         "cover_desc_font_km": ("default", _choice(("default", "invitation") + FONTS)),
         "cover_desc_font_en": ("default", _choice(("default", "invitation") + FONTS)),
         # The cover's layout per screen shape, over the fields above where set (see COVER_BOXES).
