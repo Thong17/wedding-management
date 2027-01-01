@@ -4,6 +4,7 @@ import type { LayerFrames } from '@/invite/config'
 import { frameOfStep, lastStep, rewindFrame, rewindFrames, rewindLength, upcomingFrames } from '@/invite/decorPlayback'
 import { frameUrl, keptFrame, loadFrame } from '@/invite/frames'
 import { FrameWindow, LATER, LOOP_BUDGET, NOW, windowSize, type Picture } from '@/invite/frameWindow'
+import { onPageResume } from '@/invite/pageResume'
 
 /**
  * An end-scene layer uploaded as an animation, played as its frames on a canvas (so it starts with the
@@ -50,6 +51,7 @@ function makeFrames() {
 const turn = () => (props.playing ? NOW : LATER)
 /** A frame became ready: drawn if it is the one waited for (a running play draws its own). */
 function arrived(n: number) {
+  if (n === drawn) drawn = -1 // decoded again (back on the page): drawn again
   if (!raf && n === (props.playing ? frameOfStep(step, props.frames.count, props.frames.smooth) : 0)) draw(n)
 }
 /** Keeps the frames the play needs next decoded (rewinding: those back to frame 0; held: those it starts with). */
@@ -192,12 +194,30 @@ watch(
     start()
   },
 )
+/**
+ * Back on the page after it was hidden (see pageResume): a new canvas with the frame showing drawn again, and the
+ * frames decoded again, each drawn again as it is ready (an iPhone may have dropped their memory meanwhile).
+ */
+function resume() {
+  frames?.redecode()
+  const el = canvas.value
+  if (el && sized.value) el.width = el.width // a new canvas (setting its size clears it)
+  const n = drawn
+  drawn = -1
+  if (n >= 0) draw(n)
+  if (drawn < 0) void showPoster()
+}
+let stopResume: (() => void) | null = null
 onMounted(() => {
+  stopResume = onPageResume(resume)
+  canvas.value?.addEventListener('contextrestored', resume)
   makeFrames()
   void showPoster()
   if (props.playing) start()
 })
 onBeforeUnmount(() => {
+  stopResume?.()
+  canvas.value?.removeEventListener('contextrestored', resume)
   cancelAnimationFrame(raf)
   frames?.dispose()
   frames = null

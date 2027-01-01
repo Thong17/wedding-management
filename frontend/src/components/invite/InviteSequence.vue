@@ -5,6 +5,7 @@ import { frameOfStep, lastStep, rewindFrame, rewindFrames, rewindLength, upcomin
 import { frameAt, frameUrl, keptFrame, loadFrame } from '@/invite/frames'
 import { FrameWindow, LOOP_BUDGET, windowSize, type Picture } from '@/invite/frameWindow'
 import type { InviteLabels } from '@/invite/labels'
+import { onPageResume } from '@/invite/pageResume'
 
 /**
  * A library opening animation (InviteOpening) in place of the drawn cover: its frames on a canvas, filling the
@@ -47,6 +48,7 @@ function makeFrames() {
 /** A frame became ready: painted if it is nearer the one wanted than the one showing. */
 function arrived(n: number) {
   if (looping) return // the loop shows: the frames are painted once it is over
+  if (n === drawn) drawn = -1 // decoded again (back on the page): painted again
   if (drawn < 0 || Math.abs(n - shown) < Math.abs(drawn - shown)) schedulePaint()
 }
 /** Resolves once the last frame is ready (or after `ms`, so closing never waits forever). */
@@ -153,7 +155,9 @@ function loadLoop() {
   if (!loop) return
   loopSize = windowSize(props.opening.width, props.opening.height, LOOP_BUDGET)
   const mine = (loopFrames = new FrameWindow(loop.frames_url, loop.count, loopSize, (n) => {
-    if (n !== 0 || loopFrames !== mine) return
+    if (loopFrames !== mine) return
+    if (looping && n === loopDrawn) paintLoop(n, true) // decoded again (back on the page): painted again
+    if (n !== 0) return
     loopCanStart = true
     if (!looping && atStart()) startLoop()
   }, { played: true }))
@@ -430,7 +434,22 @@ function onKey(e: KeyboardEvent) {
   }
 }
 
+/**
+ * Back on the page after it was hidden (see pageResume): a new canvas with the frame showing painted again, and
+ * the frames decoded again, each painted again as it is ready. An iPhone may have dropped their memory meanwhile,
+ * which otherwise shows as garbage until the frame changes.
+ */
+function resume() {
+  if (disposed) return
+  frames?.redecode()
+  loopFrames?.redecode()
+  loopDrawn = -1
+  fit()
+}
+let stopResume: (() => void) | null = null
 onMounted(() => {
+  stopResume = onPageResume(resume)
+  canvas.value?.addEventListener('contextrestored', resume)
   makeFrames()
   fit()
   loadLoop()
@@ -464,6 +483,8 @@ watch(
 )
 onBeforeUnmount(() => {
   disposed = true
+  stopResume?.()
+  canvas.value?.removeEventListener('contextrestored', resume)
   frames?.dispose()
   loopFrames?.dispose()
   cancelAnimationFrame(paintRaf)

@@ -5,6 +5,7 @@ import InviteDecor from '@/components/invite/InviteDecor.vue'
 // jsdom loads no pictures and draws nothing: the poster "loads" at once, and every frame is ready a moment after
 // the frames are made (but those listed in `broken`, which can't be loaded). What each player keeps is noted.
 const broken = vi.hoisted(() => new Set<string>())
+const redecoded = vi.hoisted(() => [] as string[])
 const kept = vi.hoisted(() => [] as number[][])
 const made = vi.hoisted(() => [] as { priority?: number; played?: boolean }[]) // each one's options, its priority kept up to date
 // on: its frames are still downloading (loaded false), `run` of them downloaded from frame 0 (a number, or a
@@ -45,6 +46,9 @@ vi.mock('@/invite/frameWindow', async (original) => {
     }
     keep(frames: number[]) {
       kept.push(frames)
+    }
+    redecode() {
+      redecoded.push(this.template)
     }
     get(n: number) {
       return this.done.has(n) && !broken.has(this.url(n)) ? { url: this.url(n), width: 9, height: 16 } : undefined
@@ -91,6 +95,28 @@ const advance = async (ms: number) => {
 }
 
 describe('InviteDecor', () => {
+  it('draws the frame showing again and decodes its frames again when the page comes back after being hidden', async () => {
+    const drawn: string[] = []
+    let mine: HTMLCanvasElement | null = null
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement) {
+      return { drawImage: (img: { url: string }) => this === mine && drawn.push(img.url), clearRect() {} }
+    } as never
+    const { wrapper, frame } = await play([100, 100, 100, 100])
+    mine = wrapper.get('canvas').element as HTMLCanvasElement
+    await advance(150)
+    expect(frame()).toBe('1')
+    drawn.length = 0
+    let state = 'hidden'
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+    document.dispatchEvent(new Event('visibilitychange'))
+    state = 'visible'
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(drawn).toEqual(['/d-f1.webp'])
+    expect(redecoded).toEqual(['/d-f{n}.webp'])
+    wrapper.unmount()
+    delete (document as { visibilityState?: string }).visibilityState
+  })
+
   it('downloads after the intro until it plays, and keeps only the frames it plays next decoded', async () => {
     const { LATER, NOW } = await import('@/invite/frameWindow')
     const wrapper = mount(InviteDecor, { props: { frames: frames(Array(12).fill(100)), poster: null, playing: false } })

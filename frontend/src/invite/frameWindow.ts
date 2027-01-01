@@ -167,6 +167,8 @@ export class FrameWindow {
   private downloadOnly: boolean
   private onDownloaded?: () => void
   private bitmaps = new Map<number, ImageBitmap>()
+  private stale = new Map<number, ImageBitmap>() // (redecode) drawn meanwhile, until each is decoded again
+  private generation = 0 // a decode begun before a redecode is not kept
   private pictures = new Map<number, HTMLImageElement>() // the fallback: plain pictures, also kept only in the window
   private decoding = new Set<number>()
   private missing = new Set<number>() // couldn't be loaded at all: passed over (the nearest one shows)
@@ -253,7 +255,7 @@ export class FrameWindow {
 
   /** Frame n, if it is ready to draw. */
   get(n: number): Picture | undefined {
-    const bitmap = this.bitmaps.get(n)
+    const bitmap = this.bitmaps.get(n) ?? this.stale.get(n)
     if (bitmap) return bitmap
     const img = this.pictures.get(n)
     return img?.complete && img.naturalWidth ? img : undefined
@@ -269,7 +271,7 @@ export class FrameWindow {
     const exact = this.get(n)
     if (exact) return { n, picture: exact }
     let best: number | null = null
-    for (const i of [...this.bitmaps.keys(), ...this.pictures.keys()]) {
+    for (const i of [...this.bitmaps.keys(), ...this.stale.keys(), ...this.pictures.keys()]) {
       if (!this.get(i)) continue
       const d = Math.abs(i - n)
       if (best == null || d < Math.abs(best - n) || (d === Math.abs(best - n) && i < best)) best = i
@@ -282,11 +284,30 @@ export class FrameWindow {
     return this.bitmaps.size + [...this.pictures.values()].filter((img) => img.complete && img.naturalWidth).length
   }
 
+  /**
+   * Decode the frames it keeps again, from the downloads it already has (nothing is fetched again): back on a page
+   * a phone left hidden for a while, the decoded frames may have lost their memory and draw as garbage. Each one
+   * still draws until its new copy is ready, which `onReady` then announces as for any frame.
+   */
+  redecode() {
+    if (this.disposed) return
+    this.generation++
+    this.decoding.clear()
+    for (const [i, bitmap] of this.bitmaps) {
+      this.stale.get(i)?.close()
+      this.stale.set(i, bitmap)
+    }
+    this.bitmaps.clear()
+    this.pump()
+  }
+
   dispose() {
     this.disposed = true
     PLAYERS.delete(this)
     for (const bitmap of this.bitmaps.values()) bitmap.close()
+    for (const bitmap of this.stale.values()) bitmap.close()
     this.bitmaps.clear()
+    this.stale.clear()
     this.pictures.clear()
     download() // its turn goes to the others
   }
@@ -359,6 +380,12 @@ export class FrameWindow {
         this.bitmaps.delete(i)
       }
     }
+    for (const [i, bitmap] of this.stale) {
+      if (!keep.has(i)) {
+        bitmap.close()
+        this.stale.delete(i)
+      }
+    }
     for (const i of this.pictures.keys()) if (!keep.has(i)) this.pictures.delete(i)
 
     download()
@@ -375,22 +402,32 @@ export class FrameWindow {
     if (blob === undefined) return // not downloaded yet
     if (!blob || !canDecode()) return this.fallback(n)
     this.decoding.add(n)
+    const generation = this.generation
     createImageBitmap(blob).then(
       (bitmap) => {
+        if (generation !== this.generation) return bitmap.close() // begun before a redecode: decoded again
         this.decoding.delete(n)
         if (this.disposed || !this.kept.has(n)) bitmap.close() // no longer wanted
         else {
           this.bitmaps.set(n, bitmap)
+          this.dropStale(n)
           this.onReady(n)
         }
         this.pump()
       },
       () => {
+        if (generation !== this.generation) return
         this.decoding.delete(n)
+        this.dropStale(n)
         this.fallback(n)
         this.pump()
       },
     )
+  }
+
+  private dropStale(n: number) {
+    this.stale.get(n)?.close()
+    this.stale.delete(n)
   }
 
   /** A plain picture for frame n, where it can't be decoded here: the browser loads and decodes it itself. */
